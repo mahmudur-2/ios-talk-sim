@@ -1,0 +1,38 @@
+// The lines of her talk line (/companion/voice, her contract "Voice socket" and "The door contract"), as types, with its limits.
+// Wire shapes only: no logic here.
+
+export const PROTOCOL = 'ae-voice';
+export const MAX_FRAME = 64 * 1024;   // a frame of 64 KiB at most (a bigger one closes the socket, code 1009)
+export const PAUSE_MS = 320;          // a partial text only after 0.32 s with no new word
+
+export type Mode = 'here' | 'tv';
+export type Out = 'earbuds' | 'speaker' | 'room' | 'unknown';
+export type Voice = 'his' | 'other' | 'unknown';
+export type Word = { w: string; t0: number; t1: number; p: number };   // seconds from the start line; p: how sure the ear is (0 to 1)
+export type HerState = 'listening' | 'thinking' | 'speaking' | 'idle';
+export type ErrorCode = 'busy' | 'empty' | 'ears' | 'brain' | 'plan_limit' | 'voice';
+export type Counts = { made: number; sent: number; played: number };
+
+// phone -> her
+export type ToHer =
+  | { type: 'start'; mode: Mode; timeZone: string; out: Out }
+  | { type: 'heard'; text: string; final: boolean; ear: string; words?: Word[]; voice?: Voice }
+  | { type: 'stop' }
+  | { type: 'played'; id: number };
+
+// her -> phone (each 'audio' line is followed by one binary frame of 16-bit mono PCM)
+export type FromHer =
+  | { type: 'state'; state: HerState; keep?: boolean }
+  | { type: 'heard'; text: string }
+  | { type: 'sentence'; id: number; text: string; filler: boolean }
+  | { type: 'audio'; id: number; seq: number; sampleRate: number }
+  | ({ type: 'done'; costUsd?: number; model?: string; engine?: string } & Partial<Counts>)
+  | ({ type: 'error'; code: ErrorCode } & Partial<Counts>);
+
+const TYPES: readonly string[] = ['state', 'heard', 'sentence', 'audio', 'done', 'error'];
+export function parseLine(data: string): FromHer | null {
+  let j: unknown;
+  try { j = JSON.parse(data); } catch { return null; }
+  const type = typeof j === 'object' && j !== null ? (j as { type?: unknown }).type : null;
+  return typeof type === 'string' && TYPES.includes(type) ? (j as FromHer) : null;
+}

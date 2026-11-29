@@ -1,0 +1,146 @@
+name: ios-sim
+
+# Build the app for the iOS simulator on a free GitHub macOS runner, start the
+# stub of her door on the runner, and run one Maestro flow against it.
+# No Apple account, no Expo token, no secret of any kind: the stub's token is made up.
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-sim
+  cancel-in-progress: true
+
+jobs:
+  maestro:
+    runs-on: macos-26
+    timeout-minutes: 90
+    env:
+      EXPO_NO_TELEMETRY: 1   # Expo's tools send no usage reports from the runner
+      # the stub of her door (src/talk/door-stub.ts): made-up values only; it starts in step mode (the flow calls GET /go)
+      STUB_PORT: 8787
+      STUB_ID: made-up-cloud-client.access
+      STUB_SECRET: made-up-cloud-secret
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Make the native iOS project
+        run: npx expo prebuild --platform ios
+
+      - name: Build for the simulator (signed to run locally, no Apple account)
+        run: |
+          # Xcode's own simulator signing, as `expo run:ios` builds it: no team, no certificate. The Keychain takes the
+          # app's access group from its entitlements; a build with CODE_SIGNING_ALLOWED=NO has none, and Save is refused.
+          ws=$(ls -d ios/*.xcworkspace | head -1)
+          scheme=$(basename "$ws" .xcworkspace)
+          xcodebuild -workspace "$ws" -scheme "$scheme" -configuration Release \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build build
+          app=$(find build/Build/Products/Release-iphonesimulator -maxdepth 1 -type d -name '*.app' -print -quit)
+          [ -n "$app" ] || { echo "no .app in the build output"; exit 1; }
+          echo "APP_PATH=$app" >> "$GITHUB_ENV"
+
+      - name: Boot an iPhone simulator and install the app
+        run: |
+          # Prefer an "iPhone 16", else any iPhone; newest iOS runtime first.
+          udid=$(xcrun simctl list devices available --json | node -e '
+            const devices = JSON.parse(require("fs").readFileSync(0, "utf8")).devices;
+            const version = (key) => (key.match(/iOS-([\d-]+)$/) || [, "0"])[1].split("-").map(Number);
+            const newer = (a, b) => { const x = version(a), y = version(b); for (let i = 0; i < 3; i++) if ((y[i] || 0) !== (x[i] || 0)) return (y[i] || 0) - (x[i] || 0); return 0; };
+            const phones = Object.keys(devices).filter((k) => /iOS-/.test(k)).sort(newer)
+              .flatMap((k) => devices[k].filter((d) => d.isAvailable !== false && /^iPhone/.test(d.name)));
+            const pick = phones.find((d) => d.name === "iPhone 16") || phones[0];
+            if (!pick) throw new Error("no available iPhone simulator");
+            console.error(`simulator ${pick.name} ${pick.udid}`);
+            console.log(pick.udid);
+          ')
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+          # Maestro's known issue: iOS Password AutoFill stops inputText in a secure field. Its CI fix, after the boot.
+          for f in data/Library/UserConfigurationProfiles/EffectiveUserSettings.plist \
+                   data/Containers/Shared/SystemGroup/systemgroup.com.apple.configurationprofiles/Library/ConfigurationProfiles/UserSettings.plist; do
+            p="$HOME/Library/Developer/CoreSimulator/Devices/$udid/$f"
+            if [ -f "$p" ]; then plutil -replace restrictedBool.allowPasswordAutoFill.value -bool NO "$p" && echo "AutoFill off: $f" || echo "AutoFill not changed: $f"
+            else echo "AutoFill: no $f"; fi
+          done
+          xcrun simctl install booted "$APP_PATH"
+
+      - name: Install Maestro
+        env:
+          MAESTRO_VERSION: 2.12.1
+          GH_TOKEN: ${{ github.token }}   # for the gh download only; the Maestro file first runs in the next step, without it
+        run: |
+          # The release zip, not the installer script (it exits 0 on a corrupt download).
+          curl -fsSL --retry 5 --retry-delay 10 --retry-all-errors -o "$RUNNER_TEMP/maestro.zip" "https://github.com/mobile-dev-inc/maestro/releases/download/cli-${MAESTRO_VERSION}/maestro.zip" \
+            || { echo "web download failed; trying the API asset route"; rm -f "$RUNNER_TEMP/maestro.zip";
+                 gh release download "cli-${MAESTRO_VERSION}" -R mobile-dev-inc/maestro -p maestro.zip -O "$RUNNER_TEMP/maestro.zip"; }
+          unzip -q "$RUNNER_TEMP/maestro.zip" -d "$HOME/.maestro-dist"
+          bin=$(find "$HOME/.maestro-dist" -type f -path '*/bin/maestro' | head -1)
+          [ -n "$bin" ] || { echo "no bin/maestro in the release zip"; exit 1; }
+          echo "$(dirname "$bin")" >> "$GITHUB_PATH"
+
+      - name: Maestro version
+        env:
+          MAESTRO_CLI_NO_ANALYTICS: 1
+        run: maestro --version
+
+      - name: Start the stub of her door, then run the Maestro flow
+        env:
+          # The XCUITest driver can be slow to start on the public-repo Macs.
+          MAESTRO_DRIVER_STARTUP_TIMEOUT: 600000
+          MAESTRO_CLI_NO_ANALYTICS: 1
+        run: |
+          # The simulator shares the runner's 127.0.0.1. The stub runs in the background while Maestro runs.
+          npm run stub -- "$STUB_PORT" "$STUB_ID" "$STUB_SECRET" step > "$RUNNER_TEMP/stub.log" 2>&1 &
+          curl -fsS --retry 10 --retry-delay 1 --retry-all-errors "http://127.0.0.1:$STUB_PORT/counts"; echo
+          maestro test -e STUB="http://127.0.0.1:$STUB_PORT" -e STUB_ID="$STUB_ID" -e STUB_SECRET="$STUB_SECRET" .maestro/spike.yml
+
+      - name: On failure, print what the app shows and its log
+        if: failure()
+        timeout-minutes: 10
+        env:
+          MAESTRO_DRIVER_STARTUP_TIMEOUT: 600000
+          MAESTRO_CLI_NO_ANALYTICS: 1
+        run: |
+          # Every part with a testID and its text, from Maestro's view tree.
+          maestro hierarchy > "$RUNNER_TEMP/tree.txt" 2>&1 || echo "maestro hierarchy failed"
+          node -e '
+            const raw = require("fs").readFileSync(process.argv[1], "utf8");
+            let shown = 0;
+            const walk = (n) => {
+              const a = (n && n.attributes) || {};
+              if (a["resource-id"]) { shown++; console.log(`${a["resource-id"]}: ${JSON.stringify({ text: a.text, value: a.value, label: a.accessibilityText, hint: a.hintText })}`); }
+              for (const c of (n && n.children) || []) walk(c);
+            };
+            try { walk(JSON.parse(raw.slice(raw.indexOf("{")))); } catch (e) { console.log(`not a view tree: ${e.message}`); }
+            if (!shown) console.log(raw.slice(-20000));
+          ' "$RUNNER_TEMP/tree.txt"
+          # The app's own log lines of the last minutes about the socket, the network or App Transport Security,
+          # and the Keychain's lines about entitlements.
+          exe=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP_PATH/Info.plist" || basename "$APP_PATH" .app)
+          xcrun simctl spawn booted log show --last 10m --info --style compact --predicate "(process == \"$exe\" OR process == \"securityd\") AND (eventMessage CONTAINS[c] \"socket\" OR eventMessage CONTAINS[c] \"network\" OR eventMessage CONTAINS[c] \"transport security\" OR eventMessage CONTAINS[c] \"cleartext\" OR eventMessage CONTAINS[c] \"keychain\" OR eventMessage CONTAINS[c] \"entitlement\" OR eventMessage CONTAINS[c] \"127.0.0.1\")" \
+            | tail -n 150 || echo "no simulator log"
+
+      - name: Show the stub's log and counts
+        if: always()
+        run: |
+          cat "$RUNNER_TEMP/stub.log" || true
+          curl -fsS "http://127.0.0.1:$STUB_PORT/counts" || echo "the stub does not answer"
+
+      - name: Shut the simulator down
+        if: always()
+        run: xcrun simctl shutdown all

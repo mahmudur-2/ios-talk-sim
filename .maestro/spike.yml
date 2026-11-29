@@ -1,0 +1,157 @@
+# One talk turn, end to end, a stop in her sound, and a second start, against the stub of her door (src/talk/door-stub.ts),
+# which the workflow starts on the runner in step mode: her turn waits after each state until the flow calls GET /go (go.js),
+# so each state holds until the flow has seen it. The flow holds the clock, not the stub: Maestro looks at the screen in steps,
+# and its tap returns only when the screen has settled. Made-up values only, passed in by the workflow with -e: STUB (the stub's
+# address), STUB_ID and STUB_SECRET (its made-up token).
+# What a green run proves (S: the app on the simulator in the cloud, against the stub):
+# - (S) every state is seen on the real screen, in order, each one held until it was seen.
+# - (S) turn 1: the stub got a `played` line for each of her 3 sentences, whose sound came in 4 pieces. The stub counts as her
+#   line does (a set of sentence ids), so it cannot see a second line for one sentence.
+# - (S) turn 2: his stop reached her after the 20 pieces of her first sentence (20 s of sound) had gone out; the screen went to
+#   idle and shows her first sentence only; the app did not report that sentence as played.
+# - (S) the second start: after it, the screen holds nothing of the turns before (a new start of the app) and her line opens: the
+#   door was read back from the Keychain.
+# What it does not prove:
+# - That his stop landed before her 20 s of sound had ended: the flow times nothing, and no step shows it. (L) shell.test.ts
+#   stops 1.5 s into that sound: 1 piece played, her sentence not reported, idle under 200 ms.
+# - One `played` a sentence, never two, never after his stop, never for a dropped piece: (L) talk-line.test.ts.
+# - That her side sends nothing after his stop: in step mode the stub sends nothing without GET /go, so the check of her first
+#   sentence alone cannot fail from her side. (L) the door scenarios against her real server code.
+# - That idle comes "at once": (L) the shell test on the stub (under 200 ms) and the door scenarios against her real server code
+#   (her idle before her done).
+# - Anything about his phone: every such claim is of kind P.
+appId: com.example.appspike
+---
+- launchApp
+- assertVisible:
+    id: "voice.state"
+    text: "idle"
+
+# her door: the stub's address and the made-up token, saved by the settings sheet; her line opens
+- tapOn:
+    id: "settings.open"
+- tapOn:
+    id: "settings.address"
+- inputText: ${STUB}
+- tapOn:
+    id: "settings.clientId"
+- inputText: ${STUB_ID}
+- tapOn:
+    id: "settings.clientSecret"
+- inputText: ${STUB_SECRET}
+- tapOn:
+    id: "settings.save"
+- assertVisible:
+    id: "thread.status.text"
+    text: "open"
+
+# turn 1: his typed line (the ear "keyboard"); listening, thinking, speaking, idle in that order, each held; her sentence
+- tapOn:
+    id: "composer.talk"
+- assertVisible:
+    id: "voice.state"
+    text: "listening"
+- tapOn:
+    id: "composer.field"
+- inputText: "how is the kiln"
+- tapOn:
+    id: "composer.send"
+- assertVisible:
+    id: "voice.state"
+    text: "thinking"
+- assertVisible:
+    id: "voice.said"
+    text: "how is the kiln"
+- runScript:
+    file: go.js
+    env:
+      STUB: ${STUB}
+- assertTrue:
+    condition: "${output.step == 'sentences'}"
+    label: "turn 1: GET /go answered 200 and the stub sent her three sentences with their sound"
+- assertVisible:
+    id: "voice.state"
+    text: "speaking"
+- assertVisible:
+    id: "voice.words"
+    text: "Two screens are left.*"
+- runScript:
+    file: go.js
+    env:
+      STUB: ${STUB}
+- assertTrue:
+    condition: "${output.step == 'done'}"
+    label: "turn 1: GET /go answered 200 and the stub sent her done and idle"
+# idle shows when her idle is there and her sound (4 s) has played to its end
+- extendedWaitUntil:
+    visible:
+      id: "voice.state"
+      text: "idle"
+    timeout: 20000
+# the stub's counts of turn 1 (GET /counts), by her meaning of played: a sentence
+- runScript:
+    file: counts.js
+    env:
+      STUB: ${STUB}
+      TURN: "1"
+- assertTrue:
+    condition: ${output.played}
+    label: "turn 1: the stub made 3 sentences, sent more pieces than sentences, and got a played line for each sentence"
+
+# turn 2: her slow answer, whose first sentence has 20 s of sound; stop while it may still play; idle, her first sentence only
+- tapOn:
+    id: "composer.talk"
+- assertVisible:
+    id: "voice.state"
+    text: "listening"
+- tapOn:
+    id: "composer.field"
+- inputText: "slow"
+- tapOn:
+    id: "composer.send"
+- assertVisible:
+    id: "voice.state"
+    text: "thinking"
+- runScript:
+    file: go.js
+    env:
+      STUB: ${STUB}
+- assertTrue:
+    condition: "${output.step == 'sentence 1'}"
+    label: "turn 2: GET /go answered 200 and the stub sent her first sentence only, with its 20 pieces of sound"
+- assertVisible:
+    id: "voice.state"
+    text: "speaking"
+- tapOn:
+    id: "voice.end"
+- extendedWaitUntil:
+    visible:
+      id: "voice.state"
+      text: "idle"
+    timeout: 10000
+# the text is matched whole (a regular expression, the dot escaped): her first sentence and nothing after it
+- assertVisible:
+    id: "voice.words"
+    text: 'Two screens are left\.'
+- runScript:
+    file: counts.js
+    env:
+      STUB: ${STUB}
+      TURN: "2"
+- assertTrue:
+    condition: ${output.stopped}
+    label: "turn 2: his stop ended the turn, the stub sent all 20 pieces, and fewer sentences were played than made"
+
+# the second start: Maestro stops the app and starts it again; its data and the Keychain are kept (written out: the docs give
+# no default for clearState and clearKeychain). Her line opens with the door read back from the Keychain.
+- launchApp:
+    stopApp: true
+    clearState: false
+    clearKeychain: false
+- assertVisible:
+    id: "thread.status.text"
+    text: "open"
+# a new start of the app: nothing of the turns before is on the screen
+- assertNotVisible:
+    id: "voice.words"
+    text: "Two screens are left.*"

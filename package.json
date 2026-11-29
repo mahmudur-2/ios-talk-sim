@@ -1,0 +1,32 @@
+{
+  "name": "app-spike",
+  "version": "1.0.0",
+  "main": "index.js",
+  "dependencies": {
+    "@types/react": "~19.3.0",
+    "expo": "~58.1.0",
+    "expo-asset": "~58.0.21",
+    "expo-audio": "~58.0.12",
+    "expo-file-system": "~58.0.15",
+    "expo-secure-store": "~58.0.3",
+    "expo-status-bar": "~58.0.5",
+    "react": "19.3.0",
+    "react-native": "0.88.1"
+  },
+  "scripts": {
+    "start": "expo start",
+    "android": "expo start --android",
+    "ios": "expo start --ios",
+    "web": "expo start --web",
+    "test:talk": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test src/talk/talk-line.test.ts",
+    "test:shell": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test src/shell/shell.test.ts",
+    "test:door": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON src/talk/door.check.ts",
+    "test:stub": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON src/talk/door.check.ts --stub",
+    "stub": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON src/talk/door-stub.ts"
+  },
+  "private": true,
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "~6.0.3"
+  }
+}
