@@ -89,6 +89,7 @@ let b = try Rig()
 for n in 1...4 { b.play(n, pcm(n)) }
 let half = pieceFrames + pieceFrames / 2
 let before = try b.render(half)
+_ = b.settle(1) // on a phone 125 ms pass between the end of piece 1 and this halt: Apple's handler for piece 1 comes first
 b.queue.sync { b.player.halt() }
 let after = try b.render(3 * pieceFrames)
 check(firstDiff(before[...], want[0..<half]) == nil, "before the halt: piece 1 and half of piece 2 as given (\(half) samples)")
