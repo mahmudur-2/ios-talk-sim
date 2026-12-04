@@ -86,9 +86,12 @@ final class Player {
     lost.forEach { dropped($0, why) }
   }
 
+  // Apple's handlers can reach `queue` in any order (they come from its own threads). The pieces play in a row on one node,
+  // so the end of a piece is also the end of every piece before it: those end first, in order; their own handlers find nothing.
   private func finished(_ key: PieceKey, _ generation: Int) {
     guard generation == self.generation, let i = waiting.firstIndex(of: key) else { return }
-    waiting.remove(at: i)
-    ended(key)
+    let done = waiting[...i]
+    waiting.removeFirst(i + 1)
+    done.forEach { ended($0) }
   }
 }

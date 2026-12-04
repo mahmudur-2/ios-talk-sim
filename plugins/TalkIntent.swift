@@ -5,7 +5,7 @@
 // The phrases: Apple's guide, App Shortcuts: "You have to include your app name"; each phrase holds the token, so the real
 // name comes from the build. "Each app can include up to 10 App Shortcuts": this app has one.
 import AppIntents
-import PhoneOutside
+internal import PhoneOutside   // Expo's generated modules provider imports it as 'internal'; Swift wants one level
 
 struct TalkIntent: AppIntent {
   static let title: LocalizedStringResource = "Talk"
