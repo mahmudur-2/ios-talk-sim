@@ -151,6 +151,23 @@ jobs:
           swiftc -O modules/sound/ios/Player.swift modules/sound/test/main.swift -o "$RUNNER_TEMP/player-offline"
           "$RUNNER_TEMP/player-offline"
 
+      - name: The press from outside (unit B5) is in the app's own list of intents
+        if: ${{ !cancelled() }}
+        run: |
+          # Apple's tools write the App Intents of the app's own target into one Metadata.appintents folder of the .app.
+          # Each check prints a line "intent-list ok: ..." or "intent-list FAIL: ..." (then exit 1); the last line is "intent-list: PASS".
+          [ -n "$APP_PATH" ] || { echo "intent-list FAIL: no app was built"; exit 1; }
+          dirs=$(find "$APP_PATH" -type d -iname 'Metadata.appintents')
+          n=$(printf '%s\n' "$dirs" | grep -c . || true)
+          [ "$n" = 1 ] || { echo "intent-list FAIL: $n Metadata.appintents folders"; printf '%s\n' "$dirs"; exit 1; }
+          echo "intent-list ok: 1 Metadata.appintents folder: ${dirs#"$APP_PATH"/}"
+          ls -l "$dirs"
+          hits=$(grep -l 'TalkIntent' "$dirs"/* || true)
+          [ -n "$hits" ] || { echo "intent-list FAIL: no file of Metadata.appintents names TalkIntent"; exit 1; }
+          echo "intent-list ok: TalkIntent is named in: $(basename -a $hits | tr '\n' ' ')"
+          grep -ohE 'Talk (to|with)[^"]*' "$dirs"/* | sort -u | sed 's/^/intent-list note: phrase: /' || echo "intent-list note: no phrase \"Talk to/with\" in the data"
+          echo "intent-list: PASS"
+
       - name: Shut the simulator down
         if: always()
         run: xcrun simctl shutdown all
