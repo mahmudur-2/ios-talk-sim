@@ -1,0 +1,463 @@
+// The talk machine (talk.ts): the rules T1 to T15 of slice 1, each test named by its number. On a scripted fake line (her lines
+// one by one), a fake sound (the sound port: it gives his frames whether the microphone gate is on or not, so the tests see what
+// the talk lets out), a fake press from outside, and a fake clock given from outside (nothing waits unless a test moves it).
+// Made-up data only.
+//   node --test src/shell/talk.test.ts
+/// <reference types="node" />
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import type { Outside } from '../outside/port.ts';
+import type { Opened, Sound, SoundEvent } from '../sound/port.ts';
+import type { ToHer } from '../talk/lines.ts';
+import { DEAD_MS, FIRST_WAIT_MS } from '../talk/talk-line.ts';
+import type { Clock, Connect, LineSocket, Piece } from '../talk/talk-line.ts';
+import { FIRST_VIEW, N1, N10, N11, N12, N13, N2, N3, N4, N5, N6, N7, N8, N9, PATIENCE_MS, makeTalk, oldSound } from './talk.ts';
+import type { View } from './talk.ts';
+
+const DOOR = { address: 'https://door.example', clientId: 'made-up-id.access', clientSecret: 'made-up-secret' };
+const ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
+const S1 = 'Two pots are left.', S2 = 'The glaze is dry.';
+const flush = () => new Promise((r) => setImmediate(r));
+
+// the fake clock: the waits run only when the test moves it, in the order of their times
+function fakeClock() {
+  let now = 0;
+  const waits: { at: number; f: () => void; on: boolean }[] = [];
+  const clock: Clock = (ms, f) => { const w = { at: now + ms, f, on: true }; waits.push(w); return () => { w.on = false; }; };
+  const next = (end: number) => waits.filter((w) => w.on && w.at <= end).sort((a, b) => a.at - b.at)[0];
+  const tick = (ms: number) => {
+    const end = now + ms;
+    for (let w = next(end); w; w = next(end)) { now = w.at; w.on = false; w.f(); }
+    now = end;
+  };
+  return { clock, tick };
+}
+
+// the fake sound: what the talk asked of it (did), the pieces it was given (plays), and its events on demand
+function fakeSound() {
+  const did: string[] = [], plays: Piece[] = [];
+  let on: ((e: SoundEvent) => void) | null = null, opened: Opened = { ok: true, out: 'speaker' }, gate: Promise<Opened> | null = null;
+  const sound: Sound = {
+    open: () => { did.push('open'); return gate ?? Promise.resolve(opened); },
+    close: () => { did.push('close'); },
+    mic: (x) => { did.push(x ? 'mic on' : 'mic off'); },
+    play: (p) => { plays.push(p); },
+    halt: () => { did.push('halt'); },
+    listen: (f) => { on = f; return () => { on = null; }; },
+  };
+  return { sound, did, plays, emit: (e: SoundEvent) => on?.(e), opens: (r: Opened) => { opened = r; }, hold: (g: Promise<Opened> | null) => { gate = g; } };
+}
+
+type Sock = LineSocket & { sent: ToHer[]; bins: ArrayBuffer[]; closed: boolean; up: boolean };
+function rig(o: { pressed?: boolean } = {}) {
+  const { clock, tick } = fakeClock(), snd = fakeSound(), sockets: Sock[] = [], views: View[] = [];
+  const connect: Connect = () => {
+    const s: Sock = { binaryType: '', onopen: null, onmessage: null, onerror: null, onclose: null, sent: [], bins: [], closed: false, up: false,
+      send(d: string | ArrayBuffer) { if (typeof d === 'string') s.sent.push(JSON.parse(d)); else s.bins.push(d); },
+      close() { s.closed = true; s.onclose?.(); } };
+    sockets.push(s);
+    return s;
+  };
+  let pressed = o.pressed ?? false, press: (() => void) | null = null;
+  const outside: Outside = { take: () => { const p = pressed; pressed = false; return p; }, listen: (f) => { press = f; return () => { press = null; }; } };
+  const m = makeTalk({ door: DOOR, connect, sound: snd.sound, outside, show: (v) => views.push(v), clock });
+  const last = () => { const s = sockets.at(-1); assert.ok(s, 'no line'); return s; };
+  const up = () => { last().up = true; last().onopen?.(); };
+  up();
+  const her = (j: object) => last().onmessage?.({ data: JSON.stringify(j) });
+  const piece = (id: number, seq = 1) => {
+    her({ type: 'audio', id, seq, sampleRate: 24_000 }); last().onmessage?.({ data: new ArrayBuffer(480) });
+    const p = snd.plays.at(-1);
+    assert.ok(p && p.id === id && p.seq === seq, 'the piece did not go to the player');
+    return p;
+  };
+  const view = () => { const v = views.at(-1); assert.ok(v, 'nothing shown'); return v; };
+  const sent = () => sockets.flatMap((s) => s.sent);
+  return {
+    m, snd, sockets, views, tick, last, up, her, piece, view, sent,
+    starts: () => sent().filter((j) => j.type === 'start').length,
+    played: () => sent().flatMap((j) => (j.type === 'played' ? [j.id] : [])),
+    bins: () => sockets.reduce((n, s) => n + s.bins.length, 0),
+    frames: (n: number) => { for (let i = 0; i < n; i++) snd.emit({ type: 'frame', pcm: new ArrayBuffer(640) }); },
+    ended: (p: Piece) => snd.emit({ type: 'ended', turn: p.turn, id: p.id, seq: p.seq }),
+    listen: () => her({ type: 'state', state: 'listening' }),
+    press: () => { assert.ok(press, 'no listener for a press'); press(); },
+    drop: () => { const s = last(); s.closed = true; s.onerror?.(); s.onclose?.(); },
+  };
+}
+type Rig = ReturnType<typeof rig>;
+// a talk that is open, and she listens
+async function begin(r: Rig) { await r.m.talk(); r.listen(); }
+// his typed line, then her answer: heard, thinking, her sentences, speaking, one piece of sound each
+function answer(r: Rig, ...texts: string[]) {
+  r.m.send('how is the kiln');
+  r.her({ type: 'heard', text: 'how is the kiln' });
+  r.her({ type: 'state', state: 'thinking' });
+  return texts.map((text, i) => {
+    r.her({ type: 'sentence', id: i + 1, text, filler: false });
+    if (i === 0) r.her({ type: 'state', state: 'speaking' });
+    return r.piece(i + 1);
+  });
+}
+
+test('T1 Talk with no talk open: the sound opens, then the start goes out: mode, the zone, out from the sound, rate 16000', async () => {
+  const r = rig();
+  await r.m.talk();
+  assert.deepEqual(r.snd.did, ['open']);
+  assert.deepEqual(r.sent(), [{ type: 'start', mode: 'here', timeZone: ZONE, out: 'speaker', rate: 16_000 }]);
+});
+
+test('T1 the start waits for the line: Talk before it is open; the start goes out when it opens', async () => {
+  const r = rig();
+  r.drop();
+  await r.m.talk();
+  assert.deepEqual([r.snd.did, r.starts()], [['open'], 0]);
+  r.tick(FIRST_WAIT_MS);
+  r.up();
+  assert.equal(r.starts(), 1);
+});
+
+test('T1 the sound does not open: N9 (the microphone) or N10 (the sound); no start, no talk; Talk then tries again', async () => {
+  const r = rig();
+  r.snd.opens({ ok: false, why: 'microphone', detail: 'made-up' });
+  await r.m.talk();
+  assert.deepEqual([r.view().note, r.view().state, r.starts()], [N9, 'idle', 0]);
+  r.snd.opens({ ok: false, why: 'sound', detail: 'made-up' });
+  await r.m.talk();
+  assert.deepEqual([r.view().note, r.starts()], [N10, 0]);
+  r.snd.opens({ ok: true, out: 'earbuds' });
+  await r.m.talk();
+  assert.deepEqual([r.view().note, r.sent()], ['', [{ type: 'start', mode: 'here', timeZone: ZONE, out: 'earbuds', rate: 16_000 }]]);
+});
+
+test('T2 nothing of his sound leaves outside his turn: frames only from her listening on (640 bytes each); 0 while she thinks or speaks, after his end, after End, after a close; the microphone gate follows', async () => {
+  const r = rig();
+  await r.m.talk();
+  r.frames(3);                                             // before her listening
+  r.listen();
+  r.frames(5);
+  assert.deepEqual([r.bins(), r.last().bins.every((b) => b.byteLength === 640)], [5, true]);
+  r.m.talk();                                              // his end (T3)
+  r.frames(3);
+  r.her({ type: 'heard', text: 'how is the kiln' }); r.her({ type: 'state', state: 'thinking' });
+  r.frames(3);
+  r.her({ type: 'sentence', id: 1, text: S1, filler: false }); r.her({ type: 'state', state: 'speaking' });
+  const p = r.piece(1);
+  r.frames(3);
+  assert.equal(r.bins(), 5, 'none while she thinks or speaks, none after his end');
+  r.her({ type: 'done' });
+  r.ended(p);                                              // the next start (T6)
+  r.listen();
+  r.frames(2);
+  r.m.end();
+  r.frames(3);
+  assert.equal(r.bins(), 7, 'none after End');
+  r.her({ type: 'done' });                                 // her done of the stopped turn
+  await begin(r);
+  r.frames(1);
+  r.drop();
+  r.frames(3);
+  assert.equal(r.bins(), 8, 'none after a close');
+  assert.deepEqual(r.snd.did, ['open', 'mic on', 'mic off', 'mic on', 'close', 'open', 'mic on', 'mic off']);
+});
+
+test('T3 Talk while she listens: end goes out once and his frames stop; Talk does nothing more until she thinks', async () => {
+  const r = rig();
+  await begin(r);
+  r.frames(2);
+  r.m.talk();
+  r.m.talk();
+  r.frames(2);
+  assert.deepEqual([r.sent().filter((j) => j.type === 'end').length, r.sent().at(-1), r.bins(), r.view().state], [1, { type: 'end' }, 2, 'listening']);
+});
+
+test('T4 Send while she listens: his typed line goes out as the final of the ear "keyboard" and the frames stop; no Send outside her listening', async () => {
+  const r = rig();
+  assert.equal(r.m.send('is the glaze dry'), false, 'no talk');
+  await r.m.talk();
+  assert.equal(r.m.send('is the glaze dry'), false, 'she does not listen yet');
+  r.listen();
+  r.frames(1);
+  assert.equal(r.m.send('is the glaze dry'), true);
+  r.frames(2);
+  assert.deepEqual([r.sent().at(-1), r.bins()], [{ type: 'heard', text: 'is the glaze dry', final: true, ear: 'keyboard' }, 1]);
+  assert.equal(r.m.send('and the kiln'), false, 'one final a turn');
+});
+
+test('T5 her sound: each piece goes to the player as it comes, in order; the cue plays, is no speaking and is never reported; played a sentence by the rule of stage A', async () => {
+  const r = rig();
+  await r.m.talk();
+  const cue = r.piece(0);
+  r.listen();
+  assert.equal(r.view().state, 'listening');
+  r.ended(cue);
+  const [a1] = answer(r, S1);
+  const a2 = r.piece(1, 2);
+  r.her({ type: 'sentence', id: 2, text: S2, filler: false });
+  const b = r.piece(2);
+  assert.deepEqual(r.snd.plays.map((p) => [p.id, p.seq]), [[0, 1], [1, 1], [1, 2], [2, 1]]);
+  assert.ok(r.snd.plays.every((p) => p.pcm instanceof ArrayBuffer), 'from memory, never a file (T15)');
+  r.ended(a1);
+  assert.deepEqual(r.played(), [], 'one piece of sentence 1 has not played');
+  r.ended(a2);
+  assert.deepEqual(r.played(), [1]);
+  r.her({ type: 'done' }); r.her({ type: 'state', state: 'idle' });
+  assert.deepEqual([r.view().state, r.played()], ['speaking', [1]], 'her sound still plays');
+  r.ended(b);
+  assert.deepEqual([r.played(), r.view().state], [[1, 2], 'idle']);
+});
+
+test('T5 a piece that cannot be played is dropped: its sentence is never reported; the turn goes on', async () => {
+  const r = rig();
+  await begin(r);
+  const [a, b, c] = answer(r, S1, S2, 'A third one.');
+  r.snd.emit({ type: 'dropped', turn: b.turn, id: b.id, seq: b.seq, why: 'made-up' });
+  r.ended(a); r.ended(c);
+  r.her({ type: 'done' });
+  assert.deepEqual([r.played(), r.starts()], [[1, 3], 2], 'none for sentence 2; the next turn starts');
+});
+
+test('T6 her done and her last sound played: the next start goes out by itself, with out read again; not while her sound plays', async () => {
+  const r = rig();
+  await begin(r);
+  const [p] = answer(r, S1);
+  r.her({ type: 'done' }); r.her({ type: 'state', state: 'idle' });
+  r.tick(10_000);
+  assert.deepEqual([r.starts(), r.view().state], [1, 'speaking']);
+  r.snd.emit({ type: 'out', out: 'earbuds', lost: false });
+  r.ended(p);
+  assert.deepEqual(r.sent().slice(-2), [{ type: 'played', id: 1 }, { type: 'start', mode: 'here', timeZone: ZONE, out: 'earbuds', rate: 16_000 }]);
+  r.listen();
+  assert.deepEqual([r.view().state, r.view().his, r.view().her], ['listening', '', []], 'a new turn: his line and hers are cleared');
+});
+
+test('T7 End: stop goes out, her sound halts, idle in the same step before any line of hers, the frames stop, the sound is given back; no note, no start follows', async () => {
+  const r = rig();
+  await begin(r);
+  answer(r, S1);
+  r.m.end();
+  assert.deepEqual([r.view(), r.sent().at(-1), r.snd.did.at(-1)], [{ line: 'open', state: 'idle', his: 'how is the kiln', her: [S1], note: '' }, { type: 'stop' }, 'close']);
+  const n = r.views.length;
+  r.her({ type: 'sentence', id: 2, text: S2, filler: false });   // already on the way
+  r.her({ type: 'audio', id: 2, seq: 1, sampleRate: 24_000 }); r.last().onmessage?.({ data: new ArrayBuffer(480) });
+  r.her({ type: 'state', state: 'idle' }); r.her({ type: 'done' });
+  r.frames(3);
+  r.tick(60_000);
+  assert.deepEqual([...new Set(r.views.slice(n).map((v) => v.state))], ['idle']);
+  assert.deepEqual([r.starts(), r.bins(), r.snd.plays.length, r.view().her], [1, 0, 1, [S1]]);
+});
+
+test('T7 End before her listening, and End while the sound opens: a stop for a start that went out; a sound that opens late is given back', async () => {
+  const r = rig();
+  await r.m.talk();
+  r.m.end();
+  assert.deepEqual(r.sent().map((j) => j.type), ['start', 'stop']);
+  r.her({ type: 'state', state: 'listening' });            // a late line of the stopped turn
+  assert.equal(r.view().state, 'idle');
+  r.her({ type: 'done' });
+  let open: (o: Opened) => void = () => {};
+  r.snd.hold(new Promise((ok) => { open = ok; }));
+  const talk = r.m.talk();
+  r.m.end();
+  open({ ok: true, out: 'speaker' });
+  await talk;
+  assert.deepEqual([r.snd.did.slice(-2), r.starts(), r.view().state], [['open', 'close'], 1, 'idle']);
+});
+
+test('T8 Talk while she speaks: her sound halts, stop goes out, idle in the same step with her words, N2 until her done; then the next start by itself', async () => {
+  const r = rig();
+  await begin(r);
+  answer(r, S1);
+  r.m.talk();
+  assert.deepEqual([r.view(), r.sent().at(-1), r.snd.did.at(-1)], [{ line: 'open', state: 'idle', his: 'how is the kiln', her: [S1], note: N2 }, { type: 'stop' }, 'halt']);
+  r.her({ type: 'state', state: 'idle' });
+  r.tick(10_000);
+  assert.deepEqual([r.starts(), r.view().note], [1, N2], 'her done of the stopped turn has not come');
+  r.her({ type: 'done' });
+  assert.deepEqual([r.starts(), r.view().note], [2, N2]);
+  r.listen();
+  assert.deepEqual([r.view().state, r.view().note, r.snd.did.includes('close')], ['listening', '', false], 'the talk stayed open');
+});
+
+test('T8 Talk while she thinks: the same; Talk over her sound after her done: no stop, the next start at once', async () => {
+  const r = rig();
+  await begin(r);
+  r.m.send('how is the kiln');
+  r.her({ type: 'state', state: 'thinking' });
+  r.m.talk();
+  assert.deepEqual([r.view().state, r.view().note, r.sent().at(-1)], ['idle', N2, { type: 'stop' }]);
+  r.her({ type: 'done' });
+  r.listen();
+  answer(r, S1);
+  r.her({ type: 'done' });
+  assert.equal(r.view().state, 'speaking');
+  r.m.talk();
+  assert.deepEqual([r.view().note, r.sent().filter((j) => j.type === 'stop').length, r.starts(), r.snd.did.at(-1)], ['', 1, 3, 'halt']);
+});
+
+test('T9 her errors in plain words: each closes the talk with its note and no stop; no start follows', async () => {
+  for (const [code, note] of [['empty', N1], ['ears', N3], ['voice', N4], ['plan_limit', N5], ['brain', N6], ['zzz', N6]]) {
+    const r = rig();
+    await begin(r);
+    if (code === 'voice') { r.m.send('how is the kiln'); r.her({ type: 'state', state: 'thinking' }); r.her({ type: 'sentence', id: 1, text: S1, filler: false }); }
+    r.her({ type: 'error', code });
+    r.her({ type: 'state', state: 'idle' });
+    r.tick(60_000);
+    assert.deepEqual([r.view().state, r.view().note, r.snd.did.at(-1), r.sent().some((j) => j.type === 'stop'), r.starts()], ['idle', note, 'close', false, 1], code);
+    if (code === 'voice') assert.deepEqual(r.view().her, [S1], 'her words stay');
+  }
+});
+
+test('T9 empty in a later turn: N12, the quiet close', async () => {
+  const r = rig();
+  await begin(r);
+  r.m.send('how is the kiln');
+  r.her({ type: 'done' });
+  r.listen();
+  r.her({ type: 'error', code: 'empty' });
+  assert.deepEqual([r.view().note, r.snd.did.at(-1), r.starts()], [N12, 'close', 2]);
+});
+
+test('T9 busy: N2, the talk stays open, and the start goes out again after 0.5 s, 1 s, 2 s, 4 s, until she listens', async () => {
+  const r = rig();
+  await r.m.talk();
+  for (const wait of [500, 1000, 2000, 4000]) {
+    r.her({ type: 'error', code: 'busy' });
+    assert.deepEqual([r.view().note, r.view().state, r.snd.did.includes('close')], [N2, 'idle', false]);
+    const n = r.starts();
+    r.tick(wait - 1);
+    assert.equal(r.starts(), n, `not before ${wait} ms`);
+    r.tick(1);
+    assert.equal(r.starts(), n + 1, `at ${wait} ms`);
+  }
+  r.listen();
+  assert.deepEqual([r.view().state, r.view().note], ['listening', '']);
+});
+
+test('T10 behind the lock: an open talk goes on (his frames, her sound, played, the next start); a talk never opens while the app is not in front', async () => {
+  const r = rig();
+  await begin(r);
+  r.m.front(false);
+  r.frames(2);
+  r.her({ type: 'heard', text: 'how is the kiln' }); r.her({ type: 'state', state: 'thinking' });
+  r.her({ type: 'sentence', id: 1, text: S1, filler: false }); r.her({ type: 'state', state: 'speaking' });
+  const p = r.piece(1);
+  r.her({ type: 'done' });
+  r.ended(p);
+  assert.deepEqual([r.bins(), r.played(), r.starts()], [2, [1], 2]);
+  r.m.end();
+  r.her({ type: 'done' });
+  await r.m.talk();
+  assert.deepEqual([r.snd.did.filter((d) => d === 'open').length, r.starts()], [1, 2], 'no talk opens behind');
+  r.m.front(true);
+  await flush();
+  assert.deepEqual([r.snd.did.filter((d) => d === 'open').length, r.starts()], [2, 3], 'the press acts in front');
+});
+
+test('T11 a the dead line, on the clock given from outside: 5 s after a start with no line of hers the line closes (not at 4.9 s), N7, and the start goes out again on the new line', async () => {
+  const r = rig();
+  await r.m.talk();
+  r.tick(DEAD_MS - 100);
+  assert.equal(r.sockets[0].closed, false);
+  r.tick(100);
+  assert.deepEqual([r.sockets[0].closed, r.view()], [true, { line: 'closed', state: 'idle', his: '', her: [], note: N7 }]);
+  r.tick(FIRST_WAIT_MS);
+  r.up();
+  assert.deepEqual([r.sockets.length, r.last().sent.map((j) => j.type), r.view().line], [2, ['start'], 'open']);
+  r.listen();
+  assert.equal(r.view().note, '');
+});
+
+test('T11 b the line closes in her answer: her sound halts, nothing of the cut turn is reported, N7; it opens again by the growing wait and the start goes out again', async () => {
+  const r = rig();
+  await begin(r);
+  const [a, b] = answer(r, S1, S2);
+  r.drop();
+  assert.deepEqual([r.view().line, r.view().state, r.view().note, r.snd.did.at(-1)], ['closed', 'idle', N7, 'halt']);
+  r.ended(a); r.ended(b);
+  r.tick(FIRST_WAIT_MS - 1);
+  assert.equal(r.sockets.length, 1);
+  r.tick(1);
+  r.up();
+  assert.deepEqual([r.last().sent, r.played()], [[{ type: 'start', mode: 'here', timeZone: ZONE, out: 'speaker', rate: 16_000 }], []]);
+  r.listen();
+  assert.deepEqual([r.view().line, r.view().state, r.view().note], ['open', 'listening', '']);
+});
+
+test('T11 c the patience: 30 s in a row with no line closes the talk with N11; 30 s of busy leaves N2 standing; she listens in time: the talk goes on', async () => {
+  const r = rig();
+  await begin(r);
+  r.drop();
+  for (let ms = 100; ms < PATIENCE_MS; ms += 100) { r.tick(100); if (!r.last().closed) r.drop(); }   // each try is refused
+  assert.deepEqual([r.view().note, r.snd.did.includes('close')], [N7, false], 'at 29.9 s');
+  r.tick(100);
+  assert.deepEqual([r.view().note, r.view().state, r.view().line, r.snd.did.at(-1)], [N11, 'idle', 'closed', 'close']);
+  r.tick(30_000);
+  r.up();
+  assert.deepEqual([r.view().line, r.starts()], ['open', 1], 'nothing starts by itself after the close');
+
+  const b = rig();
+  await b.m.talk();
+  for (let ms = 0, n = 0; ms < PATIENCE_MS; ms += 100) { if (b.starts() > n) { n = b.starts(); b.her({ type: 'error', code: 'busy' }); } b.tick(100); }
+  assert.deepEqual([b.view().note, b.snd.did.at(-1), b.starts()], [N2, 'close', 6], 'starts at 0, 0.5, 1.5, 3.5, 7.5, 15.5 s');
+
+  const c = rig();
+  await begin(c);
+  c.drop();
+  c.tick(20_000);
+  c.up();
+  c.listen();
+  c.tick(60_000);
+  assert.deepEqual([c.view().state, c.view().note, c.snd.did.includes('close')], ['listening', '', false]);
+});
+
+test('T12 the sound is taken: a call closes the talk with N8, the earbuds gone with N13 (stop, idle, the sound given back); nothing starts again by itself', async () => {
+  for (const [e, note] of [[{ type: 'taken' }, N8], [{ type: 'out', out: 'speaker', lost: true }, N13]] as const) {
+    const r = rig();
+    await begin(r);
+    answer(r, S1);
+    r.snd.emit(e);
+    r.her({ type: 'state', state: 'idle' }); r.her({ type: 'done' });
+    r.tick(60_000);
+    assert.deepEqual([r.view().state, r.view().note, r.sent().filter((j) => j.type === 'stop').length, r.snd.did.at(-1), r.starts()], ['idle', note, 1, 'close', 1]);
+  }
+});
+
+test('T13 the note: emptied when a talk opens and at each listening of hers', async () => {
+  const r = rig();
+  await begin(r);
+  r.her({ type: 'error', code: 'ears' });
+  assert.equal(r.view().note, N3);
+  const talk = r.m.talk();
+  assert.equal(r.view().note, '', 'a talk opens');
+  await talk;
+  r.her({ type: 'error', code: 'busy' });
+  assert.equal(r.view().note, N2);
+  r.tick(FIRST_WAIT_MS);
+  r.listen();
+  assert.equal(r.view().note, '', 'her listening');
+});
+
+test('T14 a press from outside: one that came before the app was ready acts once; while the app runs it does what Talk does (T1, T3, T8)', async () => {
+  const r = rig({ pressed: true });
+  await flush();
+  assert.deepEqual([r.snd.did, r.starts()], [['open'], 1], 'the kept press opened a talk');
+  r.listen();
+  r.press();
+  assert.deepEqual(r.sent().at(-1), { type: 'end' }, 'T3');
+  r.her({ type: 'heard', text: 'how is the kiln' }); r.her({ type: 'state', state: 'thinking' });
+  r.press();
+  assert.deepEqual([r.sent().at(-1), r.view().note], [{ type: 'stop' }, N2], 'T8');
+  r.m.end();
+  r.her({ type: 'done' });
+  r.press();
+  await flush();
+  assert.deepEqual([r.snd.did.filter((d) => d === 'open').length, r.starts()], [2, 2], 'T1');
+});
+
+test('T15 a clean start: nothing of a talk before on the screen; the files to delete at the start: her-* and .wav, nothing else', () => {
+  assert.deepEqual(FIRST_VIEW, { line: 'closed', state: 'idle', his: '', her: [], note: '' });
+  assert.deepEqual(rig().view(), { line: 'open', state: 'idle', his: '', her: [], note: '' });
+  for (const f of ['her-1-1-1.wav', 'her-12-3-2.wav', 'her-x', 'old.WAV', 'a.wav']) assert.equal(oldSound(f), true, f);
+  for (const f of ['door.json', 'notes.txt', 'wave.mp3', 'ther-1.txt', 'a.wav.json', '']) assert.equal(oldSound(f), false, f);
+});

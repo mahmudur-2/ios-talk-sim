@@ -6,14 +6,14 @@ import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { MAX_FRAME, PAUSE_MS } from './lines.ts';
 import type { ToHer, Word } from './lines.ts';
-import { FIRST_WAIT_MS, MAX_WAIT_MS, lineUrl, makeTalkLine } from './talk-line.ts';
+import { DEAD_MS, FIRST_WAIT_MS, MAX_WAIT_MS, lineUrl, makeTalkLine } from './talk-line.ts';
 import type { Connect, LineSocket, Piece, StartOptions, TalkEvent } from './talk-line.ts';
 
 const START: StartOptions = { mode: 'here', timeZone: 'Europe/Lisbon', out: 'earbuds', ear: 'phone-ear' };
 const WORDS: Word[] = [{ w: 'how', t0: 0.1, t1: 0.3, p: 0.9 }, { w: 'is', t0: 0.35, t1: 0.45, p: 0.8 }, { w: 'the', t0: 0.5, t1: 0.6, p: 0.9 }, { w: 'kiln', t0: 1.0, t1: 1.3, p: 0.4 }];
 
 type Fake = LineSocket & {
-  url: string; protocols: string[]; headers: Record<string, string>; sent: ToHer[]; closed: boolean;
+  url: string; protocols: string[]; headers: Record<string, string>; sent: ToHer[]; bins: ArrayBuffer[]; closed: boolean;
   up(): void; line(j: object): void; text(s: string): void; frame(bytes: number): void; drop(): void;
 };
 // the scripted fake line: every socket the core opens, what it sent, and her side's lines on demand
@@ -21,8 +21,8 @@ function fakeLine(t: TestContext) {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const sockets: Fake[] = [], events: TalkEvent[] = [];
   const connect: Connect = (url, protocols, headers) => {
-    const s: Fake = { url, protocols, headers, binaryType: 'blob', onopen: null, onmessage: null, onerror: null, onclose: null, sent: [], closed: false,
-      send(d) { s.sent.push(JSON.parse(d)); },
+    const s: Fake = { url, protocols, headers, binaryType: 'blob', onopen: null, onmessage: null, onerror: null, onclose: null, sent: [], bins: [], closed: false,
+      send(d: string | ArrayBuffer) { if (typeof d === 'string') s.sent.push(JSON.parse(d)); else s.bins.push(d); },
       close() { s.closed = true; s.onclose?.(); },
       up() { s.onopen?.(); },
       line(j) { s.onmessage?.({ data: JSON.stringify(j) }); },
@@ -306,4 +306,73 @@ test('limits: a line over 64 KiB is never sent (event too-big); a line of 64 KiB
   assert.deepEqual([f.of('too-big').length, s.sent.length], [2, 1], 'the limit counts bytes, not characters');
   assert.equal(f.line.final(fits), true, 'the turn is still open for a final that fits');
   assert.equal(s.sent.length, 2);
+});
+
+// slice 1: his sound, his end, the rate in the start, the dead line
+const PCM = new ArrayBuffer(640);                         // 20 ms of his sound: 16 kHz, 16 bit, mono
+
+test('T1 start: the rate of his sound goes out when it is given', (t) => {
+  const f = fakeLine(t);
+  f.line.open(); f.last().up();
+  assert.equal(f.line.start({ ...START, rate: 16_000 }), true);
+  assert.deepEqual(f.last().sent, [{ type: 'start', mode: 'here', timeZone: 'Europe/Lisbon', out: 'earbuds', rate: 16_000 }]);
+});
+
+test('T2 his sound: one binary frame each, only from her listening on in his turn; it stops at each thing that ends her listening', (t) => {
+  const f = fakeLine(t), s = f.begin();
+  assert.equal(f.line.frame(PCM), false, 'before her listening');
+  s.line({ type: 'audio', id: 0, seq: 1, sampleRate: 24_000 }); s.frame(480);   // her start cue ends nothing
+  s.line({ type: 'state', state: 'listening' });
+  assert.deepEqual([f.line.frame(PCM), f.line.frame(PCM), f.line.hearing()], [true, true, true]);
+  assert.deepEqual([s.bins.length, s.bins[0], s.sent.length], [2, PCM, 1], 'two binary frames, no text line');
+  const enders: [string, () => void][] = [
+    ['his end', () => f.line.end()], ['his final', () => f.line.final('how is the kiln')], ['his stop', () => f.line.stop()],
+    ['her heard', () => s.line({ type: 'heard', text: 'how is the kiln' })], ['her thinking', () => s.line({ type: 'state', state: 'thinking' })],
+    ['her idle', () => s.line({ type: 'state', state: 'idle' })], ['her done', () => s.line({ type: 'done' })], ['her error', () => s.line({ type: 'error', code: 'empty' })],
+  ];
+  for (const [what, cut] of enders) {
+    if (what !== 'his end') { s.line({ type: 'done' }); assert.equal(f.line.start(START), true); s.line({ type: 'state', state: 'listening' }); }
+    assert.equal(f.line.frame(PCM), true, `in his turn, before ${what}`);
+    cut();
+    assert.deepEqual([f.line.frame(PCM), f.line.hearing()], [false, false], `after ${what}`);
+    s.line({ type: 'state', state: 'listening' });       // a listening line of a turn that he ended, or that has ended
+    assert.equal(f.line.frame(PCM), false, `a late listening after ${what}`);
+  }
+  s.line({ type: 'done' }); f.line.start(START); s.line({ type: 'state', state: 'listening' });
+  s.drop();
+  assert.deepEqual([f.line.frame(PCM), f.line.hearing(), s.bins.length], [false, false, 2 + enders.length], 'after the close; one frame each in his turns');
+});
+
+test('T3 end: goes out once a turn; no partial and no final after it; none after his final or his stop', (t) => {
+  const f = fakeLine(t), s = f.begin();
+  s.line({ type: 'state', state: 'listening' });
+  f.line.hear('how is');                                  // a partial waits
+  assert.deepEqual([f.line.end(), f.line.end(), f.line.final('how is the kiln')], [true, false, false]);
+  f.tick(2000);
+  assert.deepEqual(s.sent.slice(1), [{ type: 'end' }]);
+  s.line({ type: 'done' });
+  f.line.start(START); f.line.final('how is the kiln');
+  assert.equal(f.line.end(), false, 'after his final');
+  s.line({ type: 'done' });
+  f.line.start(START); f.line.stop();
+  assert.equal(f.line.end(), false, 'after his stop');
+  assert.equal(f.sentOf('end').length, 1);
+});
+
+test('T11 a the dead line: 5 s after a start with no line of hers the core closes it itself (not at 4.9 s) and opens it again; a line of hers in time keeps it', (t) => {
+  const f = fakeLine(t), s = f.begin();
+  f.tick(DEAD_MS - 100);
+  assert.equal(s.closed, false, 'not at 4.9 s');
+  f.tick(100);
+  assert.deepEqual([s.closed, f.of('closed')], [true, [{ type: 'closed', opened: true, retryMs: FIRST_WAIT_MS }]], 'at 5 s, one close');
+  s.line({ type: 'state', state: 'listening' });          // a late line of the line it let go
+  assert.deepEqual(f.events.at(-1), { type: 'closed', opened: true, retryMs: FIRST_WAIT_MS }, 'is not taken');
+  f.tick(FIRST_WAIT_MS);
+  const n = f.last();
+  n.up();
+  assert.equal(f.line.start(START), true, 'the turn of the dead line ended with it');
+  f.tick(DEAD_MS - 1);
+  n.line({ type: 'state', state: 'listening' });
+  f.tick(60_000);
+  assert.deepEqual([n.closed, f.sockets.length], [false, 2], 'her listening came in time');
 });
