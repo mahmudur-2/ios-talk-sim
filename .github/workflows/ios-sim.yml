@@ -123,11 +123,18 @@ jobs:
         run: |
           # The simulator shares the runner's 127.0.0.1. The stub runs in the background, in step mode, while Maestro runs.
           npm run stub -- "$STUB_PORT" "$STUB_ID" "$STUB_SECRET" step > "$RUNNER_TEMP/stub.log" 2>&1 &
-          curl -fsS --retry 10 --retry-delay 1 --retry-all-errors "http://127.0.0.1:$STUB_PORT/counts"; echo
+          # Maestro (and so the app) starts only once the stub answers: 60 s at most, else the step fails with the stub's log.
+          s=0
+          until curl -fsS "http://127.0.0.1:$STUB_PORT/counts" 2>/dev/null; do
+            s=$((s + 1)); [ "$s" -lt 60 ] || { echo "the stub did not answer in 60 s"; cat "$RUNNER_TEMP/stub.log"; exit 1; }
+            sleep 1
+          done
+          echo; echo "stub: answers after $s s of waiting"
           flows() { maestro test -e STUB="http://127.0.0.1:$STUB_PORT" -e STUB_ID="$STUB_ID" -e STUB_SECRET="$STUB_SECRET" -e BUILD="${GITHUB_SHA::7}" "$@"; }
           red=0
-          # Maestro runs the files in the order given, each to its end; F8 saves the door, so it comes first.
-          flows .maestro/f8.yml .maestro/f1.yml .maestro/f2.yml .maestro/f3.yml .maestro/f4.yml .maestro/f5.yml || red=1
+          # One Maestro call per flow, in this order (F8 saves the door, so it comes first). A call with several files prints only
+          # a "[Passed]/[Failed] name" line per flow (its command lines go to Maestro's debug folder), so a red step cannot be read.
+          for f in f8 f1 f2 f3 f4 f5; do flows ".maestro/$f.yml" || red=1; done
           # F6 is a try: two tries at most; when both fail, F6 is left out of the run, and that is not a red.
           for t in 1 2; do
             echo "== F6, try $t"
