@@ -15,8 +15,9 @@ export type Counts = { made: number; sent: number; played: number };
 
 // phone -> her
 export type ToHer =
-  | { type: 'start'; mode: Mode; timeZone: string; out: Out }
+  | { type: 'start'; mode: Mode; timeZone: string; out: Out; rate?: number }   // rate: the sample rate of his sound frames (16000)
   | { type: 'heard'; text: string; final: boolean; ear: string; words?: Word[]; voice?: Voice }
+  | { type: 'end' }                                                            // he is done; his sound frames stop
   | { type: 'stop' }
   | { type: 'played'; id: number };
 
