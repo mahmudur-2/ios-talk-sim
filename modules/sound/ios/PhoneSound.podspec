@@ -1,9 +1,9 @@
-# The phone's sound (unit B2). For now it holds only the spike (SoundSpike.swift).
+# The phone's sound (unit B2): the module PhoneSoundModule.swift and the player Player.swift.
 Pod::Spec.new do |s|
   s.name           = 'PhoneSound'
   s.version        = '1.0.0'
   s.summary        = 'The phone sound of the app'
-  s.description    = 'The phone sound of the app: for now only the spike of the audio session'
+  s.description    = 'The phone sound of the app: the audio session, the engine, the microphone and the player'
   s.author         = ''
   s.homepage       = 'https://docs.expo.dev/modules/'
   s.platforms      = { :ios => '16.4' }

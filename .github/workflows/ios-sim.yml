@@ -143,43 +143,13 @@ jobs:
           cat "$RUNNER_TEMP/stub.log" || true
           curl -fsS "http://127.0.0.1:$STUB_PORT/counts" || echo "the stub does not answer"
 
-      - name: The sound spike (unit B2), with the microphone allowed
-        timeout-minutes: 15
-        env:
-          HOMEBREW_NO_ANALYTICS: 1   # Homebrew sends no usage reports from the runner
-          HOMEBREW_NO_AUTO_UPDATE: 1
+      - name: The offline test of her player (unit B2), 4 pieces of a made-up tone and no sound device
+        if: ${{ !cancelled() }}
         run: |
-          # The app, started with -soundSpike, opens the phone's sound for playing and recording with Apple's voice processing,
-          # counts the microphone's frames for 3 s and writes "sound-spike ..." lines to the simulator's log (modules/sound).
-          # Its results never fail this step: they decide the branch of the flow F1.
-          bundle=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP_PATH/Info.plist")
-          spike() {
-            echo "== sound spike, try $1: the runner's sound devices"
-            system_profiler SPAudioDataType || echo "system_profiler failed"
-            xcrun simctl privacy booted grant microphone "$bundle"
-            pid=$(xcrun simctl launch --terminate-running-process booted "$bundle" -soundSpike | awk '{print $NF}')
-            [ -n "$pid" ] || { echo "sound spike, try $1: the app did not start"; exit 1; }
-            for i in $(seq 1 30); do
-              sleep 2
-              lines=$(xcrun simctl spawn booted log show --last 5m --style compact --predicate "subsystem == \"sound.spike\" AND processID == $pid" || true)
-              echo "$lines" | grep -q 'sound-spike end' && break
-            done
-            echo "== sound spike, try $1: the app's lines (process $pid)"
-            echo "$lines"
-            echo "$lines" | grep -q 'sound-spike end' || echo "sound spike, try $1: no end line in 60 s"
-            xcrun simctl terminate booted "$bundle" || true
-          }
-          spike 1
-          echo "$lines" | grep -Eq 'sound-spike frames: [1-9]' && exit 0
-          echo "== no frames in try 1: one free virtual device for sound in (BlackHole 2ch), one try"
-          brew install --cask blackhole-2ch || echo "the virtual device did not install"
-          sudo killall coreaudiod || echo "coreaudiod was not restarted"
-          sleep 5
-          udid=$(xcrun simctl list devices booted | grep -Eo '[0-9A-F]{8}-([0-9A-F]{4}-){3}[0-9A-F]{12}' | head -1)
-          xcrun simctl shutdown "$udid"
-          xcrun simctl boot "$udid"
-          xcrun simctl bootstatus "$udid" -b
-          spike 2
+          # modules/sound/ios/Player.swift is the app's own player; on this Mac AVAudioEngine renders offline, with no device.
+          # Every check prints a line "player-offline ok: ..." or "player-offline FAIL: ..."; the last line is "player-offline: PASS".
+          swiftc -O modules/sound/ios/Player.swift modules/sound/test/main.swift -o "$RUNNER_TEMP/player-offline"
+          "$RUNNER_TEMP/player-offline"
 
       - name: Shut the simulator down
         if: always()
