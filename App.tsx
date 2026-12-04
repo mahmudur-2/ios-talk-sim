@@ -1,85 +1,88 @@
-// The shell (stage A): one screen of her talk line, drawn from shell.ts. Her state, his line, her sentences, talk / send / stop,
-// and a settings sheet for her door's address and its service token, kept in the phone's Keychain (expo-secure-store), never
-// in the app. Her sound: each piece as a WAV file in the app's cache, played by expo-audio; its end is the piece's `played`.
-// The part names (testID) follow the mockups' CONTRACT.md part 2; the look belongs to stage B.
-import { createAudioPlayer } from 'expo-audio';
+// The screen (slice 1, "the pocket talk"): one screen of her talk, drawn from the talk machine (src/shell/talk.ts) on the phone's
+// sound (modules/sound) and the press from outside (modules/outside). Her state, his line, her sentences, one note of plain words,
+// Talk (Done while she listens) / End / send, and a settings sheet for her door's address and its service token, kept in the
+// phone's Keychain (expo-secure-store) as "after the first unlock, this device only", never in the app; the sheet shows the
+// build's short commit id. Her sound plays from memory; at each start the app deletes a file of her sound that an older build
+// left in its cache (T15).
+// The part names (testID) follow the mockups' CONTRACT.md part 2; the look belongs to slice 2.
 import { File, Paths } from 'expo-file-system';
 import * as SecureStore from 'expo-secure-store';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef, useState } from 'react';
-import { Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { FIRST, addressOk, makeShell, wav } from './src/shell/shell.ts';
-import type { Door, Screen, Shell } from './src/shell/shell.ts';
-import type { Connect, LineSocket, Piece } from './src/talk/talk-line.ts';
+import { AppState, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import PhoneOutside from './modules/outside/index.ts';
+import PhoneSound from './modules/sound/index.ts';
+import { makePhoneOutside } from './src/outside/phone.ts';
+import { addressOk } from './src/shell/shell.ts';
+import type { Door } from './src/shell/shell.ts';
+import { FIRST_VIEW, makeTalk, oldSound } from './src/shell/talk.ts';
+import type { Talk, View as TalkView } from './src/shell/talk.ts';
+import { makePhoneSound } from './src/sound/phone.ts';
+import type { Connect, LineSocket } from './src/talk/talk-line.ts';
 
 const KEY = 'door';   // one Keychain item: the address and the token, as JSON
+// T15 (A5): readable behind the lock after the first unlock, until the next restart; never moved to another device
+const KEPT = { keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY };
+const BUILD = process.env.EXPO_PUBLIC_BUILD || 'none';   // the build's short commit id, given by the workflow at build time
 const EMPTY: Door = { address: '', clientId: '', clientSecret: '' };
 // React Native's WebSocket takes the headers as its third argument
 const RNSocket = WebSocket as unknown as new (url: string, protocols: string[], options: { headers: Record<string, string> }) => LineSocket;
 const connect: Connect = (url, protocols, headers) => new RNSocket(url, protocols, { headers });
+const sound = makePhoneSound(PhoneSound);
+const outside = makePhoneOutside(PhoneOutside);
 
 export default function App() {
   const [door, setDoor] = useState<Door | null>(null);
-  const [screen, setScreen] = useState<Screen>(FIRST);
+  const [view, setView] = useState<TalkView>(FIRST_VIEW);
   const [text, setText] = useState('');
   const [form, setForm] = useState<Door | null>(null);   // the settings sheet is open while form is set
   const [bad, setBad] = useState('');   // why Save did not keep the door ('' while nothing is wrong)
   const [lost, setLost] = useState('');   // why the door was not read back from the Keychain at the start ('' while nothing is wrong)
-  const shell = useRef<Shell | null>(null);
+  const talk = useRef<Talk | null>(null);
 
   useEffect(() => {
-    SecureStore.getItemAsync(KEY).then((j) => { if (j) setDoor(JSON.parse(j)); })
+    // T15: a file that cannot be deleted now is tried again at the next start
+    try { for (const f of Paths.cache.list()) if (f instanceof File && oldSound(f.name)) f.delete(); } catch {}
+    SecureStore.getItemAsync(KEY, KEPT).then((j) => { if (j) setDoor(JSON.parse(j)); })
       .catch((e) => setLost(e instanceof Error ? e.message : String(e)));
   }, []);
 
   useEffect(() => {
     if (!door) return;
-    const player = createAudioPlayer(null);
-    let file: File | null = null, playing: Piece | null = null;   // playing: the piece the player was given last
-    const s = makeShell({ door, connect, show: setScreen, player: {
-      start(p) {
-        playing = p;
-        const old = file;
-        file = new File(Paths.cache, `her-${p.turn}-${p.id}-${p.seq}.wav`);
-        file.writeSync(wav(p.pcm, p.sampleRate));
-        player.replace({ uri: file.uri });
-        player.play();
-        old?.delete();
-      },
-      halt: () => player.pause(),
-    } });
-    const sub = player.addListener('playbackStatusUpdate', (st) => { if (st.didJustFinish && playing) s.ended(playing); });
-    shell.current = s;
-    return () => { shell.current = null; s.close(); sub.remove(); player.remove(); file?.delete(); setScreen(FIRST); };
+    const t = makeTalk({ door, connect, sound, outside, show: setView });
+    const app = AppState.addEventListener('change', (s) => t.front(s === 'active'));   // T10, T14
+    talk.current = t;
+    return () => { talk.current = null; app.remove(); t.close(); setView(FIRST_VIEW); };
   }, [door]);
 
   const save = async () => {
     if (!form) return;
     const d = { address: form.address.trim(), clientId: form.clientId.trim(), clientSecret: form.clientSecret.trim() };
     if (!addressOk(d.address) || !d.clientId || !d.clientSecret) return setBad('Her address starts with https:// (plain http only for 127.0.0.1 or localhost), and both parts of the token are needed.');
-    try { await SecureStore.setItemAsync(KEY, JSON.stringify(d)); } catch (e) { return setBad(`The Keychain did not keep it: ${e instanceof Error ? e.message : String(e)}`); }
+    try { await SecureStore.setItemAsync(KEY, JSON.stringify(d), KEPT); } catch (e) { return setBad(`The Keychain did not keep it: ${e instanceof Error ? e.message : String(e)}`); }
     setDoor(d);
     setForm(null);
   };
-  const send = () => { if (shell.current?.send(text)) setText(''); };
+  const send = () => { if (talk.current?.send(text)) setText(''); };
 
   return (
     <View style={styles.page}>
       <View style={styles.row}>
-        <Text testID="thread.status.text">{door ? screen.line : lost ? `no address: the Keychain did not give it back (${lost})` : 'no address'}</Text>
+        <Text testID="thread.status.text">{door ? view.line : lost ? `no address: the Keychain did not give it back (${lost})` : 'no address'}</Text>
         <Pressable testID="settings.open" style={styles.button} onPress={() => { setBad(''); setForm(door ?? EMPTY); }}><Text>Settings</Text></Pressable>
       </View>
-      <Text testID="voice.state" style={styles.state}>{screen.state}</Text>
+      <Text testID="voice.state" style={styles.state}>{view.state}</Text>
+      <Text testID="thread.note">{view.note}</Text>
       <View style={styles.row}>
-        <Pressable testID="composer.talk" style={styles.button} onPress={() => shell.current?.talk()}><Text>Talk</Text></Pressable>
-        <Pressable testID="voice.end" style={styles.button} onPress={() => shell.current?.stop()}><Text>Stop</Text></Pressable>
+        <Pressable testID="composer.talk" style={styles.button} onPress={() => void talk.current?.talk()}><Text>{view.state === 'listening' ? 'Done' : 'Talk'}</Text></Pressable>
+        <Pressable testID="voice.end" style={styles.button} onPress={() => talk.current?.end()}><Text>End</Text></Pressable>
       </View>
       <View style={styles.row}>
         <TextInput testID="composer.field" style={[styles.field, styles.grow]}value={text} onChangeText={setText} placeholder="Type to her" autoCorrect={false} />
         <Pressable testID="composer.send" style={styles.button} onPress={send}><Text>Send</Text></Pressable>
       </View>
-      <Text testID="voice.said">{screen.his}</Text>
-      <Text testID="voice.words">{screen.her.join(' ')}</Text>
+      <Text testID="voice.said">{view.his}</Text>
+      <Text testID="voice.words">{view.her.join(' ')}</Text>
       <Modal visible={form !== null} presentationStyle="pageSheet" animationType="slide" onRequestClose={() => setForm(null)}>
         <View testID="sheet" style={styles.page}>
           <TextInput testID="settings.address" style={styles.field} value={form?.address} onChangeText={(address) => form && setForm({ ...form, address })}
@@ -90,6 +93,7 @@ export default function App() {
             placeholder="client secret" autoCapitalize="none" autoCorrect={false} secureTextEntry />
           {bad !== '' && <Text testID="settings.error">{bad}</Text>}
           <Pressable testID="settings.save" style={styles.button} onPress={save}><Text>Save</Text></Pressable>
+          <Text testID="settings.build">{BUILD}</Text>
         </View>
       </Modal>
       <StatusBar style="auto" />

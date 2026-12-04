@@ -15,9 +15,7 @@
       }
     },
     "plugins": [
-      "expo-audio",
       "expo-secure-store",
-      "expo-asset",
       "./plugins/with-sound.js",
       "./plugins/with-talk-intent.js"
     ]
