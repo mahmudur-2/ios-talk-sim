@@ -1,0 +1,227 @@
+// app-device.mjs: the way of a build to his iPhone (unit B8). The cloud Mac builds the app unsigned; this PC signs
+// it with his key (zsign) and serves it for a few minutes through a short-lived Cloudflare quick tunnel under a
+// random address; on the iPhone he scans the code, opens it in Safari and taps Install. The key never leaves this PC.
+// usage:
+//   node app-device.mjs request                  make the key and the certificate request (once; a key is never overwritten)
+//   node app-device.mjs keep <run-id>            keep the unsigned build of a green cloud run, under its commit id
+//   node app-device.mjs send [<commit> | back]   sign a kept build (the newest, the one named, or the one before the
+//                                                last one sent) with the current key and profile, and serve it
+// Everything private comes from .local/device.json (git-ignored), never from this file:
+//   { "key": "<the private key, in her keys folder>", "profile": "<the .mobileprovision from Apple>",
+//     "name": "<the app's real name>", "bundleId": "<the real bundle id>",
+//     "zsign": "<zsign.exe>", "zsignSha256": "<its hash, from the log of the zsign-windows run>",
+//     "builds": "<the folder of kept builds, outside every repository>" }
+// Never used: zsign's -C (it asks Apple's OCSP server) and -i (it installs over a cable).
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn, spawnSync } from 'node:child_process';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const dir = path.dirname(fileURLToPath(import.meta.url));
+const minutes = 10; // how long a build is served
+
+const fail = (why) => {
+  throw new Error(why);
+};
+const exec = (cmd, args, opts = {}) => {
+  const r = spawnSync(cmd, args, { cwd: dir, ...opts });
+  if (r.status !== 0) fail(`${path.basename(cmd)} failed (${r.error?.message ?? (String(r.stderr ?? '').trim() || `exit ${r.status}`)})`);
+  return r.stdout;
+};
+
+function config(...keys) {
+  const file = path.join(dir, '.local', 'device.json');
+  if (!fs.existsSync(file)) fail('no .local/device.json; its fields are in the head of this file');
+  const cfg = JSON.parse(fs.readFileSync(file, 'utf8'));
+  for (const k of keys) if (!cfg[k]) fail(`set "${k}" in .local/device.json`);
+  return cfg;
+}
+
+// A ledger file: one line per event, "<time> <commit> [<run id>]".
+const ledger = (file) =>
+  fs.existsSync(file)
+    ? fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => l.split(' ')[1])
+    : [];
+
+// Which kept build to send: the newest; the one whose commit starts with `which`; or, for "back", the one kept
+// just before the last one sent.
+export function pick(kept, sent, which) {
+  if (!kept.length) fail('no build is kept yet: node app-device.mjs keep <run-id>');
+  if (!which) return kept.at(-1);
+  if (which === 'back') {
+    const last = sent.at(-1);
+    if (!last) fail('nothing was sent yet');
+    const i = kept.lastIndexOf(last);
+    if (i < 1) fail(`no kept build before ${last.slice(0, 7)}`);
+    return kept[i - 1];
+  }
+  const hits = kept.filter((c) => c.startsWith(which));
+  if (hits.length !== 1) fail(`${hits.length} kept builds match ${which}`);
+  return hits[0];
+}
+
+// What the app claims when signed: the entitlements of the profile, with the keychain group narrowed from
+// "<team>.*" to the app's own "<team>.<id>", as Xcode signs (TN3125: wildcards don't belong in the signature).
+// The profile is a signed envelope (CMS) around a plain XML plist; only that plist is read.
+export function entitlements(profile, id) {
+  const buf = fs.readFileSync(profile);
+  const a = buf.indexOf('<?xml');
+  const b = buf.indexOf('</plist>');
+  if (a < 0 || b < a) fail('the profile holds no plist');
+  const xml = buf.subarray(a, b + 8).toString('utf8');
+  const team = xml.match(/<key>TeamIdentifier<\/key>\s*<array>\s*<string>([^<]+)<\/string>/)?.[1];
+  const ends = xml.match(/<key>ExpirationDate<\/key>\s*<date>([^<]+)<\/date>/)?.[1];
+  const ent = xml.match(/<key>Entitlements<\/key>\s*(<dict>[\s\S]*?<\/dict>)/)?.[1];
+  if (!team || !ends || !ent) fail('the profile lacks its team, its end date or its entitlements');
+  if (ent.indexOf('<dict>', 1) > 0) fail('the profile has a dict inside its entitlements; this script does not read that');
+  const app = ent.match(/<key>application-identifier<\/key>\s*<string>([^<]+)<\/string>/)?.[1];
+  if (app !== `${team}.${id}`) fail('the profile is not for the bundle id of .local/device.json');
+  if (Date.parse(ends) < Date.now()) fail(`the profile ended on ${ends}; Apple makes a new one (Edit, Generate)`);
+  const own = ent.replaceAll(`<string>${team}.*</string>`, `<string>${team}.${id}</string>`);
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+${own}
+</plist>
+`;
+}
+
+function request() {
+  const { key } = config('key');
+  if (fs.existsSync(key)) fail('a key is there already; it is never overwritten');
+  const csr = path.join(path.dirname(key), `${path.basename(key, path.extname(key))}.csr`);
+  exec('openssl', ['req', '-new', '-newkey', 'rsa:2048', '-noenc', '-keyout', key, '-out', csr, '-subj', '/CN=app signing'], {
+    stdio: 'inherit',
+  });
+  console.log(`device: the key is made and stays on this PC; the request for Apple: ${csr}`);
+}
+
+function keep(run) {
+  const { builds } = config('builds');
+  if (!/^\d+$/.test(run ?? '')) fail('usage: node app-device.mjs keep <run-id>');
+  const { headSha, conclusion } = JSON.parse(exec('gh', ['run', 'view', run, '--json', 'headSha,conclusion'], { encoding: 'utf8' }));
+  if (conclusion !== 'success') fail(`run ${run} is ${conclusion || 'not finished'}; only the build of a green run is kept`);
+  const to = path.join(builds, headSha);
+  if (fs.existsSync(path.join(to, 'unsigned.ipa'))) return console.log(`device: ${headSha.slice(0, 7)} is kept already`);
+  exec('gh', ['run', 'download', run, '-n', 'unsigned-ipa', '-D', to], { stdio: 'inherit' });
+  if (!fs.existsSync(path.join(to, 'unsigned.ipa'))) fail(`run ${run} gave no unsigned.ipa`);
+  fs.appendFileSync(path.join(builds, 'kept.txt'), `${new Date().toISOString()} ${headSha} ${run}\n`);
+  console.log(`device: kept ${headSha.slice(0, 7)} (run ${run})`);
+}
+
+async function send(which) {
+  const cfg = config('key', 'profile', 'name', 'bundleId', 'zsign', 'zsignSha256', 'builds');
+  const sentFile = path.join(cfg.builds, 'sent.txt');
+  const commit = pick(ledger(path.join(cfg.builds, 'kept.txt')), ledger(sentFile), which);
+  const hash = crypto.createHash('sha256').update(fs.readFileSync(cfg.zsign)).digest('hex');
+  if (hash !== cfg.zsignSha256.toLowerCase()) fail('zsign.exe differs from the hash of its cloud build; it is not run');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'app-device-'));
+  try {
+    const ent = path.join(tmp, 'ent.plist');
+    const ipa = path.join(tmp, 'signed.ipa');
+    fs.writeFileSync(ent, entitlements(cfg.profile, cfg.bundleId));
+    const unsigned = path.join(cfg.builds, commit, 'unsigned.ipa');
+    const args = ['-k', cfg.key, '-m', cfg.profile, '-e', ent, '-b', cfg.bundleId, '-n', cfg.name, '-o', ipa, unsigned];
+    exec(cfg.zsign, args, { stdio: 'inherit' });
+    const { version } = JSON.parse(fs.readFileSync(path.join(dir, 'app.json'), 'utf8')).expo;
+    console.log(`device: ${commit.slice(0, 7)} signed`);
+    await serve({ ipa, id: cfg.bundleId, name: cfg.name, version, onSent: () => fs.appendFileSync(sentFile, `${new Date().toISOString()} ${commit}\n`) });
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+const esc = (s) => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+
+// The code for the iPhone's Camera, drawn in the terminal: dark on white, with the quiet zone of 4 modules.
+function qr(m) {
+  const n = Math.sqrt(m.length);
+  const dark = (r, c) => r >= 0 && c >= 0 && r < n && c < n && m[r * n + c] === 1;
+  const rows = [];
+  for (let r = -4; r < n + 4; r += 2) {
+    let line = '';
+    for (let c = -4; c < n + 4; c++) line += ' ▀▄█'[Number(dark(r, c)) + 2 * Number(dark(r + 1, c))];
+    rows.push(`\x1b[30;107m${line}\x1b[0m`);
+  }
+  return rows.join('\n');
+}
+
+// Serves the page, the manifest and the signed build on 127.0.0.1 behind a quick tunnel, until the time is up,
+// the tunnel ends or Ctrl+C. The phone's requests are printed. onSent runs after each full download of the build.
+export async function serve({ ipa, id, name, version, onSent }) {
+  const { toQR } = await import('toqr'); // the tiny QR encoder that Expo's command line already brings
+  let base = '';
+  const manifest = () => `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict><key>items</key><array><dict>
+<key>assets</key><array><dict><key>kind</key><string>software-package</string><key>url</key><string>${base}/app.ipa</string></dict></array>
+<key>metadata</key><dict><key>bundle-identifier</key><string>${esc(id)}</string><key>bundle-version</key><string>${esc(version)}</string><key>kind</key><string>software</string><key>title</key><string>${esc(name)}</string></dict>
+</dict></array></dict></plist>
+`;
+  const page = () => `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>Install</title>
+<p style="font:28px sans-serif;margin:3em 1em"><a href="itms-services://?action=download-manifest&amp;url=${encodeURIComponent(`${base}/manifest.plist`)}">Install</a></p>
+`;
+  const server = http.createServer((req, res) => {
+    console.log(`device: ${req.method} ${req.url}`);
+    const get = req.method === 'GET' || req.method === 'HEAD';
+    if (get && req.url === '/') res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(page());
+    else if (get && req.url === '/manifest.plist') res.writeHead(200, { 'content-type': 'text/xml' }).end(manifest());
+    else if (get && req.url === '/app.ipa') {
+      res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': fs.statSync(ipa).size });
+      if (req.method === 'HEAD') return res.end();
+      res.on('finish', onSent);
+      fs.createReadStream(ipa).pipe(res);
+    } else res.writeHead(404).end();
+  });
+  await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
+  const tunnel = spawn('cloudflared', ['tunnel', '--url', `http://127.0.0.1:${server.address().port}`], { stdio: ['ignore', 'pipe', 'pipe'] });
+  console.log(`device: tunnel starting (cloudflared, pid ${tunnel.pid})`);
+  let log = '';
+  await new Promise((resolve) => {
+    let over = false;
+    const stop = (why) => {
+      if (over) return;
+      over = true;
+      clearTimeout(timer);
+      process.off('SIGINT', onInt);
+      tunnel.kill(); // only the process this script started, by its pid
+      server.closeAllConnections();
+      server.close();
+      console.log(`device: stopped: ${why}`);
+      resolve();
+    };
+    const onInt = () => stop('Ctrl+C');
+    const timer = setTimeout(() => stop(`${minutes} minutes are up`), minutes * 60_000);
+    process.on('SIGINT', onInt);
+    tunnel.on('error', (e) => stop(`cloudflared did not start: ${e.message}`));
+    tunnel.on('exit', (code) => stop(`the tunnel ended (exit ${code})${base ? '' : `; its last words:\n${log.slice(-2000)}`}`));
+    const read = (chunk) => {
+      if (base) return; // still read, so that cloudflared never blocks on a full pipe
+      log += chunk;
+      base = log.match(/https:\/\/[a-z0-9]+(?:-[a-z0-9]+)+\.trycloudflare\.com/)?.[0] ?? '';
+      if (base) {
+        console.log(`\n${qr(toQR(`${base}/`))}\n`);
+        console.log(`device: on the iPhone: scan the code with the Camera, open it in Safari, tap Install. The page: ${base}/`);
+        console.log(`device: served for ${minutes} minutes; Ctrl+C stops it sooner`);
+      }
+    };
+    tunnel.stdout.on('data', read);
+    tunnel.stderr.on('data', read);
+  });
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const [cmd, arg] = process.argv.slice(2);
+  try {
+    if (cmd === 'request') request();
+    else if (cmd === 'keep') keep(arg);
+    else if (cmd === 'send') await send(arg);
+    else fail('usage: node app-device.mjs request | keep <run-id> | send [<commit> | back]');
+  } catch (e) {
+    console.error(`device: ${e.message}`);
+    process.exitCode = 1;
+  }
+}

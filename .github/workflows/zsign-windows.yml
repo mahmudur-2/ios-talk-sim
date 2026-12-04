@@ -1,0 +1,80 @@
+name: zsign-windows
+
+# The signing tool for this PC (unit B8): zsign, built here from its pinned commit on a free Windows runner, as its
+# own release job builds it (windows-2022, Visual Studio 2022, build/windows/vs2022/zsign.sln). One change: zsign's
+# tree carries prebuilt OpenSSL libraries, and OpenSSL is the part that reads his key and signs, so they are replaced
+# by OpenSSL built from its source by vcpkg. The log prints the hash of zsign.exe; the PC runs the file of this run
+# only when its hash equals that line. No key, no secret, no repository checkout.
+
+on:
+  push:
+    paths:
+      - .github/workflows/zsign-windows.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: zsign-windows
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      ZSIGN_COMMIT: 9299685bab7ef99827e06e5dfda93af747386590 # zsign v1.1.3, MIT
+      ZSIGN_VERSION: 1.1.3
+    steps:
+      - name: Fetch zsign at its pinned commit
+        run: |
+          src="$(cygpath -m "$RUNNER_TEMP")/zsign"
+          git init -q "$src"
+          git -C "$src" fetch -q --depth 1 https://github.com/zhlynn/zsign.git "$ZSIGN_COMMIT"
+          git -C "$src" checkout -q FETCH_HEAD
+          [ "$(git -C "$src" rev-parse HEAD)" = "$ZSIGN_COMMIT" ] || { echo "zsign-windows FAIL: zsign commit"; exit 1; }
+          echo "SRC=$src" >> "$GITHUB_ENV"
+          echo "zsign-windows: zsign at $ZSIGN_COMMIT"
+
+      - name: Build OpenSSL from source (vcpkg) in place of zsign's prebuilt libraries
+        run: |
+          vc="$(cygpath -m "$VCPKG_INSTALLATION_ROOT")"
+          "$vc/vcpkg.exe" install openssl:x64-windows-static
+          echo "zsign-windows: vcpkg at $(git -C "$vc" rev-parse HEAD): $("$vc/vcpkg.exe" list openssl | tr -d '\r' | head -1)"
+          out="$vc/installed/x64-windows-static"
+          ls -l "$out/lib"
+          inc="$SRC/build/windows/vs2022/include/openssl"
+          lib="$SRC/build/windows/vs2022/lib/openssl/x64/mt"
+          rm -rf "$inc" "$lib"
+          mkdir -p "$lib"
+          cp -R "$out/include/openssl" "$inc"
+          cp "$out/lib/libcrypto.lib" "$out/lib/libssl.lib" "$lib/"
+          echo "zsign-windows: the prebuilt OpenSSL of zsign's tree is replaced:"
+          sha256sum "$lib/libcrypto.lib" "$lib/libssl.lib"
+
+      - name: Build zsign.exe
+        run: |
+          msb=$("/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe" -latest -requires Microsoft.Component.MSBuild \
+            -find 'MSBuild\**\Bin\MSBuild.exe' | tr -d '\r' | head -1)
+          [ -n "$msb" ] || { echo "zsign-windows FAIL: no MSBuild"; exit 1; }
+          "$(cygpath -u "$msb")" "$SRC/build/windows/vs2022/zsign.sln" -p:Configuration=Release -p:Platform=x64 \
+            -p:ExtraDefines="ZSIGN_VERSION=$ZSIGN_VERSION" -m
+          exe="$SRC/build/windows/vs2022/x64/Release/zsign.exe"
+          [ -s "$exe" ] || { echo "zsign-windows FAIL: no zsign.exe"; exit 1; }
+          ver=$("$exe" -v | tr -d '\r')
+          [ "$ver" = "version: $ZSIGN_VERSION" ] || { echo "zsign-windows FAIL: zsign -v says: $ver"; exit 1; }
+          echo "EXE=$exe" >> "$GITHUB_ENV"
+          echo "zsign-windows: built at $ZSIGN_COMMIT: $ver, $(stat -c %s "$exe") bytes"
+          echo "zsign-windows: sha256 $(sha256sum "$exe" | cut -d' ' -f1)"
+
+      - name: Keep zsign.exe as a file of the run
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: zsign-windows-x64
+          path: ${{ env.EXE }}
+          retention-days: 7
+          if-no-files-found: error
