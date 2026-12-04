@@ -1,0 +1,212 @@
+name: device-dry-run
+
+# The road to a real iPhone, tried with made-up values only (unit B8, the dry run):
+# the cloud Mac builds the app for a real iPhone with no signing, an open signing tool (zsign, built here from
+# a pinned commit) signs it with a throwaway key made in this run, and Apple's own codesign checks the result.
+# No Apple account, no secret of any kind: the key, the certificate and the profile are made up and die with the run.
+
+on:
+  push:
+    paths:
+      - .github/workflows/device-dry-run.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: device-dry-run
+  cancel-in-progress: true
+
+jobs:
+  dry-run:
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      EXPO_NO_TELEMETRY: 1
+      HOMEBREW_NO_ANALYTICS: 1
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      ZSIGN_COMMIT: 9299685bab7ef99827e06e5dfda93af747386590 # zsign v1.1.3, MIT
+      # made-up values for the throwaway profile; the stand-in id of app.json is renamed to these
+      DRY_TEAM: DRYRUN0000
+      DRY_ID: com.example.dryrun
+      DRY_NAME: Dry Run
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Make the native iOS project
+        run: npx expo prebuild --platform ios
+
+      - name: Build for a real iPhone, unsigned
+        run: |
+          ws=$(ls -d ios/*.xcworkspace | head -1)
+          scheme=$(basename "$ws" .xcworkspace)
+          xcodebuild -workspace "$ws" -scheme "$scheme" -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+          app=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -type d -name '*.app' -print -quit)
+          [ -n "$app" ] || { echo "no .app in the build output"; exit 1; }
+          sig=$(codesign -dv "$app" 2>&1 || true)
+          grep -q "code object is not signed at all" <<< "$sig" || { echo "$sig"; echo "device-dry FAIL: the build is signed"; exit 1; }
+          echo "device-dry: unsigned ok: $(basename "$app") (codesign: code object is not signed at all)"
+          mkdir -p "$RUNNER_TEMP/unsigned/Payload"
+          cp -R "$app" "$RUNNER_TEMP/unsigned/Payload/"
+          (cd "$RUNNER_TEMP/unsigned" && zip -qry "$RUNNER_TEMP/unsigned.ipa" Payload)
+          echo "device-dry: unsigned.ipa $(stat -f %z "$RUNNER_TEMP/unsigned.ipa") bytes"
+
+      - name: Keep the unsigned build as a file of the run
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: unsigned-ipa
+          path: ${{ runner.temp }}/unsigned.ipa
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Build the signing tool (zsign) from its pinned commit
+        run: |
+          brew install pkg-config openssl@3
+          src="$RUNNER_TEMP/zsign"
+          git init -q "$src"
+          git -C "$src" fetch -q --depth 1 https://github.com/zhlynn/zsign.git "$ZSIGN_COMMIT"
+          git -C "$src" checkout -q FETCH_HEAD
+          [ "$(git -C "$src" rev-parse HEAD)" = "$ZSIGN_COMMIT" ] || { echo "device-dry FAIL: zsign commit"; exit 1; }
+          PKG_CONFIG_PATH="$(brew --prefix openssl@3)/lib/pkgconfig" make -C "$src/build/macos" clean all
+          echo "ZSIGN=$src/bin/zsign" >> "$GITHUB_ENV"
+          echo "device-dry: zsign built at $ZSIGN_COMMIT: $("$src/bin/zsign" -v 2>&1 | head -1)"
+
+      - name: Make a throwaway key, certificate and profile (made up, only in this run)
+        run: |
+          O="$(brew --prefix openssl@3)/bin/openssl"
+          d="$RUNNER_TEMP/dry"
+          mkdir -p "$d" && cd "$d"
+          # a throwaway CA and a signing certificate under it; the p12 carries the CA, so zsign has the chain
+          "$O" req -x509 -newkey rsa:2048 -nodes -keyout ca.key -out ca.crt -days 2 -subj "/CN=Dry Run Throwaway CA" \
+            -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign"
+          "$O" req -newkey rsa:2048 -nodes -keyout leaf.key -out leaf.csr -subj "/CN=Dry Run Throwaway Signer/OU=$DRY_TEAM/O=Dry Run"
+          printf 'basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=codeSigning\n' > leaf.ext
+          "$O" x509 -req -in leaf.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 2 -extfile leaf.ext -out leaf.crt
+          pass=$("$O" rand -hex 12)
+          "$O" pkcs12 -export -inkey leaf.key -in leaf.crt -certfile ca.crt -passout "pass:$pass" -out dry.p12
+          echo "DRY_PASS=$pass" >> "$GITHUB_ENV"
+          # the profile: the fields of a development profile, made up, wrapped in CMS and signed by the throwaway key
+          cert=$("$O" x509 -in leaf.crt -outform der | base64 | tr -d '\n')
+          now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          later=$(date -u -v+2d +%Y-%m-%dT%H:%M:%SZ)
+          cat > profile.plist <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+          <key>AppIDName</key><string>$DRY_NAME</string>
+          <key>ApplicationIdentifierPrefix</key><array><string>$DRY_TEAM</string></array>
+          <key>CreationDate</key><date>$now</date>
+          <key>Platform</key><array><string>iOS</string></array>
+          <key>DeveloperCertificates</key><array><data>$cert</data></array>
+          <key>Entitlements</key><dict>
+            <key>application-identifier</key><string>$DRY_TEAM.$DRY_ID</string>
+            <key>com.apple.developer.team-identifier</key><string>$DRY_TEAM</string>
+            <key>get-task-allow</key><true/>
+            <key>keychain-access-groups</key><array><string>$DRY_TEAM.*</string></array>
+          </dict>
+          <key>ExpirationDate</key><date>$later</date>
+          <key>Name</key><string>Dry Run Throwaway Profile</string>
+          <key>ProvisionedDevices</key><array><string>00000000-0000000000000000</string></array>
+          <key>TeamIdentifier</key><array><string>$DRY_TEAM</string></array>
+          <key>TeamName</key><string>Dry Run</string>
+          <key>TimeToLive</key><integer>2</integer>
+          <key>UUID</key><string>$(uuidgen)</string>
+          <key>Version</key><integer>1</integer>
+          </dict></plist>
+          EOF
+          plutil -lint profile.plist
+          "$O" cms -sign -signer leaf.crt -inkey leaf.key -nodetach -binary -outform DER -in profile.plist -out dry.mobileprovision
+          # what the app claims: the profile's allowlist with the one keychain group of this app, as Xcode signs it
+          cat > ent.plist <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>application-identifier</key><string>$DRY_TEAM.$DRY_ID</string>
+            <key>com.apple.developer.team-identifier</key><string>$DRY_TEAM</string>
+            <key>get-task-allow</key><true/>
+            <key>keychain-access-groups</key><array><string>$DRY_TEAM.$DRY_ID</string></array>
+          </dict></plist>
+          EOF
+          plutil -lint ent.plist
+          echo "device-dry: throwaway key, certificate and profile made in this run (RSA 2048, valid 2 days)"
+
+      - name: Sign with the throwaway key, with the new id and name
+        run: |
+          cd "$RUNNER_TEMP/dry"
+          "$ZSIGN" -k dry.p12 -p "$DRY_PASS" -m dry.mobileprovision -e ent.plist -b "$DRY_ID" -n "$DRY_NAME" \
+            -o signed.ipa "$RUNNER_TEMP/unsigned.ipa"
+          [ -s signed.ipa ] || { echo "device-dry FAIL: no signed.ipa"; exit 1; }
+          echo "device-dry: signed with the throwaway key: signed.ipa $(stat -f %z signed.ipa) bytes"
+
+      - name: Apple's own check of the signature (codesign on this Mac)
+        run: |
+          cd "$RUNNER_TEMP/dry"
+          rm -rf out && mkdir out && (cd out && unzip -q ../signed.ipa)
+          app=$(find out/Payload -maxdepth 1 -type d -name '*.app' -print -quit)
+          [ -n "$app" ] || { echo "device-dry FAIL: no .app in signed.ipa"; exit 1; }
+          fail() { echo "device-dry FAIL: $1"; exit 1; }
+
+          # 1. Structure: every page, resource and nested bundle sealed and intact.
+          codesign --verify --deep --strict --verbose=2 "$app" > verify.txt 2>&1 || true
+          cat verify.txt
+          grep -qxF "$app: valid on disk" verify.txt || fail "codesign does not say valid on disk"
+          other=$(grep -vxF -e "$app: valid on disk" -e "$app: satisfies its Designated Requirement" \
+            -e "$app: does not satisfy its designated Requirement" verify.txt | grep -v -e '^--prepared:' -e '^--validated:' || true)
+          [ -z "$other" ] || fail "codesign reports more than the designated requirement: $other"
+          echo "device-dry: apple check: valid on disk"
+          # 2. The designated requirement names Apple's anchor, as Xcode's does; a throwaway key cannot meet it.
+          dr=$(codesign -d -r- "$app" 2>&1 || true)
+          echo "$dr"
+          if grep -qxF "$app: satisfies its Designated Requirement" verify.txt; then
+            echo "device-dry: apple check: designated requirement satisfied"
+          else
+            grep -q "anchor apple generic" <<< "$dr" || fail "the designated requirement fails for another reason"
+            echo "device-dry: apple check: designated requirement not met, as expected: it asks for anchor apple generic, which only a certificate from Apple meets"
+          fi
+
+          # 3. What the signature says: the new id, the throwaway signer, the made-up team, the claimed entitlements.
+          info=$(codesign -d --verbose=4 "$app" 2>&1)
+          grep -E '^(Identifier|Format|CodeDirectory|Authority|TeamIdentifier|Sealed Resources)' <<< "$info" || true
+          grep -qxF "Identifier=$DRY_ID" <<< "$info" || fail "the signature's identifier is not $DRY_ID"
+          grep -qxF "TeamIdentifier=$DRY_TEAM" <<< "$info" || fail "the signature's team is not $DRY_TEAM"
+          ents=$(codesign -d --entitlements - --xml "$app" 2>/dev/null | plutil -convert xml1 -o - -)
+          echo "$ents"
+          grep -qF "<string>$DRY_TEAM.$DRY_ID</string>" <<< "$ents" || fail "the claimed entitlements do not name $DRY_TEAM.$DRY_ID"
+          # Apple (TN3126): an iOS signature needs the DER entitlements in slot -7, not only the old ones in -5.
+          slots=$(codesign -d -vvvvvv "$app" 2>&1)
+          grep -E '^ *-7=' <<< "$slots" || fail "no slot -7 (DER entitlements)"
+          grep -qE '^ *-7=0+$' <<< "$slots" && fail "slot -7 is zero"
+          echo "device-dry: DER entitlements present (slot -7)"
+
+          # 4. The bundle: the profile is embedded, the new id and name are in Info.plist.
+          [ -f "$app/embedded.mobileprovision" ] || fail "no embedded.mobileprovision"
+          id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")
+          name=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$app/Info.plist")
+          [ "$id" = "$DRY_ID" ] || fail "CFBundleIdentifier is $id"
+          [ "$name" = "$DRY_NAME" ] || fail "CFBundleDisplayName is $name"
+          echo "device-dry: Info.plist: $id, \"$name\"; embedded.mobileprovision present"
+          for fw in "$app"/Frameworks/*; do
+            [ -e "$fw" ] || continue
+            echo "device-dry: nested $(basename "$fw"): $(codesign -d --verbose=2 "$fw" 2>&1 | grep -m1 '^Authority=' || echo 'no Authority line')"
+          done
+
+          # 5. For the plan, not a gate: where the stand-in id of app.json still lives after the rename.
+          left=$(grep -rlF "com.example.appspike" "$app" || true)
+          echo "device-dry: stand-in id still inside: ${left:-none}"
+          [ -d "$app/Metadata.appintents" ] && echo "device-dry: Metadata.appintents present" || echo "device-dry: no Metadata.appintents in this build"
+          echo "device-dry: PASS"
