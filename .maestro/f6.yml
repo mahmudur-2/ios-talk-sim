@@ -1,0 +1,56 @@
+# F6 of slice 1: the press from outside (a TRY). Every step of FLOWS-SLICE-1 F6, in its order. The road: the simulator's Spotlight
+# (search for the app's stand-in name, tap its App Shortcut "Talk"). The workflow runs this flow at most twice; when both tries
+# fail, F6 is left out of the run (not a red of the unit) and the claim stays P2, beside the check of the build's own list of
+# intents (unit B5). Made-up values only, given by the workflow with -e (STUB, STUB_ID, STUB_SECRET).
+appId: com.example.appspike
+---
+# before each flow: /reset, and a new start of the app (data and Keychain kept)
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/reset"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "before F6: /reset answered 200"
+- launchApp:
+    stopApp: true
+    clearState: false
+    clearKeychain: false
+
+# With the door saved and the app stopped: run the app's App Shortcut "Talk" from Spotlight.
+- stopApp
+- pressKey: Home   # tool: the home screen
+- swipe:   # tool: a swipe down in the middle of the home screen opens Spotlight
+    start: 50%, 30%
+    end: 50%, 60%
+- eraseText: 50   # tool: an empty search field
+- inputText: "app-spike"
+- tapOn:
+    text: "Talk.*"
+# The app comes to the front; with no tap in the app, wait for listening.
+- extendedWaitUntil:   # tool: a limit for the wait
+    visible:
+      id: "voice.state"
+      text: "listening"
+    timeout: 30000
+# Tap voice.end.
+- tapOn:
+    id: "voice.end"
+# Then put the app behind (Home), run the shortcut again,
+- pressKey: Home
+- swipe:
+    start: 50%, 30%
+    end: 50%, 60%
+- eraseText: 50
+- inputText: "app-spike"
+- tapOn:
+    text: "Talk.*"
+# and wait for listening again; tap voice.end.
+- extendedWaitUntil:
+    visible:
+      id: "voice.state"
+      text: "listening"
+    timeout: 30000
+- tapOn:
+    id: "voice.end"

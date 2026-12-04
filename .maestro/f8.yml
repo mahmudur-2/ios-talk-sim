@@ -1,0 +1,111 @@
+# F8 of slice 1: the typed line inside a talk (the ear "keyboard"). Every step and assert of FLOWS-SLICE-1 F8, in its order; the
+# lines marked "tool" are what Maestro needs to do a step. The workflow starts the stub of her door in step mode on the runner
+# (src/talk/door-stub.ts) and gives made-up values only, with -e: STUB (the stub's address), STUB_ID and STUB_SECRET (its
+# made-up token). stub.js makes each call of the stub's script and logs its answer.
+# The first flow of the run: it saves the door through the settings sheet; the flows after it keep it (data and Keychain kept).
+appId: com.example.appspike
+---
+# before each flow: /reset, and a new start of the app (data and Keychain kept)
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/reset"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "before F8: /reset answered 200"
+- launchApp:
+    stopApp: true
+    clearState: false
+    clearKeychain: false
+# the first flow: the door (the stub's address, its made-up token) saved through the settings sheet; thread.status.text shows open
+- tapOn:
+    id: "settings.open"
+- tapOn:
+    id: "settings.address"
+- inputText: ${STUB}
+- tapOn:
+    id: "settings.clientId"
+- inputText: ${STUB_ID}
+- tapOn:
+    id: "settings.clientSecret"
+- inputText: ${STUB_SECRET}
+- tapOn:
+    id: "settings.save"
+- assertVisible:
+    id: "thread.status.text"
+    text: "open"
+
+# 1. Tap composer.talk. See listening.
+- tapOn:
+    id: "composer.talk"
+- assertVisible:
+    id: "voice.state"
+    text: "listening"
+
+# 2. Type "is the glaze dry", tap composer.send. See thinking; voice.said = "is the glaze dry".
+- tapOn:   # tool: the field takes the text
+    id: "composer.field"
+- inputText: "is the glaze dry"
+- tapOn:
+    id: "composer.send"
+- assertVisible:
+    id: "voice.state"
+    text: "thinking"
+- assertVisible:
+    id: "voice.said"
+    text: "is the glaze dry"
+
+# 3. /go. See speaking; voice.words starts with S1.
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/go"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F8 3: /go answered 200"
+- assertVisible:
+    id: "voice.state"
+    text: "speaking"
+- assertVisible:
+    id: "voice.words"
+    text: 'Two screens are left\..*'
+
+# 4. /go. Then, with no tap, wait for listening (30 s at most).
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/go"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F8 4: /go answered 200"
+- extendedWaitUntil:
+    visible:
+      id: "voice.state"
+      text: "listening"
+    timeout: 30000
+
+# 5. Tap voice.end. See idle; thread.note empty.
+- tapOn:
+    id: "voice.end"
+- assertVisible:
+    id: "voice.state"
+    text: "idle"
+- assertNotVisible:   # empty: no thread.note with any text
+    id: "thread.note"
+    text: ".+"
+
+# 6. /counts: turn 1: ear "keyboard", made 3, played 3, badPlayed 0; turns = 2; turn 2 stopped.
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/counts"
+- assertTrue:
+    condition: "${output.j.turns[0].ear == 'keyboard' && output.j.turns[0].made == 3 && output.j.turns[0].played == 3 && output.j.turns[0].badPlayed == 0}"
+    label: "F8 6: turn 1: ear keyboard, made 3, played 3, badPlayed 0"
+- assertTrue:
+    condition: "${output.j.turns.length == 2 && output.j.turns[1].stopped == true}"
+    label: "F8 6: turns = 2; turn 2 stopped"

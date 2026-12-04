@@ -1,0 +1,38 @@
+# F7 of slice 1: a second start is clean. Every step and assert of FLOWS-SLICE-1 F7 on the screen, in its order; its last step
+# (0 files of her sound in the app's data folder) is a step of the workflow after this flow. Made-up values only, given by the
+# workflow with -e (STUB, STUB_ID, STUB_SECRET), and BUILD: the short commit id of the run, which the workflow also gave the build.
+appId: com.example.appspike
+---
+# before each flow: /reset, and a new start of the app (data and Keychain kept)
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/reset"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "before F7: /reset answered 200"
+# After the flows above: stop the app and start it again (data and Keychain kept).
+- launchApp:
+    stopApp: true
+    clearState: false
+    clearKeychain: false
+# See open (the door was read back); voice.state = idle; voice.words empty; thread.note empty.
+- assertVisible:
+    id: "thread.status.text"
+    text: "open"
+- assertVisible:
+    id: "voice.state"
+    text: "idle"
+- assertNotVisible:   # empty: no voice.words with any text
+    id: "voice.words"
+    text: ".+"
+- assertNotVisible:   # empty: no thread.note with any text
+    id: "thread.note"
+    text: ".+"
+# Open the settings sheet: settings.build shows the short commit id of the run.
+- tapOn:
+    id: "settings.open"
+- assertVisible:
+    id: "settings.build"
+    text: ${BUILD}

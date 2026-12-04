@@ -1,0 +1,115 @@
+# F2 of slice 1: the screen locks, and the talk goes on. Every step and assert of FLOWS-SLICE-1 F2, in its order, under THE BRANCH
+# of F1, which holds (no microphone frames on the runner's simulator): the frames waits of steps 1, 3 and 6 are not here.
+# It proves (S): the app itself keeps her sound, `played` and the next start going while the simulator is locked. It does not
+# prove that iOS on a real phone keeps the app alive behind the lock (P1). Made-up values only, given by the workflow with -e.
+appId: com.example.appspike
+---
+# before each flow: /reset, and a new start of the app (data and Keychain kept)
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/reset"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "before F2: /reset answered 200"
+- launchApp:
+    stopApp: true
+    clearState: false
+    clearKeychain: false
+
+# 1. Tap composer.talk. See listening. (the branch: no frames wait)
+- tapOn:
+    id: "composer.talk"
+- assertVisible:
+    id: "voice.state"
+    text: "listening"
+
+# 2. /mark. Lock the screen.
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/mark"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F2 2: /mark answered 200"
+- pressKey: Lock
+- assertNotVisible:   # tool: the lock took the app off the screen (else the steps below would not run behind the lock)
+    id: "voice.state"
+
+# 3. (the branch: no frames wait)
+# 4. /hear, /go, /go.
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/hear"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F2 4: /hear answered 200"
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/go"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F2 4: /go answered 200"
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/go"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F2 4: the second /go answered 200"
+
+# 5. /wait?playedAfterMark=3&turn=1 gives 200 (her sound played to its end behind the lock).
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/wait?playedAfterMark=3&turn=1"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F2 5: /wait?playedAfterMark=3&turn=1 gave 200"
+
+# 6. /wait?turns=2 gives 200 (the next start came from behind the lock). (the branch: no frames wait)
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/wait?turns=2"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F2 6: /wait?turns=2 gave 200"
+
+# 7. Wake the simulator, unlock it, bring the app to the front with no new start of the app. See listening; thread.note empty.
+- pressKey: Home   # wake
+- pressKey: Home   # unlock
+- launchApp:   # to the front, no new start
+    stopApp: false
+    clearState: false
+    clearKeychain: false
+- assertVisible:
+    id: "voice.state"
+    text: "listening"
+- assertNotVisible:   # empty: no thread.note with any text
+    id: "thread.note"
+    text: ".+"
+
+# 8. Tap voice.end. See idle. /counts: turn 2 stopped.
+- tapOn:
+    id: "voice.end"
+- assertVisible:
+    id: "voice.state"
+    text: "idle"
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/counts"
+- assertTrue:
+    condition: "${output.j.turns[1].stopped == true}"
+    label: "F2 8: turn 2 stopped"

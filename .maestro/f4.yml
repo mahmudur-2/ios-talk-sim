@@ -1,0 +1,187 @@
+# F4 of slice 1: End, talking over her, and busy. Every step and assert of FLOWS-SLICE-1 F4, in its order. "In the same step"
+# (T7, T8) is a claim of time: its proof is on the PC; this flow proves that it happens and what the screen shows after it.
+# Made-up values only, given by the workflow with -e (STUB, STUB_ID, STUB_SECRET).
+appId: com.example.appspike
+---
+# before each flow: /reset, and a new start of the app (data and Keychain kept)
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/reset"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "before F4: /reset answered 200"
+- launchApp:
+    stopApp: true
+    clearState: false
+    clearKeychain: false
+
+# a. Tap composer.talk, see listening. /hear?answer=slow, /go. See speaking. Tap voice.end. See idle; voice.words = S1 and nothing
+#    after it; thread.note empty. /counts: turns = 1; made 1, pieces 20, played 0, stopped.
+- tapOn:
+    id: "composer.talk"
+- assertVisible:
+    id: "voice.state"
+    text: "listening"
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/hear?answer=slow"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F4 a: /hear?answer=slow answered 200"
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/go"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F4 a: /go answered 200"
+- assertVisible:
+    id: "voice.state"
+    text: "speaking"
+- tapOn:
+    id: "voice.end"
+- assertVisible:
+    id: "voice.state"
+    text: "idle"
+- assertVisible:   # the text matched whole: S1 and nothing after it
+    id: "voice.words"
+    text: 'Two screens are left\.'
+- assertNotVisible:   # empty: no thread.note with any text
+    id: "thread.note"
+    text: ".+"
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/counts"
+- assertTrue:
+    condition: "${output.j.turns.length == 1 && output.j.turns[0].made == 1 && output.j.turns[0].pieces == 20 && output.j.turns[0].played == 0 && output.j.turns[0].stopped == true}"
+    label: "F4 a: turns = 1; made 1, pieces 20, played 0, stopped"
+
+# b. /hold-done?on=1. Tap composer.talk, see listening. /hear?answer=slow, /go. See speaking. Tap composer.talk (he talks over her).
+#    See idle and thread.note = N2 (both hold: her done waits). /go. Then, with no tap, wait for listening; thread.note empty.
+#    Tap voice.end. /counts: busy 0 (the phone did not start into her busy line); the last turn but one stopped. /hold-done?on=0.
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/hold-done?on=1"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F4 b: /hold-done?on=1 answered 200"
+- tapOn:
+    id: "composer.talk"
+- assertVisible:
+    id: "voice.state"
+    text: "listening"
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/hear?answer=slow"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F4 b: /hear?answer=slow answered 200"
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/go"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F4 b: /go answered 200"
+- assertVisible:
+    id: "voice.state"
+    text: "speaking"
+- tapOn:
+    id: "composer.talk"
+- assertVisible:
+    id: "voice.state"
+    text: "idle"
+- assertVisible:
+    id: "thread.note"
+    text: 'She is still answering\.'
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/go"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F4 b: /go (her done of the stopped turn) answered 200"
+- extendedWaitUntil:   # tool: a limit for the wait
+    visible:
+      id: "voice.state"
+      text: "listening"
+    timeout: 30000
+- assertNotVisible:
+    id: "thread.note"
+    text: ".+"
+- tapOn:
+    id: "voice.end"
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/counts"
+- assertTrue:
+    condition: "${output.j.busy == 0 && output.j.turns[output.j.turns.length - 2].stopped == true}"
+    label: "F4 b: busy 0; the last turn but one stopped"
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/hold-done?on=0"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F4 b: /hold-done?on=0 answered 200"
+
+# c. /busy?on=1. Tap composer.talk. See thread.note = N2 and voice.state = idle (both hold while busy is on). /busy?on=0. Then,
+#    with no tap, wait for listening (30 s at most); thread.note empty. Tap voice.end. /counts: busy 1 or more.
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/busy?on=1"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F4 c: /busy?on=1 answered 200"
+- tapOn:
+    id: "composer.talk"
+- assertVisible:
+    id: "thread.note"
+    text: 'She is still answering\.'
+- assertVisible:
+    id: "voice.state"
+    text: "idle"
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/busy?on=0"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F4 c: /busy?on=0 answered 200"
+- extendedWaitUntil:
+    visible:
+      id: "voice.state"
+      text: "listening"
+    timeout: 30000
+- assertNotVisible:
+    id: "thread.note"
+    text: ".+"
+- tapOn:
+    id: "voice.end"
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/counts"
+- assertTrue:
+    condition: "${output.j.busy >= 1}"
+    label: "F4 c: busy 1 or more"

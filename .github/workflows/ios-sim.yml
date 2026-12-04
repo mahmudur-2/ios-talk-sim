@@ -1,7 +1,7 @@
 name: ios-sim
 
 # Build the app for the iOS simulator on a free GitHub macOS runner, start the
-# stub of her door on the runner, and run one Maestro flow against it.
+# stub of her door on the runner, and run the Maestro flows of slice 1 against it.
 # No Apple account, no Expo token, no secret of any kind: the stub's token is made up.
 
 on:
@@ -18,7 +18,7 @@ concurrency:
 jobs:
   maestro:
     runs-on: macos-26
-    timeout-minutes: 90
+    timeout-minutes: 120   # the flows of slice 1: about 230 steps and up to four starts of Maestro's driver
     env:
       EXPO_NO_TELEMETRY: 1   # Expo's tools send no usage reports from the runner
       # the stub of her door (src/talk/door-stub.ts): made-up values only; it starts in step mode (the flow calls GET /go)
@@ -30,6 +30,17 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false   # the run's token is not kept on the runner's disk for later steps
+
+      - name: Git holds no credential for this repository after the checkout
+        run: |
+          # Every entry of git's config as this repository sees it (system, global, local, and the files they include) that holds
+          # or points to a credential: an extra auth header, or an included git-credentials file. Its place and key are printed,
+          # never its value. The step fails when the count is not 0.
+          entries=$(git config --list --show-origin | grep -iE 'extraheader|git-credentials' || true)
+          printf '%s\n' "$entries" | sed -E 's/=.*$//' | grep . || true
+          n=$(printf '%s\n' "$entries" | grep -c . || true)
+          echo "credential entries: $n"
+          [ "$n" = 0 ]
 
       - name: Set up Node
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
@@ -47,6 +58,8 @@ jobs:
         run: |
           # Xcode's own simulator signing, as `expo run:ios` builds it: no team, no certificate. The Keychain takes the
           # app's access group from its entitlements; a build with CODE_SIGNING_ALLOWED=NO has none, and Save is refused.
+          # settings.build shows the short commit id of the run: the bundle step inside xcodebuild writes it into the app.
+          export EXPO_PUBLIC_BUILD="${GITHUB_SHA::7}"
           ws=$(ls -d ios/*.xcworkspace | head -1)
           scheme=$(basename "$ws" .xcworkspace)
           xcodebuild -workspace "$ws" -scheme "$scheme" -configuration Release \
@@ -80,6 +93,8 @@ jobs:
             else echo "AutoFill: no $f"; fi
           done
           xcrun simctl install booted "$APP_PATH"
+          # The app is started with the microphone allowed: no prompt when a talk opens the phone's sound.
+          xcrun simctl privacy booted grant microphone "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP_PATH/Info.plist")"
 
       - name: Install Maestro
         env:
@@ -100,16 +115,40 @@ jobs:
           MAESTRO_CLI_NO_ANALYTICS: 1
         run: maestro --version
 
-      - name: Start the stub of her door, then run the Maestro flow
+      - name: Start the stub of her door, then run the flows of slice 1 (F8, F1 to F5, F6 as a try, F7)
         env:
           # The XCUITest driver can be slow to start on the public-repo Macs.
           MAESTRO_DRIVER_STARTUP_TIMEOUT: 600000
           MAESTRO_CLI_NO_ANALYTICS: 1
         run: |
-          # The simulator shares the runner's 127.0.0.1. The stub runs in the background while Maestro runs.
+          # The simulator shares the runner's 127.0.0.1. The stub runs in the background, in step mode, while Maestro runs.
           npm run stub -- "$STUB_PORT" "$STUB_ID" "$STUB_SECRET" step > "$RUNNER_TEMP/stub.log" 2>&1 &
           curl -fsS --retry 10 --retry-delay 1 --retry-all-errors "http://127.0.0.1:$STUB_PORT/counts"; echo
-          maestro test -e STUB="http://127.0.0.1:$STUB_PORT" -e STUB_ID="$STUB_ID" -e STUB_SECRET="$STUB_SECRET" .maestro/spike.yml
+          flows() { maestro test -e STUB="http://127.0.0.1:$STUB_PORT" -e STUB_ID="$STUB_ID" -e STUB_SECRET="$STUB_SECRET" -e BUILD="${GITHUB_SHA::7}" "$@"; }
+          red=0
+          # Maestro runs the files in the order given, each to its end; F8 saves the door, so it comes first.
+          flows .maestro/f8.yml .maestro/f1.yml .maestro/f2.yml .maestro/f3.yml .maestro/f4.yml .maestro/f5.yml || red=1
+          # F6 is a try: two tries at most; when both fail, F6 is left out of the run, and that is not a red.
+          for t in 1 2; do
+            echo "== F6, try $t"
+            if flows .maestro/f6.yml; then f6="green in try $t"; break; fi
+          done
+          echo "F6: ${f6:-left out: the tool did not drive Spotlight in two tries (the claim stays P2)}"
+          flows .maestro/f7.yml || red=1
+          exit $red
+
+      - name: F7, no file of her sound in the app's data folder
+        if: ${{ !cancelled() }}
+        run: |
+          # After F7: under the app's caches and its temp folder on the simulator, 0 files of her sound (her-*, *.wav).
+          [ -n "$APP_PATH" ] || { echo "sound-files FAIL: no app was built"; exit 1; }
+          data=$(xcrun simctl get_app_container booted "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP_PATH/Info.plist")" data)
+          for d in Library/Caches tmp; do [ -d "$data/$d" ] && echo "sound-files: looked in $d" || echo "sound-files: no folder $d"; done
+          files=$(find "$data/Library/Caches" "$data/tmp" -type f \( -iname 'her-*' -o -iname '*.wav' \) 2>/dev/null || true)
+          printf '%s\n' "$files" | grep . || true
+          n=$(printf '%s\n' "$files" | grep -c . || true)
+          echo "sound-files: $n"
+          [ "$n" = 0 ]
 
       - name: On failure, print what the app shows and its log
         if: failure()

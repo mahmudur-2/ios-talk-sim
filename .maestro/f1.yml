@@ -1,0 +1,117 @@
+# F1 of slice 1: a talk of two turns, hands free; his sound reaches her door. Every step and assert of FLOWS-SLICE-1 F1, in its
+# order, under THE BRANCH of F1, which holds (the spike of unit B2: the simulator on the runner gives no microphone frames): step 2
+# is left out, step 3 is /hear, and the asserts on frames, wrongSize and late are not here (they are proved on the PC and by P1).
+# Made-up values only, given by the workflow with -e (STUB, STUB_ID, STUB_SECRET); stub.js makes each call of the stub's script.
+appId: com.example.appspike
+---
+# before each flow: /reset, and a new start of the app (data and Keychain kept)
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/reset"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "before F1: /reset answered 200"
+- launchApp:
+    stopApp: true
+    clearState: false
+    clearKeychain: false
+
+# 1. Tap composer.talk. See listening.
+- tapOn:
+    id: "composer.talk"
+- assertVisible:
+    id: "voice.state"
+    text: "listening"
+
+# 2. (the branch: left out)
+# 3. (the branch) /hear. See thinking; voice.said = H1.
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/hear"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F1 3 (the branch): /hear answered 200"
+- assertVisible:
+    id: "voice.state"
+    text: "thinking"
+- assertVisible:
+    id: "voice.said"
+    text: "how is the kiln"
+
+# 4. /go. See speaking; voice.words starts with S1.
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/go"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F1 4: /go answered 200"
+- assertVisible:
+    id: "voice.state"
+    text: "speaking"
+- assertVisible:
+    id: "voice.words"
+    text: 'Two screens are left\..*'
+
+# 5. /go. Then, with no tap, wait for listening (30 s at most) (T6).
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/go"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F1 5: /go answered 200"
+- extendedWaitUntil:
+    visible:
+      id: "voice.state"
+      text: "listening"
+    timeout: 30000
+
+# 6. /counts: turn 1: ear "sound", made 3, played 3, badPlayed 0, cue true, stopped false, start.rate 16000, start.out one of
+#    speaker, earbuds, unknown, start.timeZone not empty; turns = 2. (the branch: no wrongSize, no late)
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/counts"
+- assertTrue:
+    condition: "${output.j.turns[0].ear == 'sound' && output.j.turns[0].made == 3 && output.j.turns[0].played == 3 && output.j.turns[0].badPlayed == 0 && output.j.turns[0].cue == true && output.j.turns[0].stopped == false}"
+    label: "F1 6: turn 1: ear sound, made 3, played 3, badPlayed 0, cue true, stopped false"
+- assertTrue:
+    condition: "${output.j.turns[0].start.rate == 16000 && ['speaker', 'earbuds', 'unknown'].indexOf(output.j.turns[0].start.out) >= 0 && !!output.j.turns[0].start.timeZone}"
+    label: "F1 6: turn 1: start.rate 16000, start.out one of speaker, earbuds, unknown, start.timeZone not empty"
+- assertTrue:
+    condition: "${output.j.turns.length == 2}"
+    label: "F1 6: turns = 2"
+
+# 7. /quiet. See idle; thread.note = N12.
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/quiet"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F1 7: /quiet answered 200"
+- assertVisible:
+    id: "voice.state"
+    text: "idle"
+- assertVisible:
+    id: "thread.note"
+    text: 'I heard nothing more\. The talk is closed\.'
+
+# 8. /counts: turns = 2; turn 2 ended "empty". (the branch: no late)
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/counts"
+- assertTrue:
+    condition: "${output.j.turns.length == 2 && output.j.turns[1].ended == 'empty'}"
+    label: "F1 8: turns = 2; turn 2 ended empty"

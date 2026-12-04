@@ -1,0 +1,209 @@
+# F5 of slice 1: the line. Every step and assert of FLOWS-SLICE-1 F5, in its order: a dead line, a line dropped in her answer,
+# and a line that stays away. Made-up values only, given by the workflow with -e (STUB, STUB_ID, STUB_SECRET).
+appId: com.example.appspike
+---
+# before each flow: /reset, and a new start of the app (data and Keychain kept)
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/reset"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "before F5: /reset answered 200"
+- launchApp:
+    stopApp: true
+    clearState: false
+    clearKeychain: false
+
+# a. Dead. /deaf?starts=1, /refuse?on=1. Tap composer.talk. Wait (30 s at most) for thread.note = N7 and thread.status.text =
+#    closed (both hold while refuse is on). /refuse?on=0. Then, with no tap, wait for listening; thread.status.text = open;
+#    thread.note empty. /counts: unanswered 1, lines 2 or more.
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/deaf?starts=1"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F5 a: /deaf?starts=1 answered 200"
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/refuse?on=1"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F5 a: /refuse?on=1 answered 200"
+- tapOn:
+    id: "composer.talk"
+- extendedWaitUntil:
+    visible:
+      id: "thread.note"
+      text: 'The voice line dropped\. Opening it again\.'
+    timeout: 30000
+- assertVisible:
+    id: "thread.status.text"
+    text: "closed"
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/refuse?on=0"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F5 a: /refuse?on=0 answered 200"
+- extendedWaitUntil:   # tool: a limit for the wait
+    visible:
+      id: "voice.state"
+      text: "listening"
+    timeout: 30000
+- assertVisible:
+    id: "thread.status.text"
+    text: "open"
+- assertNotVisible:   # empty: no thread.note with any text
+    id: "thread.note"
+    text: ".+"
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/counts"
+- assertTrue:
+    condition: "${output.j.unanswered == 1 && output.j.lines >= 2}"
+    label: "F5 a: unanswered 1, lines 2 or more"
+
+# b. Dropped in her answer (the talk of a goes on). /hear?answer=slow, /go. See speaking. /refuse?on=1, /drop. Wait for
+#    thread.note = N7, closed, voice.state = idle. /refuse?on=0. Then, with no tap, wait for listening; open; thread.note empty.
+#    /counts: the cut turn stopped, played 0.
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/hear?answer=slow"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F5 b: /hear?answer=slow answered 200"
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/go"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F5 b: /go answered 200"
+- assertVisible:
+    id: "voice.state"
+    text: "speaking"
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/refuse?on=1"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F5 b: /refuse?on=1 answered 200"
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/drop"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F5 b: /drop answered 200"
+- extendedWaitUntil:   # tool: a limit for the wait
+    visible:
+      id: "thread.note"
+      text: 'The voice line dropped\. Opening it again\.'
+    timeout: 30000
+- assertVisible:
+    id: "thread.status.text"
+    text: "closed"
+- assertVisible:
+    id: "voice.state"
+    text: "idle"
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/refuse?on=0"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F5 b: /refuse?on=0 answered 200"
+- extendedWaitUntil:   # tool: a limit for the wait
+    visible:
+      id: "voice.state"
+      text: "listening"
+    timeout: 30000
+- assertVisible:
+    id: "thread.status.text"
+    text: "open"
+- assertNotVisible:
+    id: "thread.note"
+    text: ".+"
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/counts"
+- assertTrue:   # the cut turn: the last but one (a new turn listens now)
+    condition: "${output.j.turns[output.j.turns.length - 2].stopped == true && output.j.turns[output.j.turns.length - 2].played == 0}"
+    label: "F5 b: the cut turn stopped, played 0"
+
+# c. The line stays away (the talk of b goes on). /refuse?on=1, /drop. Wait (60 s at most) for thread.note = N11; voice.state =
+#    idle; closed. /counts: note the number of turns. /refuse?on=0. Wait (45 s at most) for open. /counts: the same number of
+#    turns (nothing starts by itself after the close).
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/refuse?on=1"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F5 c: /refuse?on=1 answered 200"
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/drop"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F5 c: /drop answered 200"
+- extendedWaitUntil:
+    visible:
+      id: "thread.note"
+      text: 'The voice line dropped\. Tap Talk again\.'
+    timeout: 60000
+- assertVisible:
+    id: "voice.state"
+    text: "idle"
+- assertVisible:
+    id: "thread.status.text"
+    text: "closed"
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/counts"
+- evalScript: ${output.noted = output.j.turns.length}
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/refuse?on=0"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F5 c: /refuse?on=0 answered 200"
+- extendedWaitUntil:
+    visible:
+      id: "thread.status.text"
+      text: "open"
+    timeout: 45000
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/counts"
+- assertTrue:
+    condition: "${output.j.turns.length == output.noted}"
+    label: "F5 c: the same number of turns as at the close"

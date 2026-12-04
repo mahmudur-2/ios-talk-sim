@@ -1,0 +1,178 @@
+# F3 of slice 1: her errors in plain words. Every row and assert of FLOWS-SLICE-1 F3, in its order. Each row: tap composer.talk,
+# see listening and thread.note empty; the stub call; then see idle and the note. The notes are the app's words N1 to N6, matched
+# whole. Made-up values only, given by the workflow with -e (STUB, STUB_ID, STUB_SECRET).
+appId: com.example.appspike
+---
+# before each flow: /reset, and a new start of the app (data and Keychain kept)
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/reset"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "before F3: /reset answered 200"
+- launchApp:
+    stopApp: true
+    clearState: false
+    clearKeychain: false
+
+# row 1: /quiet, must show N1
+- tapOn:
+    id: "composer.talk"
+- assertVisible:
+    id: "voice.state"
+    text: "listening"
+- assertNotVisible:   # empty: no thread.note with any text
+    id: "thread.note"
+    text: ".+"
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/quiet"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F3 row 1: /quiet answered 200"
+- assertVisible:
+    id: "voice.state"
+    text: "idle"
+- assertVisible:
+    id: "thread.note"
+    text: 'I heard nothing\. Tap Talk and try again\.'
+
+# row 2: /fail?code=ears, must show N3
+- tapOn:
+    id: "composer.talk"
+- assertVisible:
+    id: "voice.state"
+    text: "listening"
+- assertNotVisible:
+    id: "thread.note"
+    text: ".+"
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/fail?code=ears"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F3 row 2: /fail?code=ears answered 200"
+- assertVisible:
+    id: "voice.state"
+    text: "idle"
+- assertVisible:
+    id: "thread.note"
+    text: 'Her ears are not ready\. Try again\.'
+
+# row 3: /fail?code=brain, must show voice.said = H1; N6
+- tapOn:
+    id: "composer.talk"
+- assertVisible:
+    id: "voice.state"
+    text: "listening"
+- assertNotVisible:
+    id: "thread.note"
+    text: ".+"
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/fail?code=brain"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F3 row 3: /fail?code=brain answered 200"
+- assertVisible:
+    id: "voice.state"
+    text: "idle"
+- assertVisible:
+    id: "voice.said"
+    text: "how is the kiln"
+- assertVisible:
+    id: "thread.note"
+    text: 'She could not answer\. Ask again\.'
+
+# row 4: /fail?code=plan_limit, must show N5
+- tapOn:
+    id: "composer.talk"
+- assertVisible:
+    id: "voice.state"
+    text: "listening"
+- assertNotVisible:
+    id: "thread.note"
+    text: ".+"
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/fail?code=plan_limit"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F3 row 4: /fail?code=plan_limit answered 200"
+- assertVisible:
+    id: "voice.state"
+    text: "idle"
+- assertVisible:
+    id: "thread.note"
+    text: 'Her plan has no room right now\.'
+
+# row 5: /fail?code=voice, must show voice.words = S1; N4
+- tapOn:
+    id: "composer.talk"
+- assertVisible:
+    id: "voice.state"
+    text: "listening"
+- assertNotVisible:
+    id: "thread.note"
+    text: ".+"
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/fail?code=voice"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F3 row 5: /fail?code=voice answered 200"
+- assertVisible:
+    id: "voice.state"
+    text: "idle"
+- assertVisible:
+    id: "voice.words"
+    text: 'Two screens are left\.'
+- assertVisible:
+    id: "thread.note"
+    text: 'Her voice did not come through\. Her words are above\.'
+
+# row 6: /fail?code=zzz, must show N6
+- tapOn:
+    id: "composer.talk"
+- assertVisible:
+    id: "voice.state"
+    text: "listening"
+- assertNotVisible:
+    id: "thread.note"
+    text: ".+"
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/fail?code=zzz"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F3 row 6: /fail?code=zzz answered 200"
+- assertVisible:
+    id: "voice.state"
+    text: "idle"
+- assertVisible:
+    id: "thread.note"
+    text: 'She could not answer\. Ask again\.'
+
+# At the end /counts: turns = 6 (no start follows an error by itself).
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/counts"
+- assertTrue:
+    condition: "${output.j.turns.length == 6}"
+    label: "F3 end: turns = 6"
