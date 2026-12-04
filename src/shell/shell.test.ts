@@ -156,6 +156,8 @@ const until = async <T>(get: () => T | undefined | Promise<T | undefined>, what:
   const end = Date.now() + ms;
   for (;;) { const v = await get(); if (v !== undefined) return v; if (Date.now() > end) assert.fail(what); await sleep(10); }
 };
+// stage A's four counts of a turn (section 5 adds more fields; they have their own tests in door-stub.test.ts)
+const four = (c: TurnCount) => ({ made: c.made, pieces: c.pieces, played: c.played, stopped: c.stopped });
 type Ws = LineSocket & { addEventListener(type: 'message', f: (e: { data: unknown }) => void): void };
 const WS = WebSocket as unknown as new (url: string, init: { protocols: string[]; headers: Record<string, string> }) => Ws;
 
@@ -163,7 +165,7 @@ test('on the stub: listening, thinking, speaking, idle in that order; her senten
   const stub = makeStub({ clientId: DOOR.clientId, clientSecret: DOOR.clientSecret });
   await new Promise<void>((r) => stub.server.listen(0, '127.0.0.1', r));
   const address = `http://127.0.0.1:${(stub.server.address() as AddressInfo).port}`;
-  const counts = async () => ((await (await fetch(`${address}/counts`)).json()) as { turns: TurnCount[] }).turns;
+  const counts = async () => ((await (await fetch(`${address}/counts`)).json()) as { turns: TurnCount[] }).turns.map(four);
   const screens: Screen[] = [], raw: string[] = [];
   let playing: ReturnType<typeof setTimeout> | undefined, starts = 0;
   const player: Player = {   // plays each piece for its real length (16-bit mono: 2 bytes a sample)
@@ -195,7 +197,7 @@ test('on the stub: listening, thinking, speaking, idle in that order; her senten
   assert.equal(shell.talk(), true);
   await seen('listening', from);
   shell.send('slow');
-  await until(() => (screens.at(-1)?.state === 'speaking' && starts === 5 ? true : undefined), 'her slow answer did not start');
+  await until(() => (screens.at(-1)?.state === 'speaking' && starts === 6 ? true : undefined), 'her slow answer did not start');   // 6: her start cue, her 4 pieces, her first slow piece
   await sleep(300);                                        // in the middle of her first piece (her second sentence comes after 1 s)
   assert.equal(shell.stop(), true);
   const at = screens.length, stopped = Date.now();
@@ -204,7 +206,7 @@ test('on the stub: listening, thinking, speaking, idle in that order; her senten
   await until(() => (raw.includes('done') ? true : undefined), 'her done did not come');
   await sleep(200);
   assert.deepEqual([...new Set(screens.slice(at).map((s) => s.state))], ['idle'], 'nothing but idle after his stop');
-  assert.deepEqual([screens.at(-1)?.state, screens.at(-1)?.her, starts], ['idle', [S1], 5]);
+  assert.deepEqual([screens.at(-1)?.state, screens.at(-1)?.her, starts], ['idle', [S1], 6]);
   assert.deepEqual((await counts()).at(-1), { made: 1, pieces: 20, played: 0, stopped: true }, 'a sentence he stopped was not reported as played');
 });
 
@@ -215,7 +217,7 @@ async function stepStub(t: TestContext) {
   const address = `http://127.0.0.1:${(stub.server.address() as AddressInfo).port}`, shells: Shell[] = [];
   t.after(async () => { shells.forEach((s) => s.close()); await stub.close(); });
   const get = async (p: '/go' | '/counts') => { const r = await fetch(`${address}${p}`); return { status: r.status, json: await r.json() }; };
-  const counts = async () => (await get('/counts')).json.turns as TurnCount[];
+  const counts = async () => ((await get('/counts')).json.turns as TurnCount[]).map(four);
   async function phone() {
     const screens: Screen[] = [], raw: string[] = [], ended: Piece[] = [];   // raw: her lines as they came (a state line as its state; her sound as 'binary'); ended: the pieces played to their end
     let playing: ReturnType<typeof setTimeout> | undefined;
@@ -241,13 +243,14 @@ test('step mode: each state holds until GET /go; speaking holds after her sound 
   await p.seen('listening');
   assert.equal(p.shell.send('how is the kiln'), true);
   await p.seen('thinking');
+  await until(() => (p.ended.some((x) => x.id === 0) ? true : undefined), 'her start cue did not play');   // its end redraws the screen
   const n = p.screens.length;
   await sleep(300);
   assert.deepEqual([p.screens.length, p.shown()?.state, p.shown()?.his, p.shown()?.her], [n, 'thinking', 'how is the kiln', []], 'thinking holds: nothing changes for 300 ms');
   assert.deepEqual(await get('/go'), { status: 200, json: { turn: 1, step: 'sentences' } });
   await until(() => (p.shown()?.her.length === 3 ? true : undefined), 'her sentences did not come');
   assert.deepEqual([p.shown()?.state, p.shown()?.her.join(' ')], ['speaking', `${S1} ${S2}`]);
-  await until(() => (p.ended.length === 4 ? true : undefined), 'her four pieces did not play', 8000);
+  await until(() => (p.ended.length === 5 ? true : undefined), 'her cue and four pieces did not play', 8000);
   await sleep(100);
   assert.deepEqual([p.shown()?.state, p.raw.includes('idle')], ['speaking', false], 'her sound has played; her idle has not come: speaking holds');
   assert.deepEqual(await counts(), [{ made: 3, pieces: 4, played: 2, stopped: false }], 'her last sentence is not whole before her done');
@@ -269,7 +272,7 @@ test('step mode, her slow answer: GET /go gives her first sentence only (20 s of
   assert.deepEqual(await get('/go'), { status: 200, json: { turn: 1, step: 'sentence 1' } });
   await until(() => (p.shown()?.state === 'speaking' ? true : undefined), 'no speaking shown');
   await sleep(1500);                                       // in the middle of her sound: 1 of her 20 pieces has played to its end
-  assert.deepEqual([p.shown()?.her, p.ended.length], [[S1], 1], 'her first sentence only; one piece of it has played');
+  assert.deepEqual([p.shown()?.her, p.ended.length], [[S1], 2], 'her first sentence only; one piece of it has played');   // 2: her start cue and that piece
   const from = p.raw.length;
   assert.equal(p.shell.stop(), true);
   const at = p.screens.length, stopped = Date.now();
