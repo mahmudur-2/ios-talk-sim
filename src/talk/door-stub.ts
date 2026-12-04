@@ -5,62 +5,133 @@
 // - The line: /companion/voice with the subprotocol ae-voice and the two service-token headers equal to the made-up pair given at
 //   start; anything else has its socket closed (as her gate does). A ping every 25 s; a frame over 64 KiB closes the line (1009).
 //   Each try to open it is one log line: its path, the subprotocol, and whether each header matched (never a header's value).
-// - Heard text only (the app's own ear): a partial text starts nothing; the final text is his turn; no words: error empty.
+// - His turn, two roads. Heard text (the app's own ear): a partial text starts nothing; the final text is his turn; no words: error
+//   empty. His sound (binary frames): `end` after one frame or more is heard as H1 by her ear; `end` with no frame: error empty.
+// - The first turn of a line (mode here) starts with her made-up start cue: audio id 0 and its piece, after her listening.
 // - One turn at a time over all lines (busy). stop: idle at once, no sentence or sound of that turn after it; the turn ends at done.
-// - Her answer: "slow" (any case) gives three sentences 1 s apart, anything else S1 and S2 in two takes. Her sound: pieces of 1 s,
-//   all of a sentence sent at once after its sentence line: 2 pieces for S1 of her normal answer, 20 (20 s) for the first sentence
-//   of her slow answer, 1 for each other sentence.
-// - Step mode (for the cloud flow, which looks at the screen in steps): a turn does nothing by time. After his final text (her
-//   heard and thinking) it waits, and each GET /go runs its next step: her normal answer (1) her three sentences with their
-//   sound, (2) done and idle; her slow answer (1) to (3) one sentence each, (4) done and idle. GET /go answers 200 with the step it
-//   ran ({"turn":1,"step":"sentences"}) once all of it is sent, 409 when no turn waits. A stop (or a closed line) drops the steps
-//   that wait and ends the turn at once with its done.
-// - GET /counts: {"turns":[{"made":3,"pieces":4,"played":3,"stopped":false}]}, for each turn her sentence lines, the pieces of
-//   sound it sent, the sentences reported played (her meaning: the ids of its played lines, each counted once), and whether his
-//   stop (or a closed line) ended it. Her done and error carry made, sent (the sentences whose sound went out whole) and played.
+// - Her answer: "slow" (any case) gives three sentences 1 s apart, anything else S1 and S2 in three sentence lines 0.3 s apart (her
+//   brain says S2 in two parts). Her sound: pieces of 1 s, all of a sentence sent at once after its sentence line: 2 pieces for S1
+//   of her normal answer, 20 (20 s) for the first sentence of her slow answer, 1 for each other sentence.
+// - Step mode (for the cloud flow, which looks at the screen in steps): a turn does nothing by time. After his turn (her heard and
+//   thinking) it waits, and each GET /go runs its next step: her normal answer (1) her three sentences with their sound, (2) done
+//   and idle; her slow answer (1) to (3) one sentence each, (4) done and idle. GET /go answers 200 with the step it ran
+//   ({"turn":1,"step":"sentences"}) once all of it is sent, 409 when no turn waits. A stop (or a closed line) drops the steps that
+//   wait and ends the turn at once with its done (with /hold-done on, the done step stays and waits for /go).
+// - The script of the flows (FLOWS-SLICE-1 section 5): GET /reset, /hear, /quiet, /fail, /deaf, /drop, /refuse, /busy, /hold-done,
+//   /mark, /wait, /counts (the routes below). Each answers JSON; 409 when the thing asked cannot happen now (or never can).
+// - GET /counts: {"lines","refused","unanswered","busy","turns":[...]}, for each turn her sentence lines (made), the pieces of sound
+//   it sent (the cue apart), the sentences reported played (her meaning: the ids of its played lines, each counted once), and
+//   whether his stop (or a closed line) ended it; and badPlayed, cue, ended, ear, start, frames, wrongSize, late, afterMark (TurnCount).
+//   Her done and error carry made, sent (the sentences whose sound went out whole) and played.
 //   node src/talk/door-stub.ts <port> <client id> <client secret> [step]     (made-up values only)
 /// <reference types="node" />
 import crypto from 'node:crypto';
 import http from 'node:http';
 import type { Duplex } from 'node:stream';
 import { MAX_FRAME, PROTOCOL } from './lines.ts';
-import type { FromHer, ToHer } from './lines.ts';
+import type { ErrorCode, FromHer, ToHer } from './lines.ts';
 
-// the made-up sentences (her own tests' S1 and S2; S2 is 20 words: two takes, as her bridge cuts it)
+// the made-up words: his line on the sound road, the name of her ear, her sentences (her own tests' S1 and S2; S2 is 20 words)
+export const H1 = 'how is the kiln', EAR = 'made-up-ear';
 export const S1 = 'Two screens are left.', S2 = 'Then the last one waits for you, and after that the whole app is ready for the big screen tonight.';
 // each sentence with its pieces of sound
-type Said = [text: string, pieces: number];
-const ANSWER: Said[] = [[S1, 2], [S2.split(' ').slice(0, 10).join(' '), 1], [S2.split(' ').slice(10).join(' '), 1]];
-const SLOW: Said[] = [[S1, 20], ['A second one.', 1], ['A third one.', 1]], GAP_MS = 1000;
+export type Said = [text: string, pieces: number];
+export const ANSWER: Said[] = [[S1, 2], [S2.split(' ').slice(0, 10).join(' '), 1], [S2.split(' ').slice(10).join(' '), 1]];
+export const SLOW: Said[] = [[S1, 20], ['A second one.', 1], ['A third one.', 1]];
+const GAP_MS = 300, SLOW_GAP_MS = 1000, WAIT_MS = 60_000;
+export const FRAME_BYTES = 640;                        // 20 ms of his sound: 16 kHz, 16 bit, mono
 const RATE = 24_000, PIECE = Buffer.alloc(2 * RATE);   // her sound: 1 s of a soft made-up tone, 16-bit mono
 for (let i = 0; i < RATE; i++) PIECE.writeInt16LE(Math.round(2000 * Math.sin(i / 8)), 2 * i);
+const CUE = PIECE.subarray(0, 2 * RATE / 5);           // her start cue: 0.2 s of it
 
-export type TurnCount = { made: number; pieces: number; played: number; stopped: boolean };
+export type TurnCount = {
+  made: number; pieces: number; played: number; stopped: boolean;
+  badPlayed: number;                                                   // played lines with an id below 1 or above made
+  cue: boolean; ended: string | null; ear: string | null;              // ended: done or the error code; ear: sound or the ear of a heard text
+  start: { rate: number | null; out: string | null; timeZone: string | null };
+  frames: number; wrongSize: number;                                   // his sound frames; those not of 640 bytes
+  late: number;                                                        // frames after the phone's own end or stop of the turn, or its first played
+  afterMark: { frames: number; played: number };                       // what came after GET /mark
+};
 type Start = Extract<ToHer, { type: 'start' }>;
 type Heard = Extract<ToHer, { type: 'heard' }>;
 type Step = { name: string; run: () => void };
+type Turn = { readonly listening: boolean; text(l: Heard): void; end(): void; stop(): void; played(id: number): void; frame(bytes: number): void;
+  hear(slow: boolean): void; quiet(): void; fail(code: string): void };
+type Reply = [code: number, body: object];
+const COUNTS = ['frames', 'framesAfterMark', 'played', 'playedAfterMark', 'turns', 'lines'];
 
-export function makeStub({ clientId, clientSecret, step = false, log = () => {} }: { clientId: string; clientSecret: string; step?: boolean; log?: (l: string) => void }) {
-  const turns: TurnCount[] = [], asked: { text: string; heard: object; timeZone: string }[] = [], sockets = new Set<Duplex>();
-  let busy = false, waits: Step[] = [];   // waits: in step mode, the steps of the turn that waits for GET /go
+export function makeStub({ clientId, clientSecret, step = false, waitMs = WAIT_MS, log = () => {} }: { clientId: string; clientSecret: string; step?: boolean; waitMs?: number; log?: (l: string) => void }) {
+  const turns: TurnCount[] = [], asked: { text: string; heard: object; timeZone: string }[] = [];
+  const open = new Map<Duplex, () => void>(), waiting = new Set<() => void>();   // open: each line and what closes it; waiting: the /wait not yet answered
+  const c = { lines: 0, refused: 0, unanswered: 0, busy: 0 };
+  let holder: Turn | null = null, waits: Step[] = [];   // holder: the turn that holds her (busy); waits: in step mode, its steps that wait for GET /go
+  let deaf = 0, refuse = false, busyOn = false, holdDone = false, marked = false;
+
+  const no = (error: string): Reply => [409, { error }];
+  const flag = (v: string | null) => (v === '1' ? true : v === '0' ? false : null);
+  const listening = () => (holder?.listening ? holder : null);
+  const routes: Record<string, (q: URLSearchParams) => Reply | Promise<Reply>> = {
+    '/counts': () => [200, { ...c, turns }],
+    '/go': () => { const next = waits.shift(); if (!next) return no('no turn waits'); next.run(); return [200, { turn: turns.length, step: next.name }]; },
+    '/reset': () => {
+      holder = null; waits = []; deaf = 0; refuse = busyOn = holdDone = marked = false;
+      for (const close of open.values()) close();
+      turns.length = 0; asked.length = 0; Object.assign(c, { lines: 0, refused: 0, unanswered: 0, busy: 0 });
+      return [200, {}];
+    },
+    '/hear': (q) => { const t = listening(); if (!t) return no('no turn listens'); t.hear(q.get('answer') === 'slow'); return [200, { turn: turns.length }]; },
+    '/quiet': () => { const t = listening(); if (!t) return no('no turn listens'); t.quiet(); return [200, { turn: turns.length }]; },
+    '/fail': (q) => {
+      const t = listening(), code = q.get('code');
+      if (!code) return no('no code');
+      if (!t) return no('no turn listens');
+      t.fail(code);
+      return [200, { turn: turns.length, code }];
+    },
+    '/deaf': (q) => { const n = Number(q.get('starts')); if (!Number.isInteger(n) || n < 0) return no('starts: a whole number'); deaf = n; return [200, { starts: n }]; },
+    '/drop': () => { const n = open.size; if (!n) return no('no line is open'); for (const s of open.keys()) s.destroy(); return [200, { dropped: n }]; },
+    '/refuse': (q) => { const v = flag(q.get('on')); if (v === null) return no('on: 1 or 0'); refuse = v; return [200, { refuse }]; },
+    '/busy': (q) => { const v = flag(q.get('on')); if (v === null) return no('on: 1 or 0'); busyOn = v; return [200, { busy: busyOn }]; },
+    '/hold-done': (q) => { const v = flag(q.get('on')); if (v === null) return no('on: 1 or 0'); holdDone = v; return [200, { holdDone }]; },
+    '/mark': () => { marked = true; return [200, {}]; },
+    // 200 when the count has reached n (frames and played: of turn t, else of the newest turn), 408 after waitMs
+    '/wait': (q) => {
+      const name = COUNTS.find((k) => q.has(k)), n = Number(name && q.get(name)), t = q.has('turn') ? Number(q.get('turn')) : null;
+      if (!name || !Number.isInteger(n) || (t !== null && !(Number.isInteger(t) && t >= 1))) return no(`one of ${COUNTS.join(', ')}=<n>, and turn=<t> or none`);
+      const value = () => {
+        if (name === 'turns' || name === 'lines') return name === 'turns' ? turns.length : c.lines;
+        const x = turns[(t ?? turns.length) - 1];
+        return !x ? 0 : name === 'frames' ? x.frames : name === 'played' ? x.played : name === 'framesAfterMark' ? x.afterMark.frames : x.afterMark.played;
+      };
+      return new Promise<Reply>((ok) => {
+        const end = Date.now() + waitMs, timer = setInterval(() => tick(), 20);
+        const done = (r: Reply) => { clearInterval(timer); waiting.delete(stop); ok(r); }, stop = () => done(no('the stub closed'));
+        const tick = () => { const v = value(); if (v >= n) done([200, { [name]: v }]); else if (Date.now() >= end) done([408, { error: `${name} is ${v}, not ${n}` }]); };
+        waiting.add(stop);
+        tick();
+      });
+    },
+  };
   const server = http.createServer((req, res) => {
-    const answer = (code: number, j: object) => res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(j));
-    if (req.method === 'GET' && req.url === '/counts') return answer(200, { turns });
-    if (req.method !== 'GET' || req.url !== '/go') return answer(404, { error: 'not found' });
-    const next = waits.shift();
-    log(`go: ${next ? next.name : 'no turn waits'}`);
-    if (!next) return answer(409, { error: 'no turn waits' });
-    next.run();
-    answer(200, { turn: turns.length, step: next.name });
+    const url = new URL(req.url ?? '/', 'http://stub'), route = req.method === 'GET' ? routes[url.pathname] : undefined;
+    const reply = ([code, j]: Reply) => {
+      if (url.pathname !== '/counts') log(`${url.pathname}${url.search}: ${code} ${JSON.stringify(j)}`);
+      res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(j));
+    };
+    if (!route) return reply([404, { error: 'not found' }]);
+    Promise.resolve(route(url.searchParams)).then(reply);
   });
   server.on('upgrade', (req: http.IncomingMessage, socket: Duplex) => {
     const proto = String(req.headers['sec-websocket-protocol']).split(/\s*,\s*/).includes(PROTOCOL);
     const id = req.headers['cf-access-client-id'] === clientId, secret = req.headers['cf-access-client-secret'] === clientSecret;
     log(`line: ${req.url}, subprotocol ${proto ? 'ok' : 'missing'}, client id ${id ? 'matches' : 'does not match'}, client secret ${secret ? 'matches' : 'does not match'}`);
-    if (req.url !== '/companion/voice' || !proto) return void socket.destroy();
-    if (!id || !secret) { log('tunnel: refused (access)'); return void socket.destroy(); }
+    if (refuse) { c.refused++; log('line: refused (switch refuse)'); return void socket.destroy(); }
+    if (req.url !== '/companion/voice' || !proto) { c.refused++; return void socket.destroy(); }
+    if (!id || !secret) { c.refused++; log('tunnel: refused (access)'); return void socket.destroy(); }
     const accept = crypto.createHash('sha1').update(`${req.headers['sec-websocket-key']}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64');
     socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\nSec-WebSocket-Protocol: ${PROTOCOL}\r\n\r\n`);
+    c.lines++;
     line(socket);
   });
 
@@ -72,10 +143,10 @@ export function makeStub({ clientId, clientSecret, step = false, log = () => {} 
     };
     const send = (j: FromHer) => frame(1, Buffer.from(JSON.stringify(j)));
     const ping = setInterval(() => frame(9, Buffer.alloc(0)), 25_000);
-    let turn: Turn | null = null, last: Turn | null = null, buf = Buffer.alloc(0);   // last: the turn that ended; a late played still counts for it
-    sockets.add(socket);
+    let turn: Turn | null = null, last: Turn | null = null, cued = false, buf = Buffer.alloc(0);   // last: the turn that ended; a late played or frame still counts for it
+    open.set(socket, () => { frame(8, Buffer.from([1000 >> 8, 1000 & 255])); socket.end(); });
     socket.on('error', () => {});
-    socket.on('close', () => { clearInterval(ping); sockets.delete(socket); turn?.stop(); });
+    socket.on('close', () => { clearInterval(ping); open.delete(socket); turn?.stop(); });
     socket.on('data', (d: Buffer) => {
       buf = Buffer.concat([buf, d]);
       while (buf.length >= 2) {
@@ -88,6 +159,7 @@ export function makeStub({ clientId, clientSecret, step = false, log = () => {} 
         for (let i = 0; i < n; i++) data[i] ^= buf[at + (i & 3)];
         buf = buf.subarray(at + 4 + n);
         if (op === 1) message(data.toString());
+        else if (op === 2) (turn ?? last)?.frame(n);
         else if (op === 9) frame(10, data);
         else if (op === 8) { frame(8, Buffer.alloc(0)); socket.end(); }
       }
@@ -97,31 +169,35 @@ export function makeStub({ clientId, clientSecret, step = false, log = () => {} 
       let j: ToHer | null = null;
       try { j = JSON.parse(data); } catch { return; }
       if (j?.type === 'heard') turn?.text(j);
-      else if (j?.type === 'stop') turn?.stop();
+      else if (j?.type === 'end') (turn ?? last)?.end();
+      else if (j?.type === 'stop') (turn ?? last)?.stop();
       else if (j?.type === 'played') (turn ?? last)?.played(j.id);
       else if (j?.type === 'start') {
-        if (busy) { log('voice: start refused (busy)'); return send({ type: 'error', code: 'busy' }); }
+        if (deaf > 0) { deaf--; c.unanswered++; return log('voice: start not answered (switch deaf)'); }
+        if (holder || busyOn) { c.busy++; log('voice: start refused (busy)'); return send({ type: 'error', code: 'busy' }); }
         last = null;
-        turn = makeTurn(j);
+        turn = makeTurn(j, !cued && j.mode !== 'tv');
+        cued = true;
       }
     }
 
-    type Turn = ReturnType<typeof makeTurn>;
-    function makeTurn(s: Start) {
-      const count: TurnCount = { made: 0, pieces: 0, played: 0, stopped: false }, played = new Set<number>();
-      let listening = true, stopped = false;
-      busy = true;
-      turns.push(count);
-      send({ type: 'state', state: 'listening' });
-      const finish = (code?: 'empty') => {
-        busy = false; turn = null; last = self;
-        const counts = { made: count.made, sent: count.made, played: count.played };   // sent: each sentence's sound goes out whole, at once
-        send(code ? { type: 'error', code, ...counts } : { type: 'done', ...counts });
+    function makeTurn(s: Start, cue: boolean): Turn {
+      const count: TurnCount = { made: 0, pieces: 0, played: 0, stopped: false, badPlayed: 0, cue, ended: null, ear: null,
+        start: { rate: s.rate ?? null, out: s.out ?? null, timeZone: s.timeZone ?? null }, frames: 0, wrongSize: 0, late: 0, afterMark: { frames: 0, played: 0 } };
+      const played = new Set<number>(), playedAfterMark = new Set<number>();
+      const sound = { ear: EAR, words: 'unknown', voice: 'unknown', out: s.out };   // what her own ear knows beside the words
+      let listening = true, stopped = false, over = false, his = false, sent = 0;   // his: the phone's own end, stop or first played came
+      const finish = (code?: string) => {
+        if (over) return;
+        over = true; listening = false; turn = null; last = self; count.ended = code ?? 'done';
+        if (holder === self) { holder = null; waits = []; }
+        const counts = { made: count.made, sent, played: count.played };   // sent: each sentence's sound goes out whole, at once
+        send(code ? { type: 'error', code: code as ErrorCode, ...counts } : { type: 'done', ...counts });
         send({ type: 'state', state: 'idle' });
         log(`voice: turn ${code ?? 'done'}${stopped ? ' (stopped)' : ''}, ${count.made} sentences, ${count.pieces} sound pieces`);
       };
       const say = ([text, pieces]: Said) => {
-        if (stopped) return;
+        if (stopped || over) return;
         const id = ++count.made;
         send({ type: 'sentence', id, text, filler: false });
         for (let seq = 1; seq <= pieces; seq++) {
@@ -129,35 +205,75 @@ export function makeStub({ clientId, clientSecret, step = false, log = () => {} 
           send({ type: 'audio', id, seq, sampleRate: RATE });
           frame(2, PIECE);
         }
+        if (pieces) sent++;
       };
-      const self = {
-        text(l: Heard) {                                     // a partial text starts nothing (her switch early is off); the final is his turn
+      const heard = (said: string, ear: string, from: object) => {   // his turn has ended: her heard and thinking; her brain is asked
+        listening = false; count.ear = ear;
+        send({ type: 'heard', text: said });
+        send({ type: 'state', state: 'thinking' });
+        asked.push({ text: said, heard: from, timeZone: s.timeZone });
+      };
+      const answer = (said: string, ear: string, from: object, slow: boolean) => {
+        heard(said, ear, from);
+        const list = slow ? SLOW : ANSWER, gap = slow ? SLOW_GAP_MS : GAP_MS;
+        if (step) waits = [...(slow ? SLOW.map((a, i) => ({ name: `sentence ${i + 1}`, run: () => say(a) })) : [{ name: 'sentences', run: () => ANSWER.forEach((a) => say(a)) }]),
+          { name: 'done', run: () => finish() }];
+        else { list.forEach((a, i) => setTimeout(say, i * gap, a)); setTimeout(finish, (list.length - 1) * gap); }
+      };
+      const self: Turn = {
+        get listening() { return listening; },
+        text(l) {                                            // a partial text starts nothing (her switch early is off); the final is his turn
           if (!listening || l.final !== true) return;
-          listening = false;
           const said = String(l.text).replace(/\s+/g, ' ').trim().slice(0, 500);
-          if (!said) return finish('empty');
-          send({ type: 'heard', text: said });
-          send({ type: 'state', state: 'thinking' });
-          asked.push({ text: said, heard: { ear: l.ear, words: l.words, voice: l.voice, out: s.out }, timeZone: s.timeZone });
-          const slow = said.toLowerCase() === 'slow', answer = slow ? SLOW : ANSWER, gap = slow ? GAP_MS : 0;
-          if (step) waits = [...(slow ? SLOW.map((a, i) => ({ name: `sentence ${i + 1}`, run: () => say(a) })) : [{ name: 'sentences', run: () => ANSWER.forEach((a) => say(a)) }]),
-            { name: 'done', run: () => finish() }];
-          else { answer.forEach((a, i) => setTimeout(say, i * gap, a)); setTimeout(finish, (answer.length - 1) * gap); }
+          if (!said) { count.ear = l.ear; return finish('empty'); }
+          answer(said, l.ear, { ear: l.ear, words: l.words, voice: l.voice, out: s.out }, said.toLowerCase() === 'slow');
+        },
+        end() {                                              // his sound is done: her ear has H1 if a frame came, else no words
+          his = true;
+          if (!listening) return;
+          if (!count.frames) { count.ear = 'sound'; return finish('empty'); }
+          answer(H1, 'sound', sound, false);
         },
         stop() {                                             // idle at once; the turn ends at its done (in step mode at once: the steps that wait are dropped)
+          his = true;
+          if (over) return;
           stopped = count.stopped = true;
           send({ type: 'state', state: 'idle' });
-          if (listening || waits.length) { listening = false; waits = []; finish(); }
+          if (listening) { listening = false; return finish(); }
+          if (holder === self && waits.length) { if (holdDone) waits = waits.slice(-1); else { waits = []; finish(); } }
         },
-        played(id: number) { if (Number.isInteger(id) && id >= 1 && id <= count.made) count.played = played.add(id).size; },
+        played(id) {
+          his = true;
+          if (!(Number.isInteger(id) && id >= 1 && id <= count.made)) return void count.badPlayed++;
+          count.played = played.add(id).size;
+          if (marked) count.afterMark.played = playedAfterMark.add(id).size;
+        },
+        frame(bytes) {
+          count.frames++;
+          if (bytes !== FRAME_BYTES) count.wrongSize++;
+          if (his) count.late++;
+          if (marked) count.afterMark.frames++;
+        },
+        hear(slow) { answer(H1, 'sound', sound, slow); },   // her ear ends his turn by its own rule
+        quiet() { count.ear = 'sound'; finish('empty'); },   // her ear gives the turn up with no words
+        fail(code) {                                         // ears: at once; voice: her sentence S1 with no sound; any other code after his heard line
+          if (code === 'ears') { count.ear = 'sound'; return finish(code); }
+          heard(H1, 'sound', sound);
+          if (code === 'voice') say([S1, 0]);
+          finish(code);
+        },
       };
+      holder = self;
+      turns.push(count);
+      send({ type: 'state', state: 'listening' });
+      if (cue) { send({ type: 'audio', id: 0, seq: 1, sampleRate: RATE }); frame(2, CUE); }
       return self;
     }
   }
 
   return {
     server, turns, asked,
-    close: () => { for (const s of sockets) s.destroy(); return new Promise<void>((ok) => server.close(() => ok())); },
+    close: () => { for (const s of open.keys()) s.destroy(); for (const stop of waiting) stop(); return new Promise<void>((ok) => server.close(() => ok())); },
   };
 }
 
@@ -165,5 +281,5 @@ if (import.meta.main) {
   const [port, clientId, clientSecret, mode] = process.argv.slice(2);
   if (!port || !clientId || !clientSecret || (mode !== undefined && mode !== 'step')) { console.log('usage: node src/talk/door-stub.ts <port> <client id> <client secret> [step]   (made-up values only)'); process.exit(2); }
   const stub = makeStub({ clientId, clientSecret, step: mode === 'step', log: (l) => console.log(l) });
-  stub.server.listen(Number(port), '127.0.0.1', () => console.log(`door stub: listening on http://127.0.0.1:${port}${mode ? ', step mode' : ''} (the talk line /companion/voice, the counts GET /counts, the next step GET /go)`));
+  stub.server.listen(Number(port), '127.0.0.1', () => console.log(`door stub: listening on http://127.0.0.1:${port}${mode ? ', step mode' : ''} (the talk line /companion/voice, the counts GET /counts, the next step GET /go, the flows' script GET /reset /hear /quiet /fail /deaf /drop /refuse /busy /hold-done /mark /wait)`));
 }

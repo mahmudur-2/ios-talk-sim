@@ -1,7 +1,9 @@
-// The door scenarios: the talk line core (talk-line.ts) against a door, one set of scenarios for two doors.
+// The door scenarios: the talk line core (talk-line.ts) against a door, one set of scenarios for two doors; and the scenarios of
+// his sound road (L5 1 to 7) on a raw line that sends what the phone sends: a start with its rate, 20 ms frames of 640 bytes, end, stop.
 // - Her real server code, on this PC only, through a door module: a file outside this repository whose default export opens that
 //   door and gives it in the shape of the stub door below (type Door). It gets the arguments after its path and the made-up values
-//   of the scenarios (MADE: the client pairs, the sentences).
+//   of the scenarios (MADE: the client pairs, his line H1, the name of her ear, her sentences). The first turn of each line starts
+//   with her start cue (audio id 0), on both doors.
 // - The stub of her door (door-stub.ts), in this process: it runs everywhere, also in the cloud.
 // What must come back is taken from her own tests. The phone's socket is Node's own WebSocket (it takes headers).
 //   node src/talk/door.check.ts <door module> [its arguments]     her real code (no argument, as in the cloud: one skip line)
@@ -12,10 +14,11 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { pathToFileURL } from 'node:url';
-import type { ToHer, Word } from './lines.ts';
-import { FIRST_WAIT_MS, makeTalkLine } from './talk-line.ts';
+import { PROTOCOL } from './lines.ts';
+import type { Out, ToHer, Word } from './lines.ts';
+import { FIRST_WAIT_MS, lineUrl, makeTalkLine } from './talk-line.ts';
 import type { LineSocket, Piece, StartOptions, TalkEvent, TalkLine } from './talk-line.ts';
-import { S1, S2, makeStub } from './door-stub.ts';
+import { ANSWER, EAR, FRAME_BYTES, H1, S1, S2, SLOW, makeStub } from './door-stub.ts';
 import type { TurnCount } from './door-stub.ts';
 
 const ARG = process.argv[2];
@@ -27,14 +30,15 @@ const until = async <T>(get: () => T | undefined | Promise<T | undefined>, ms = 
   for (;;) { const v = await get(); if (v !== undefined) return v; if (Date.now() > end) assert.fail(what); await sleep(10); }
 };
 
-// made-up data: her own tests' sentences (S1, S2 in door-stub.ts; S2 is 20 words: two takes) and words
+// made-up data: her own tests' sentences (S1, S2 in door-stub.ts; S2 is 20 words, said by her brain in two parts) and words
 const WORDS: Word[] = [{ w: 'how', t0: 0.1, t1: 0.3, p: 0.9 }, { w: 'is', t0: 0.35, t1: 0.45, p: 0.8 }, { w: 'the', t0: 0.5, t1: 0.6, p: 0.9 }, { w: 'kiln', t0: 1.0, t1: 1.3, p: 0.4 }];
 const START: StartOptions = { mode: 'here', timeZone: 'Europe/Lisbon', out: 'earbuds', ear: 'phone-ear' };
 
 // made-up service tokens: ours, which her gate (and the stub) lists, and another client's, which it does not
 const CLIENT = 'made-up-native-client.access', SECRET = 'made-up-secret', OTHER = 'made-up-other-client.access', OTHER_SECRET = 'made-up-other-secret';
-// what a door module gets from the scenarios
-const MADE = { client: CLIENT, secret: SECRET, other: OTHER, otherSecret: OTHER_SECRET, s1: S1, s2: S2 };
+// what a door module gets from the scenarios: her brain says ANSWER (or SLOW to "slow") sentence by sentence; her ear is named EAR
+// and hears H1 when his sound came, no words when none came
+const MADE = { client: CLIENT, secret: SECRET, other: OTHER, otherSecret: OTHER_SECRET, h1: H1, ear: EAR, answer: ANSWER.map(([t]) => t), slow: SLOW.map(([t]) => t) };
 
 // a door: its address, its log lines, what her brain was asked, and its count of the played sentences of the turn before
 type Door = { address: string; lines: string[]; asked: () => { text: string; heard?: unknown; timeZone?: string }[]; played: (n: number) => Promise<unknown>; close: () => Promise<void> };
@@ -56,8 +60,8 @@ async function stubDoor(): Promise<Door> {
 }
 
 const door = ARG === '--stub' ? await stubDoor() : await moduleDoor(ARG);
-const { address: ADDRESS, lines, asked } = door, phones: TalkLine[] = [];
-test.after(async () => { phones.forEach((l) => l.close()); await door.close(); });   // a red test leaves no line that opens again
+const { address: ADDRESS, lines, asked } = door, phones: TalkLine[] = [], raws: RawSocket[] = [];
+test.after(async () => { phones.forEach((l) => l.close()); raws.forEach((s) => s.close()); await door.close(); });   // a red test leaves no line that opens again
 
 // one phone: the core on a socket; what it sent, its events, and every raw line of hers as it came
 type Raw = { type?: string; state?: string; binary?: true };
@@ -93,15 +97,15 @@ test('a turn with partials and a final: her answer in sentences and sound, done,
   await p.idle(p.events.indexOf(done));
   assert.deepEqual(p.sent.filter((j) => j.type === 'heard').map((j) => j.type === 'heard' && [j.text, j.final]), [['how is the', false], ['how is the kiln', false], ['how is the kiln', true]]);
   const types = p.events.map((e) => (e.type === 'state' ? e.state : e.type));
-  assert.deepEqual(types.slice(1, 5), ['listening', 'heard', 'thinking', 'sentence']);
+  assert.deepEqual(types.slice(1, 6), ['listening', 'sound', 'heard', 'thinking', 'sentence'], 'her start cue right after her listening');
   assert.deepEqual(p.events.filter((e) => e.type === 'heard'), [{ type: 'heard', text: 'how is the kiln' }]);
   const sentences = p.events.filter((e) => e.type === 'sentence');
   assert.deepEqual(sentences.map((e) => e.type === 'sentence' && [e.id, e.filler]), [[1, false], [2, false], [3, false]]);
   assert.equal(sentences.slice(1).map((e) => e.type === 'sentence' && e.text).join(' '), S2);
   const sound = p.events.filter((e): e is Extract<TalkEvent, { type: 'sound' }> => e.type === 'sound');
-  assert.ok(sound.length >= 3 && sound.every((s) => s.sampleRate === 24_000 && s.pcm.byteLength > 0));
-  assert.deepEqual([...new Set(sound.map((s) => s.id))], [1, 2, 3]);
-  assert.ok(types.indexOf('speaking') < types.indexOf('sound'), 'speaking before her first sound');
+  assert.ok(sound.length >= 4 && sound.every((s) => s.sampleRate === 24_000 && s.pcm.byteLength > 0));
+  assert.deepEqual([...new Set(sound.map((s) => s.id))], [0, 1, 2, 3], 'her cue (id 0), then the sound of each sentence');
+  assert.ok(types.indexOf('speaking') < p.events.findIndex((e) => e.type === 'sound' && e.id >= 1), 'speaking before the first sound of a sentence');
   assert.deepEqual(types.slice(-2), ['done', 'idle']);
   assert.deepEqual(asked().slice(before).map((j) => ({ text: j.text, heard: j.heard, timeZone: j.timeZone })),
     [{ text: 'how is the kiln', heard: { ear: 'phone-ear', words: WORDS, voice: 'his', out: 'earbuds' }, timeZone: 'Europe/Lisbon' }]);
@@ -116,7 +120,7 @@ test('an interrupt in the middle of her answer: idle at once, nothing of that tu
   await p.find('open');
   p.line.start(START);
   p.line.final('slow');
-  await p.find('sound');
+  await p.find('sound', 0, (e) => e.id >= 1);                // the sound of her answer (her cue is id 0)
   const at = p.raw.length, seen = p.events.length;
   assert.equal(p.line.stop(), true);
   const stopIdle = await until(() => { const i = p.raw.findIndex((m, k) => k >= at && m.type === 'state' && m.state === 'idle'); return i >= 0 ? i : undefined; });
@@ -176,4 +180,151 @@ test('a wrong token: refused, the line never opens, and it tries again with a gr
   assert.ok(lines.includes('tunnel: refused (access)'), 'her gate refused the wrong token');
   wrong.line.close(); other.line.close();
   assert.deepEqual([wrong.events.some((e) => e.type === 'open'), other.events.some((e) => e.type === 'open')], [false, false]);
+});
+
+// his sound road (L5): a raw line that sends what the phone sends (her contract "Voice socket"), and every line of hers as it came
+type RawSocket = { binaryType: string; send(d: string | Uint8Array): void; close(): void; addEventListener(type: 'open' | 'close' | 'message', f: (e: { data?: unknown }) => void): void };
+const RAW = WebSocket as unknown as new (url: string, init: { protocols: string[]; headers: Record<string, string> }) => RawSocket;
+type Got = { type?: string; state?: string; id?: number; text?: string; code?: string; made?: number; sent?: number; binary?: number };
+const ZONE = 'Europe/Lisbon', FRAME = Buffer.alloc(FRAME_BYTES);   // 20 ms of his sound: a made-up tone, 16 kHz 16-bit mono
+for (let i = 0; i < FRAME_BYTES / 2; i++) FRAME.writeInt16LE(Math.round(3000 * Math.sin(i / 4)), 2 * i);
+const name = (l: Got) => (l.binary !== undefined ? 'binary' : l.type === 'state' ? `state ${l.state}` : l.type === 'audio' ? `audio ${l.id}` : l.type === 'error' ? `error ${l.code}` : `${l.type}`);
+async function soundPhone() {
+  const got: Got[] = [], s = new RAW(lineUrl(ADDRESS), { protocols: [PROTOCOL], headers: { 'CF-Access-Client-Id': CLIENT, 'CF-Access-Client-Secret': SECRET } });
+  s.binaryType = 'arraybuffer';
+  s.addEventListener('message', (e) => got.push(typeof e.data === 'string' ? JSON.parse(e.data) : { binary: (e.data as ArrayBuffer).byteLength }));
+  const closed = new Promise((r) => s.addEventListener('close', r));
+  raws.push(s);
+  await new Promise((r) => s.addEventListener('open', r));
+  const send = (j: ToHer) => s.send(JSON.stringify(j));
+  // the index of the first line from `from` on that fits
+  const next = (ok: (l: Got) => boolean, from = 0, ms = 5000) => until(() => { const i = got.findIndex((l, k) => k >= from && ok(l)); return i >= 0 ? i : undefined; }, ms, `no fitting line came: ${got.map(name).join(', ')}`);
+  const state = (st: string, from = 0) => next((l) => l.type === 'state' && l.state === st, from);
+  return { got, closed, send, next, state, close: () => s.close(),
+    start: (out: Out = 'earbuds') => { const from = got.length; send({ type: 'start', mode: 'here', timeZone: ZONE, out, rate: 16_000 }); return from; },
+    frames: (n: number) => { for (let i = 0; i < n; i++) s.send(FRAME); } };
+}
+// her lines of one turn that are not sound: from `from` to her idle after her done or error
+const words = (got: Got[], from: number) => got.slice(from).filter((l) => l.binary === undefined && l.type !== 'audio').map(name);
+
+test('L5 1: frames, then end: listening, her cue, heard, thinking, her sentences with their sound, done with its counts, idle', async () => {
+  const p = await soundPhone();
+  p.start();
+  await p.state('listening');
+  p.frames(25);
+  p.send({ type: 'end' });
+  const done = await p.next((l) => l.type === 'done');
+  await p.state('idle', done + 1);
+  assert.deepEqual(p.got.slice(0, 5).map(name), ['state listening', 'audio 0', 'binary', 'heard', 'state thinking'], 'her listening, her cue, then his turn');
+  assert.equal(p.got[3].text, H1);
+  const sentences = p.got.filter((l) => l.type === 'sentence');
+  assert.deepEqual(sentences.map((l) => [l.id, l.text]), ANSWER.map(([t], i) => [i + 1, t]));
+  const audio = p.got.flatMap((l, i) => (l.type === 'audio' && l.id! >= 1 ? [i] : []));
+  assert.deepEqual([...new Set(audio.map((i) => p.got[i].id))], [1, 2, 3], 'sound for each sentence, in order');
+  assert.ok(audio.every((i) => p.got[i + 1].binary! > 0), 'each audio line is followed by its piece');
+  assert.ok(p.got.findIndex((l) => l.type === 'state' && l.state === 'speaking') < audio[0], 'speaking before the first sound of a sentence');
+  assert.deepEqual([p.got[done].made, p.got[done].sent], [3, 3]);
+  assert.deepEqual(p.got.slice(done).map(name), ['done', 'state idle']);
+  p.close();
+});
+
+test('L5 2: the start\'s out reaches her brain as heard.out, and the ear is her own ear\'s name', async () => {
+  const p = await soundPhone(), before = asked().length;
+  p.start('speaker');
+  await p.state('listening');
+  p.frames(10);
+  p.send({ type: 'end' });
+  await p.next((l) => l.type === 'done');
+  assert.deepEqual(asked().slice(before).map((j) => ({ text: j.text, heard: j.heard, timeZone: j.timeZone })),
+    [{ text: H1, heard: { ear: EAR, words: 'unknown', voice: 'unknown', out: 'speaker' }, timeZone: ZONE }]);
+  p.close();
+});
+
+test('L5 3: stop while she listens: idle, done at once, and a new start is taken', async () => {
+  const p = await soundPhone(), before = asked().length;
+  const from = p.start();
+  await p.state('listening');
+  p.frames(10);
+  p.send({ type: 'stop' });
+  const done = await p.next((l) => l.type === 'done', from);
+  await p.state('idle', done + 1);
+  assert.deepEqual(words(p.got, from), ['state listening', 'state idle', 'done', 'state idle'], 'idle, then done with nothing between');
+  assert.equal(p.got[done].made, 0);
+  assert.equal(asked().length, before, 'her brain is asked nothing');
+  const again = p.start();
+  await p.state('listening', again);
+  assert.equal(p.got.slice(again).some((l) => l.type === 'error'), false, 'the new start is taken');
+  p.send({ type: 'stop' });
+  await p.next((l) => l.type === 'done', again);
+  p.close();
+});
+
+test('L5 4: stop in her answer: idle at once, done only when her brain has ended, a start between them gets busy', async () => {
+  const p = await soundPhone(), at = lines.length;
+  p.start();
+  await p.state('listening');
+  p.frames(10);
+  p.send({ type: 'end' });
+  const first = await p.next((l) => l.type === 'sentence');
+  p.send({ type: 'stop' });
+  p.start();                                                 // between his stop and her done
+  const idle = await p.state('idle', first + 1), done = await p.next((l) => l.type === 'done', idle + 1, 5000);
+  await p.state('idle', done + 1);
+  assert.deepEqual(p.got.slice(idle).map(name), ['state idle', 'error busy', 'done', 'state idle'], 'nothing of her answer after her idle; busy until her done');
+  await until(() => lines.slice(at).find((l) => /^voice: turn done \(stopped\)/.test(l)));
+  const again = p.start();
+  await p.state('listening', again);
+  assert.equal(p.got.slice(again).some((l) => l.type === 'error'), false, 'after her done the next start is taken');
+  p.send({ type: 'stop' });
+  await p.next((l) => l.type === 'done', again);
+  p.close();
+});
+
+test('L5 5: a line closed in her answer, then a new line: its start gets busy until her brain has ended', async () => {
+  const a = await soundPhone(), at = lines.length;
+  a.start();
+  await a.state('listening');
+  a.frames(10);
+  a.send({ type: 'end' });
+  await a.next((l) => l.type === 'sentence');
+  a.close();
+  await a.closed;
+  const b = await soundPhone();
+  b.start();
+  assert.equal(b.got[await b.next((l) => l.type === 'error')].code, 'busy', 'her brain still ends the answer of the closed line');
+  await until(() => lines.slice(at).find((l) => /^voice: turn done \(stopped\)/.test(l)), 5000, 'the turn of the closed line did not end');
+  const again = b.start();
+  await b.state('listening', again);
+  assert.equal(b.got.slice(again).some((l) => l.type === 'error'), false, 'after her brain has ended the start is taken');
+  b.send({ type: 'stop' });
+  await b.next((l) => l.type === 'done', again);
+  b.close();
+});
+
+test('L5 6: end when her ear has no words: error empty, idle', async () => {
+  const p = await soundPhone(), before = asked().length;
+  const from = p.start();
+  await p.state('listening');
+  p.send({ type: 'end' });                                   // no frame came: her ear has no words
+  const e = await p.next((l) => l.type === 'error', from);
+  await p.state('idle', e + 1);
+  assert.deepEqual(words(p.got, from), ['state listening', 'error empty', 'state idle']);
+  assert.equal(asked().length, before, 'her brain is asked nothing');
+  p.close();
+});
+
+test('L5 7: frames after end change nothing', async () => {
+  const p = await soundPhone(), before = asked().length;
+  const from = p.start();
+  await p.state('listening');
+  p.frames(10);
+  p.send({ type: 'end' });
+  p.frames(10);                                              // after his end mark
+  const done = await p.next((l) => l.type === 'done', from);
+  await p.state('idle', done + 1);
+  assert.deepEqual(words(p.got, from).filter((w) => w !== 'sentence'), ['state listening', 'heard', 'state thinking', 'state speaking', 'done', 'state idle']);
+  assert.deepEqual(p.got.filter((l) => l.type === 'sentence').map((l) => l.id), [1, 2, 3]);
+  assert.deepEqual([p.got[done].made, p.got[done].sent], [3, 3]);
+  assert.deepEqual(asked().slice(before).map((j) => j.text), [H1], 'her brain is asked once, with what her ear heard before the end');
+  p.close();
 });
