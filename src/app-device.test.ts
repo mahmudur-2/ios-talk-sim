@@ -55,35 +55,60 @@ test('entitlements: the profile\'s own, with the keychain group narrowed to the 
   assert.throws(() => entitlements(bare, ID), /holds no plist/);
 });
 
-// the stand-in tunnel: prints a made-up quick-tunnel address, then asks what the phone asks, writes the answers and ends
+// the stand-in tunnel: prints a made-up quick-tunnel address, waits for the lock in <out>.lock (as the phone takes it
+// from the code on the screen), then asks what a stranger asks and what the phone asks, writes the answers and ends
 const PHONE = `
+const fs = require('fs');
 const [url, out] = process.argv.slice(1);
 console.error('starting ... https://made-up-words-here.trycloudflare.com ...');
-(async () => {
+const wait = () => (fs.existsSync(out + '.lock') ? ask(fs.readFileSync(out + '.lock', 'utf8')) : setTimeout(wait, 10));
+const ask = async (lock) => {
   const got = [];
-  for (const [method, p] of [['GET', '/'], ['GET', '/manifest.plist'], ['HEAD', '/app.ipa'], ['GET', '/app.ipa'], ['GET', '/nope'], ['POST', '/']]) {
+  for (const [method, p] of [['GET', '/'], ['GET', '/manifest.plist'], ['GET', '/app.ipa'],
+    ['GET', lock + '/'], ['GET', lock + '/manifest.plist'], ['HEAD', lock + '/app.ipa'], ['GET', lock + '/app.ipa'], ['GET', lock + '/nope'], ['POST', lock + '/']]) {
     const r = await fetch(url + p, { method });
-    got.push({ method, p, status: r.status, type: r.headers.get('content-type'), length: r.headers.get('content-length'), body: await r.text() });
+    got.push({ method, p, status: r.status, type: r.headers.get('content-type'), length: r.headers.get('content-length'), cache: r.headers.get('cache-control'), body: await r.text() });
   }
-  require('fs').writeFileSync(out, JSON.stringify(got));
-})();
+  fs.writeFileSync(out, JSON.stringify(got));
+};
+wait();
 `;
 
-test('serve: the page, the manifest and the build for the phone, behind the tunnel\'s address; onSent once per full download; it ends with the tunnel', async () => {
-  const ipa = path.join(tmp, 'signed.ipa'), out = path.join(tmp, 'phone.json');
+test('serve: the page, the manifest and the build only under a new random lock per serve, not kept by a carrier; onSent once per full download; it ends with the tunnel', async (t) => {
+  const ipa = path.join(tmp, 'signed.ipa');
   fs.writeFileSync(ipa, 'made-up build bytes');
-  let sent = 0;
-  await serve({ ipa, id: ID, name: 'Made & <Up>', version: '1.0.0', onSent: () => { sent++; },
-    tunnel: (url: string) => spawn(process.execPath, ['-e', PHONE, url, out], { stdio: ['ignore', 'pipe', 'pipe'] }) });
-  const [page, manifest, head, get, nope, post] = JSON.parse(fs.readFileSync(out, 'utf8'));
   const base = 'https://made-up-words-here.trycloudflare.com';
+  const locks: string[] = [];
+  let sent = 0, out = '';
+  // the screen of this PC: the lock in the printed page link goes to the stand-in phone
+  t.mock.method(console, 'log', (line: unknown) => {
+    const lock = String(line).match(/The page: https:\/\/made-up-words-here\.trycloudflare\.com(\S*)\/$/)?.[1];
+    if (lock === undefined) return;
+    locks.push(lock);
+    fs.writeFileSync(`${out}.lock`, lock);
+  });
+  const once = async (file: string) => {
+    out = file;
+    await serve({ ipa, id: ID, name: 'Made & <Up>', version: '1.0.0', onSent: () => { sent++; },
+      tunnel: (url: string) => spawn(process.execPath, ['-e', PHONE, url, out], { stdio: ['ignore', 'pipe', 'pipe'] }) });
+    return JSON.parse(fs.readFileSync(out, 'utf8'));
+  };
+  const got = await once(path.join(tmp, 'phone1.json'));
+  const again = await once(path.join(tmp, 'phone2.json'));
+  const [bare, bareManifest, bareIpa, page, manifest, head, get, nope, post] = got;
+  const [lock, lock2] = locks;
+  assert.match(lock, /^\/[\w-]{22}$/, '128 random bits in the path');
+  assert.notEqual(lock, lock2, 'two serves, two locks');
+  assert.deepEqual([bare, bareManifest, bareIpa].map((r) => [r.status, r.cache, r.body]), Array(3).fill([404, null, '']), 'without the lock: bare 404s');
   assert.deepEqual([page.status, page.type], [200, 'text/html; charset=utf-8']);
-  assert.ok(page.body.includes(`href="itms-services://?action=download-manifest&amp;url=${encodeURIComponent(`${base}/manifest.plist`)}"`), 'the install link');
+  assert.ok(page.body.includes(`href="itms-services://?action=download-manifest&amp;url=${encodeURIComponent(`${base}${lock}/manifest.plist`)}"`), 'the install link');
   assert.deepEqual([manifest.status, manifest.type], [200, 'text/xml']);
-  for (const part of [`<string>${base}/app.ipa</string>`, `<string>${ID}</string>`, '<string>1.0.0</string>', '<string>Made &amp; &lt;Up&gt;</string>'])
+  for (const part of [`<string>${base}${lock}/app.ipa</string>`, `<string>${ID}</string>`, '<string>1.0.0</string>', '<string>Made &amp; &lt;Up&gt;</string>'])
     assert.ok(manifest.body.includes(part), part);
   assert.deepEqual([head.status, head.length, head.body], [200, '19', ''], 'HEAD: the length, no body');
   assert.deepEqual([get.status, get.type, get.body], [200, 'application/octet-stream', 'made-up build bytes']);
+  assert.deepEqual([page.cache, manifest.cache, head.cache, get.cache], Array(4).fill('no-store'), 'no carrier keeps a copy');
   assert.deepEqual([nope.status, post.status], [404, 404]);
-  assert.equal(sent, 1, 'onSent once, for the one full download');
+  assert.deepEqual(again.map((r: { status: number }) => r.status), got.map((r: { status: number }) => r.status), 'the second serve, under its own lock');
+  assert.equal(sent, 2, 'onSent once per full download');
 });

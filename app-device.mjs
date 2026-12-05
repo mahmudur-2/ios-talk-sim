@@ -149,30 +149,33 @@ function qr(m) {
   return rows.join('\n');
 }
 
-// Serves the page, the manifest and the signed build on 127.0.0.1 behind a quick tunnel, until the time is up,
-// the tunnel ends or Ctrl+C. The phone's requests are printed. onSent runs after each full download of the build.
+// Serves the page, the manifest and the signed build on 127.0.0.1 behind a quick tunnel, only under a random lock
+// made for each serve (every other path is a bare 404), until the time is up, the tunnel ends or Ctrl+C.
+// The phone's requests are printed. onSent runs after each full download of the build.
 // tunnel: starts the tunnel to the local address (the test gives a stand-in that prints a made-up address).
 const quickTunnel = (url) => spawn('cloudflared', ['tunnel', '--url', url], { stdio: ['ignore', 'pipe', 'pipe'] });
 export async function serve({ ipa, id, name, version, onSent, tunnel: start = quickTunnel }) {
   const { toQR } = await import('toqr'); // the tiny QR encoder that Expo's command line already brings
   let base = '';
+  const lock = `/${crypto.randomBytes(16).toString('base64url')}`; // 128 random bits, in memory only
   const manifest = () => `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict><key>items</key><array><dict>
-<key>assets</key><array><dict><key>kind</key><string>software-package</string><key>url</key><string>${base}/app.ipa</string></dict></array>
+<key>assets</key><array><dict><key>kind</key><string>software-package</string><key>url</key><string>${base}${lock}/app.ipa</string></dict></array>
 <key>metadata</key><dict><key>bundle-identifier</key><string>${esc(id)}</string><key>bundle-version</key><string>${esc(version)}</string><key>kind</key><string>software</string><key>title</key><string>${esc(name)}</string></dict>
 </dict></array></dict></plist>
 `;
   const page = () => `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>Install</title>
-<p style="font:28px sans-serif;margin:3em 1em"><a href="itms-services://?action=download-manifest&amp;url=${encodeURIComponent(`${base}/manifest.plist`)}">Install</a></p>
+<p style="font:28px sans-serif;margin:3em 1em"><a href="itms-services://?action=download-manifest&amp;url=${encodeURIComponent(`${base}${lock}/manifest.plist`)}">Install</a></p>
 `;
   const server = http.createServer((req, res) => {
     console.log(`device: ${req.method} ${req.url}`);
     const get = req.method === 'GET' || req.method === 'HEAD';
-    if (get && req.url === '/') res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(page());
-    else if (get && req.url === '/manifest.plist') res.writeHead(200, { 'content-type': 'text/xml' }).end(manifest());
-    else if (get && req.url === '/app.ipa') {
-      res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': fs.statSync(ipa).size });
+    const store = { 'cache-control': 'no-store' };
+    if (get && req.url === `${lock}/`) res.writeHead(200, { ...store, 'content-type': 'text/html; charset=utf-8' }).end(page());
+    else if (get && req.url === `${lock}/manifest.plist`) res.writeHead(200, { ...store, 'content-type': 'text/xml' }).end(manifest());
+    else if (get && req.url === `${lock}/app.ipa`) {
+      res.writeHead(200, { ...store, 'content-type': 'application/octet-stream', 'content-length': fs.statSync(ipa).size });
       if (req.method === 'HEAD') return res.end();
       res.on('finish', onSent);
       fs.createReadStream(ipa).pipe(res);
@@ -205,8 +208,8 @@ export async function serve({ ipa, id, name, version, onSent, tunnel: start = qu
       log += chunk;
       base = log.match(/https:\/\/[a-z0-9]+(?:-[a-z0-9]+)+\.trycloudflare\.com/)?.[0] ?? '';
       if (base) {
-        console.log(`\n${qr(toQR(`${base}/`))}\n`);
-        console.log(`device: on the iPhone: scan the code with the Camera, open it in Safari, tap Install. The page: ${base}/`);
+        console.log(`\n${qr(toQR(`${base}${lock}/`))}\n`);
+        console.log(`device: on the iPhone: scan the code with the Camera, open it in Safari, tap Install. The page: ${base}${lock}/`);
         console.log(`device: served for ${minutes} minutes; Ctrl+C stops it sooner`);
       }
     };
@@ -215,7 +218,7 @@ export async function serve({ ipa, id, name, version, onSent, tunnel: start = qu
   });
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [cmd, arg] = process.argv.slice(2);
   try {
     if (cmd === 'request') request();
