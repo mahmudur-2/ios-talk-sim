@@ -23,13 +23,20 @@
 //   it sent (the cue apart), the sentences reported played (her meaning: the ids of its played lines, each counted once), and
 //   whether his stop (or a closed line) ended it; and badPlayed, cue, ended, ear, start, frames, wrongSize, late, afterMark (TurnCount).
 //   Her done and error carry made, sent (the sentences whose sound went out whole) and played.
-//   node src/talk/door-stub.ts <port> <client id> <client secret> [step]     (made-up values only)
+// - With `needs` (off by default; nothing above changes without it) it also speaks the lines that her contract does not have yet
+//   (needs.ts; docs/NEEDS-FROM-SERVER-new.md 9 to 13): her list of live abilities first on each line (GET /abilities?list=a,b sets
+//   it); her ask for a yes (GET /ask?action=&target=&kind=&ms=) and her record of his yes or no; the toss (POST /companion/toss,
+//   the token headers, a retry with the same key is not a second toss); her thread's history of made-up lines; the wipe's word
+//   (GET /wipe?lines=l1,l2 or lines=all), sent to each open line and kept until the phone says dropped, so a phone that was not
+//   connected gets it right after her list when it next connects. /counts then also holds "needs".
+//   node src/talk/door-stub.ts <port> <client id> <client secret> [step] [needs]     (made-up values only)
 /// <reference types="node" />
 import crypto from 'node:crypto';
 import http from 'node:http';
 import type { Duplex } from 'node:stream';
 import { MAX_FRAME, PROTOCOL } from './lines.ts';
 import type { ErrorCode, FromHer, ToHer } from './lines.ts';
+import type { HistoryLine, NeedFromHer, NeedToHer, TossKind, Why } from './needs.ts';
 
 // the made-up words: his line on the sound road, the name of her ear, her sentences (her own tests' S1 and S2; S2 is 20 words)
 export const H1 = 'how is the kiln', EAR = 'made-up-ear';
@@ -60,24 +67,40 @@ type Turn = { readonly listening: boolean; text(l: Heard): void; end(): void; st
   hear(slow: boolean): void; quiet(): void; fail(code: string): void };
 type Reply = [code: number, body: object];
 const COUNTS = ['frames', 'framesAfterMark', 'played', 'playedAfterMark', 'turns', 'lines'];
+// with `needs`: her made-up thread (l1 to l7, his and hers in turn), the kinds of a toss and its size limit, the ask's default time
+export const HISTORY: HistoryLine[] = Array.from({ length: 7 }, (_, i) => ({ id: `l${i + 1}`, who: i % 2 ? 'her' : 'his', text: `made-up line ${i + 1}`,
+  at: Date.UTC(2026, 0, 1, 12, i), ...(i % 2 ? { model: 'made-up-model' } : {}) }));
+const KINDS: TossKind[] = ['link', 'picture', 'ramble', 'text'], TOSS_MAX = 8 * 1024 * 1024, ASK_MS = 60_000;
+export type NeedCounts = {
+  abilities: string[]; noes: number;
+  yes: { id: string; held: boolean; why?: Why }[];
+  tosses: { id: string; kind: TossKind; from: string; words: string; bytes: number }[];
+  wipes: { id: string; lines: string[] | 'all'; sent: number; dropped: boolean }[];   // sent: the open lines it went to at once
+};
 
-export function makeStub({ clientId, clientSecret, step = false, waitMs = WAIT_MS, log = () => {} }: { clientId: string; clientSecret: string; step?: boolean; waitMs?: number; log?: (l: string) => void }) {
+export function makeStub({ clientId, clientSecret, step = false, needs = false, waitMs = WAIT_MS, log = () => {} }: { clientId: string; clientSecret: string; step?: boolean; needs?: boolean; waitMs?: number; log?: (l: string) => void }) {
   const turns: TurnCount[] = [], asked: { text: string; heard: object; timeZone: string }[] = [];
   const open = new Map<Duplex, () => void>(), waiting = new Set<() => void>();   // open: each line and what closes it; waiting: the /wait not yet answered
   const c = { lines: 0, refused: 0, unanswered: 0, busy: 0 };
   let holder: Turn | null = null, waits: Step[] = [];   // holder: the turn that holds her (busy); waits: in step mode, its steps that wait for GET /go
   let deaf = 0, refuse = false, busyOn = false, holdDone = false, marked = false;
+  // with `needs`: what each open line is told through; her asks; the lines that a wipe took; one counter for the ids it makes
+  const fresh = (): NeedCounts => ({ abilities: ['talk'], noes: 0, yes: [], tosses: [], wipes: [] });
+  const tell = new Map<Duplex, (j: NeedFromHer) => void>(), asks = new Map<string, { action: string; target: string; until: number; over: boolean }>();
+  const wiped = new Set<string>(), keys = new Map<string, string>();   // keys: the key of each toss and its id
+  let need = fresh(), made = 0;
 
   const no = (error: string): Reply => [409, { error }];
   const flag = (v: string | null) => (v === '1' ? true : v === '0' ? false : null);
   const listening = () => (holder?.listening ? holder : null);
   const routes: Record<string, (q: URLSearchParams) => Reply | Promise<Reply>> = {
-    '/counts': () => [200, { ...c, turns }],
+    '/counts': () => [200, { ...c, turns, ...(needs ? { needs: need } : {}) }],
     '/go': () => { const next = waits.shift(); if (!next) return no('no turn waits'); next.run(); return [200, { turn: turns.length, step: next.name }]; },
     '/reset': () => {
       holder = null; waits = []; deaf = 0; refuse = busyOn = holdDone = marked = false;
       for (const close of open.values()) close();
       turns.length = 0; asked.length = 0; Object.assign(c, { lines: 0, refused: 0, unanswered: 0, busy: 0 });
+      need = fresh(); asks.clear(); wiped.clear(); keys.clear();
       return [200, {}];
     },
     '/hear': (q) => { const t = listening(); if (!t) return no('no turn listens'); t.hear(q.get('answer') === 'slow'); return [200, { turn: turns.length }]; },
@@ -113,7 +136,50 @@ export function makeStub({ clientId, clientSecret, step = false, waitMs = WAIT_M
       });
     },
   };
+  if (needs) {
+    routes['/abilities'] = (q) => { need.abilities = (q.get('list') ?? '').split(',').filter(Boolean); return [200, { abilities: need.abilities }]; };
+    routes['/ask'] = (q) => {
+      const action = q.get('action'), target = q.get('target'), ms = q.has('ms') ? Number(q.get('ms')) : ASK_MS;
+      if (!action || !target || !Number.isFinite(ms)) return no('action=, target=, and ms=<n> or none');
+      if (!tell.size) return no('no line is open');
+      const id = `a${++made}`, until = Date.now() + ms;
+      asks.set(id, { action, target, until, over: false });
+      for (const say of tell.values()) say({ type: 'ask', id, action, target, kind: q.get('kind') ?? 'made-up', until });
+      return [200, { id }];
+    };
+    routes['/wipe'] = (q) => {
+      const l = q.get('lines');
+      if (!l) return no('lines=l1,l2 or lines=all');
+      const lines: string[] | 'all' = l === 'all' ? 'all' : l.split(','), w ={ id: `w${++made}`, lines, sent: tell.size, dropped: false };
+      for (const x of lines === 'all' ? HISTORY.map((h) => h.id) : lines) wiped.add(x);
+      need.wipes.push(w);
+      for (const say of tell.values()) say({ type: 'wipe', id: w.id, lines });
+      return [200, { id: w.id, sent: w.sent }];
+    };
+  }
+  // POST /companion/toss (with `needs`): the token headers as on the line; JSON of needs.ts Toss; a key seen before is the same toss
+  function toss(req: http.IncomingMessage, res: http.ServerResponse) {
+    const answer = (code: number, j: object) => { log(`toss: ${code} ${JSON.stringify(j)}`); res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(j)); };
+    if (req.headers['cf-access-client-id'] !== clientId || req.headers['cf-access-client-secret'] !== clientSecret) { req.resume(); return answer(403, { error: 'refused' }); }
+    const parts: Buffer[] = [];
+    let size = 0;
+    req.on('data', (d: Buffer) => { size += d.length; if (size <= TOSS_MAX) parts.push(d); });
+    req.on('end', () => {
+      if (size > TOSS_MAX) return answer(413, { error: 'too big' });
+      let j: { key?: unknown; kind?: unknown; from?: unknown; words?: unknown; body?: unknown } = {};
+      try { j = JSON.parse(Buffer.concat(parts).toString()) ?? {}; } catch {}
+      const { key, kind, body } = j;
+      if (typeof key !== 'string' || !key || !KINDS.includes(kind as TossKind) || typeof body !== 'string' || !body) return answer(400, { error: 'key, kind and body' });
+      const had = keys.get(key);
+      if (had) return answer(200, { ok: true, id: had });
+      const id = `t${++made}`;
+      keys.set(key, id);
+      need.tosses.push({ id, kind: kind as TossKind, from: String(j.from ?? ''), words: String(j.words ?? ''), bytes: body.length });
+      answer(200, { ok: true, id });
+    });
+  }
   const server = http.createServer((req, res) => {
+    if (needs && req.method === 'POST' && req.url === '/companion/toss') return toss(req, res);
     const url = new URL(req.url ?? '/', 'http://stub'), route = req.method === 'GET' ? routes[url.pathname] : undefined;
     const reply = ([code, j]: Reply) => {
       if (url.pathname !== '/counts') log(`${url.pathname}${url.search}: ${code} ${JSON.stringify(j)}`);
@@ -146,7 +212,13 @@ export function makeStub({ clientId, clientSecret, step = false, waitMs = WAIT_M
     let turn: Turn | null = null, last: Turn | null = null, cued = false, buf = Buffer.alloc(0);   // last: the turn that ended; a late played or frame still counts for it
     open.set(socket, () => { frame(8, Buffer.from([1000 >> 8, 1000 & 255])); socket.end(); });
     socket.on('error', () => {});
-    socket.on('close', () => { clearInterval(ping); open.delete(socket); turn?.stop(); });
+    socket.on('close', () => { clearInterval(ping); open.delete(socket); tell.delete(socket); turn?.stop(); });
+    const say = (j: NeedFromHer) => frame(1, Buffer.from(JSON.stringify(j)));
+    if (needs) {                                           // her list first; then each wipe word the phone has not dropped yet
+      tell.set(socket, say);
+      say({ type: 'hello', abilities: need.abilities });
+      for (const w of need.wipes) if (!w.dropped) say({ type: 'wipe', id: w.id, lines: w.lines });
+    }
     socket.on('data', (d: Buffer) => {
       buf = Buffer.concat([buf, d]);
       while (buf.length >= 2) {
@@ -166,8 +238,9 @@ export function makeStub({ clientId, clientSecret, step = false, waitMs = WAIT_M
     });
 
     function message(data: string) {
-      let j: ToHer | null = null;
+      let j: ToHer | NeedToHer | null = null;
       try { j = JSON.parse(data); } catch { return; }
+      if (needs && j && ['yes', 'no', 'history', 'dropped'].includes(j.type)) return answerNeed(j as NeedToHer);
       if (j?.type === 'heard') turn?.text(j);
       else if (j?.type === 'end') (turn ?? last)?.end();
       else if (j?.type === 'stop') (turn ?? last)?.stop();
@@ -178,6 +251,28 @@ export function makeStub({ clientId, clientSecret, step = false, waitMs = WAIT_M
         last = null;
         turn = makeTurn(j, !cued && j.mode !== 'tv');
         cued = true;
+      }
+    }
+
+    // with `needs`: his yes or no to an ask (a yes holds once, for the exact action and target, before its time is over; a yes
+    // that does not hold also voids the ask), her thread's history (oldest first, never a wiped line), the phone's dropped
+    function answerNeed(j: NeedToHer) {
+      if (j.type === 'yes' || j.type === 'no') {
+        const a = asks.get(j.id);
+        if (j.type === 'no') { if (a) a.over = true; need.noes++; return; }
+        const why: Why | undefined = !a ? 'unknown' : a.over ? 'used' : Date.now() > a.until ? 'late' : a.action !== j.action || a.target !== j.target ? 'changed' : undefined;
+        if (a) a.over = true;
+        const r = { id: j.id, held: !why, ...(why ? { why } : {}) };
+        need.yes.push(r);
+        say({ type: 'record', ...r });
+      } else if (j.type === 'history') {
+        const limit = Math.min(50, Math.max(1, Math.trunc(Number(j.limit)) || 20));
+        const num = (id: string) => Number(String(id).slice(1)), before = j.before === undefined ? Infinity : num(j.before);
+        const all = HISTORY.filter((l) => !wiped.has(l.id) && num(l.id) < before);
+        say({ type: 'history', lines: all.slice(-limit), more: all.length > limit });
+      } else if (j.type === 'dropped') {
+        const w = need.wipes.find((x) => x.id === j.id);
+        if (w) w.dropped = true;
       }
     }
 
@@ -278,8 +373,9 @@ export function makeStub({ clientId, clientSecret, step = false, waitMs = WAIT_M
 }
 
 if (import.meta.main) {
-  const [port, clientId, clientSecret, mode] = process.argv.slice(2);
-  if (!port || !clientId || !clientSecret || (mode !== undefined && mode !== 'step')) { console.log('usage: node src/talk/door-stub.ts <port> <client id> <client secret> [step]   (made-up values only)'); process.exit(2); }
-  const stub = makeStub({ clientId, clientSecret, step: mode === 'step', log: (l) => console.log(l) });
-  stub.server.listen(Number(port), '127.0.0.1', () => console.log(`door stub: listening on http://127.0.0.1:${port}${mode ? ', step mode' : ''} (the talk line /companion/voice, the counts GET /counts, the next step GET /go, the flows' script GET /reset /hear /quiet /fail /deaf /drop /refuse /busy /hold-done /mark /wait)`));
+  const [port, clientId, clientSecret, ...modes] = process.argv.slice(2);
+  if (!port || !clientId || !clientSecret || modes.some((m) => m !== 'step' && m !== 'needs')) { console.log('usage: node src/talk/door-stub.ts <port> <client id> <client secret> [step] [needs]   (made-up values only)'); process.exit(2); }
+  const step = modes.includes('step'), needs = modes.includes('needs');
+  const stub = makeStub({ clientId, clientSecret, step, needs, log: (l) => console.log(l) });
+  stub.server.listen(Number(port), '127.0.0.1', () => console.log(`door stub: listening on http://127.0.0.1:${port}${step ? ', step mode' : ''} (the talk line /companion/voice, the counts GET /counts, the next step GET /go, the flows' script GET /reset /hear /quiet /fail /deaf /drop /refuse /busy /hold-done /mark /wait${needs ? '; with needs: GET /abilities /ask /wipe, POST /companion/toss' : ''})`));
 }
