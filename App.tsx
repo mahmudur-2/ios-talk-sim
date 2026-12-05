@@ -9,9 +9,10 @@ import { File, Paths } from 'expo-file-system';
 import * as SecureStore from 'expo-secure-store';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef, useState } from 'react';
-import { AppState, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { AppState, Modal, Pressable, StyleSheet, Text, TextInput, View, useColorScheme } from 'react-native';
 import PhoneOutside from './modules/outside/index.ts';
 import PhoneSound from './modules/sound/index.ts';
+import { FIRST_THEME, colorsOf } from './src/look/themes.ts';
 import { makePhoneOutside } from './src/outside/phone.ts';
 import { keychain } from './src/shell/keychain.ts';
 import { addressOk } from './src/shell/shell.ts';
@@ -39,6 +40,9 @@ export default function App() {
   const [bad, setBad] = useState('');   // why Save did not keep the door ('' while nothing is wrong)
   const [lost, setLost] = useState('');   // why the door was not read back from the Keychain at the start ('' while nothing is wrong)
   const talk = useRef<Talk | null>(null);
+  // the first frame already has the theme's page colour, light or dark as the phone is (the launch screen has it too: with-first-frame.js)
+  const c = colorsOf(FIRST_THEME, useColorScheme());
+  const page = [styles.page, { backgroundColor: c.page }], ink = { color: c.ink };
 
   useEffect(() => {
     // T15: a file that cannot be deleted now is tried again at the next start
@@ -66,34 +70,34 @@ export default function App() {
   const send = () => { if (talk.current?.send(text)) setText(''); };
 
   return (
-    <View style={styles.page}>
+    <View style={page}>
       <View style={styles.row}>
-        <Text testID="thread.status.text">{door ? view.line : lost ? `no address: the Keychain did not give it back (${lost})` : 'no address'}</Text>
-        <Pressable testID="settings.open" style={styles.button} onPress={() => { setBad(''); setForm(door ?? EMPTY); }}><Text>Settings</Text></Pressable>
+        <Text style={ink} testID="thread.status.text">{door ? view.line : lost ? `no address: the Keychain did not give it back (${lost})` : 'no address'}</Text>
+        <Pressable testID="settings.open" style={styles.button} onPress={() => { setBad(''); setForm(door ?? EMPTY); }}><Text style={ink}>Settings</Text></Pressable>
       </View>
-      <Text testID="voice.state" style={styles.state}>{view.state}</Text>
-      <Text testID="thread.note">{view.note}</Text>
+      <Text testID="voice.state" style={[styles.state, ink]}>{view.state}</Text>
+      <Text style={ink} testID="thread.note">{view.note}</Text>
       <View style={styles.row}>
-        <Pressable testID="composer.talk" style={styles.button} onPress={() => void talk.current?.talk()}><Text>{view.state === 'listening' ? 'Done' : 'Talk'}</Text></Pressable>
-        <Pressable testID="voice.end" style={styles.button} onPress={() => talk.current?.end()}><Text>End</Text></Pressable>
+        <Pressable testID="composer.talk" style={styles.button} onPress={() => void talk.current?.talk()}><Text style={ink}>{view.state === 'listening' ? 'Done' : 'Talk'}</Text></Pressable>
+        <Pressable testID="voice.end" style={styles.button} onPress={() => talk.current?.end()}><Text style={ink}>End</Text></Pressable>
       </View>
       <View style={styles.row}>
-        <TextInput testID="composer.field" style={[styles.field, styles.grow]}value={text} onChangeText={setText} placeholder="Type to her" autoCorrect={false} />
-        <Pressable testID="composer.send" style={styles.button} onPress={send}><Text>Send</Text></Pressable>
+        <TextInput testID="composer.field" style={[styles.field, styles.grow, ink]}value={text} onChangeText={setText} placeholder="Type to her" autoCorrect={false} />
+        <Pressable testID="composer.send" style={styles.button} onPress={send}><Text style={ink}>Send</Text></Pressable>
       </View>
-      <Text testID="voice.said">{view.his}</Text>
-      <Text testID="voice.words">{view.her.join(' ')}</Text>
+      <Text style={ink} testID="voice.said">{view.his}</Text>
+      <Text style={ink} testID="voice.words">{view.her.join(' ')}</Text>
       <Modal visible={form !== null} presentationStyle="pageSheet" animationType="slide" onRequestClose={() => setForm(null)}>
-        <View testID="sheet" style={styles.page}>
-          <TextInput testID="settings.address" style={styles.field} value={form?.address} onChangeText={(address) => form && setForm({ ...form, address })}
+        <View testID="sheet" style={page}>
+          <TextInput testID="settings.address" style={[styles.field, ink]} value={form?.address} onChangeText={(address) => form && setForm({ ...form, address })}
             placeholder="https://her door" autoCapitalize="none" autoCorrect={false} keyboardType="url" />
-          <TextInput testID="settings.clientId" style={styles.field} value={form?.clientId} onChangeText={(clientId) => form && setForm({ ...form, clientId })}
+          <TextInput testID="settings.clientId" style={[styles.field, ink]} value={form?.clientId} onChangeText={(clientId) => form && setForm({ ...form, clientId })}
             placeholder="client id" autoCapitalize="none" autoCorrect={false} />
-          <TextInput testID="settings.clientSecret" style={styles.field} value={form?.clientSecret} onChangeText={(clientSecret) => form && setForm({ ...form, clientSecret })}
+          <TextInput testID="settings.clientSecret" style={[styles.field, ink]} value={form?.clientSecret} onChangeText={(clientSecret) => form && setForm({ ...form, clientSecret })}
             placeholder="client secret" autoCapitalize="none" autoCorrect={false} secureTextEntry />
-          {bad !== '' && <Text testID="settings.error">{bad}</Text>}
-          <Pressable testID="settings.save" style={styles.button} onPress={save}><Text>Save</Text></Pressable>
-          <Text testID="settings.build">{BUILD}</Text>
+          {bad !== '' && <Text style={ink} testID="settings.error">{bad}</Text>}
+          <Pressable testID="settings.save" style={styles.button} onPress={save}><Text style={ink}>Save</Text></Pressable>
+          <Text style={ink} testID="settings.build">{BUILD}</Text>
         </View>
       </Modal>
       <StatusBar style="auto" />
@@ -102,7 +106,7 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
-  page: { flex: 1, backgroundColor: '#fff', paddingTop: 64, paddingHorizontal: 20, gap: 12 },
+  page: { flex: 1, paddingTop: 64, paddingHorizontal: 20, gap: 12 },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   state: { fontSize: 24 },
   button: { paddingVertical: 10, paddingHorizontal: 16, borderWidth: 1, borderColor: '#999', borderRadius: 8 },

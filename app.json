@@ -5,7 +5,7 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.example.appspike",
@@ -17,7 +17,8 @@
     "plugins": [
       "expo-secure-store",
       "./plugins/with-sound.js",
-      "./plugins/with-talk-intent.js"
+      "./plugins/with-talk-intent.js",
+      ["./plugins/with-first-frame.js", { "light": "#f5f5f7", "dark": "#06070a" }]
     ]
   }
 }
