@@ -19,6 +19,11 @@ appId: com.example.appspike
 # a. Dead. /deaf?starts=1, /refuse?on=1. Tap composer.talk. Wait (30 s at most) for thread.note = N7 and thread.status.text =
 #    closed (both hold while refuse is on). /refuse?on=0. Then, with no tap, wait for listening; thread.status.text = open;
 #    thread.note empty. /counts: unanswered 1, lines 2 or more.
+- extendedWaitUntil:   # tool: the line of the app's start is open before the stub is told anything
+    visible:
+      id: "thread.status.text"
+      text: "open"
+    timeout: 30000
 - runScript:
     file: stub.js
     env:

@@ -138,11 +138,21 @@ jobs:
           # F6 is a try: two tries at most; when both fail, F6 is left out of the run, and that is not a red.
           for t in 1 2; do
             echo "== F6, try $t"
-            if flows .maestro/f6.yml; then f6="green in try $t"; break; fi
+            # Maestro's debug folder of each try (its log, the commands, a screenshot of a failed step) is kept as a file of the run
+            if flows --debug-output "$RUNNER_TEMP/f6-debug/try-$t" --test-output-dir "$RUNNER_TEMP/f6-debug/try-$t" .maestro/f6.yml; then f6="green in try $t"; break; fi
           done
           echo "F6: ${f6:-left out: the tool did not drive Spotlight in two tries (the claim stays P2)}"
           flows .maestro/f7.yml || red=1
           exit $red
+
+      - name: Keep Maestro's debug folder of F6 as a file of the run
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: f6-debug
+          path: ${{ runner.temp }}/f6-debug
+          retention-days: 7
+          if-no-files-found: warn
 
       - name: F7, no file of her sound in the app's data folder
         if: ${{ !cancelled() }}

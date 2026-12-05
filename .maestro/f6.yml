@@ -26,6 +26,8 @@ appId: com.example.appspike
     end: 50%, 60%
 - eraseText: 50   # tool: an empty search field
 - inputText: "app-spike"
+- assertVisible:   # tool: Spotlight shows the app's stand-in name (the debug folder's screenshot shows what else it shows)
+    text: "app-spike"
 - tapOn:
     text: "Talk.*"
 # The app comes to the front; with no tap in the app, wait for listening.
@@ -44,6 +46,8 @@ appId: com.example.appspike
     end: 50%, 60%
 - eraseText: 50
 - inputText: "app-spike"
+- assertVisible:   # tool: Spotlight shows the app's stand-in name (the debug folder's screenshot shows what else it shows)
+    text: "app-spike"
 - tapOn:
     text: "Talk.*"
 # and wait for listening again; tap voice.end.

@@ -13,6 +13,7 @@ import { AppState, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'r
 import PhoneOutside from './modules/outside/index.ts';
 import PhoneSound from './modules/sound/index.ts';
 import { makePhoneOutside } from './src/outside/phone.ts';
+import { keychain } from './src/shell/keychain.ts';
 import { addressOk } from './src/shell/shell.ts';
 import type { Door } from './src/shell/shell.ts';
 import { FIRST_VIEW, makeTalk, oldSound } from './src/shell/talk.ts';
@@ -20,9 +21,8 @@ import type { Talk, View as TalkView } from './src/shell/talk.ts';
 import { makePhoneSound } from './src/sound/phone.ts';
 import type { Connect, LineSocket } from './src/talk/talk-line.ts';
 
-const KEY = 'door';   // one Keychain item: the address and the token, as JSON
 // T15 (A5): readable behind the lock after the first unlock, until the next restart; never moved to another device
-const KEPT = { keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY };
+const kept = keychain(SecureStore);
 const BUILD = process.env.EXPO_PUBLIC_BUILD || 'none';   // the build's short commit id, given by the workflow at build time
 const EMPTY: Door = { address: '', clientId: '', clientSecret: '' };
 // React Native's WebSocket takes the headers as its third argument
@@ -43,13 +43,13 @@ export default function App() {
   useEffect(() => {
     // T15: a file that cannot be deleted now is tried again at the next start
     try { for (const f of Paths.cache.list()) if (f instanceof File && oldSound(f.name)) f.delete(); } catch {}
-    SecureStore.getItemAsync(KEY, KEPT).then((j) => { if (j) setDoor(JSON.parse(j)); })
+    kept.read().then((d) => { if (d) setDoor(d); })
       .catch((e) => setLost(e instanceof Error ? e.message : String(e)));
   }, []);
 
   useEffect(() => {
     if (!door) return;
-    const t = makeTalk({ door, connect, sound, outside, show: setView });
+    const t = makeTalk({ door, connect, sound, outside, show: setView, front: AppState.currentState === 'active' });
     const app = AppState.addEventListener('change', (s) => t.front(s === 'active'));   // T10, T14
     talk.current = t;
     return () => { talk.current = null; app.remove(); t.close(); setView(FIRST_VIEW); };
@@ -59,7 +59,7 @@ export default function App() {
     if (!form) return;
     const d = { address: form.address.trim(), clientId: form.clientId.trim(), clientSecret: form.clientSecret.trim() };
     if (!addressOk(d.address) || !d.clientId || !d.clientSecret) return setBad('Her address starts with https:// (plain http only for 127.0.0.1 or localhost), and both parts of the token are needed.');
-    try { await SecureStore.setItemAsync(KEY, JSON.stringify(d), KEPT); } catch (e) { return setBad(`The Keychain did not keep it: ${e instanceof Error ? e.message : String(e)}`); }
+    try { await kept.save(d); } catch (e) { return setBad(`The Keychain did not keep it: ${e instanceof Error ? e.message : String(e)}`); }
     setDoor(d);
     setForm(null);
   };

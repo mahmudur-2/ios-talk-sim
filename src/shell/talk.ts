@@ -40,10 +40,11 @@ export const FIRST_VIEW: View = { ...FIRST, note: '' };
 // T15: a file of her sound that an older build left (her-*, or any .wav); the app deletes each at its start
 export const oldSound = (name: string) => /^her-|\.wav$/i.test(name);
 
-export function makeTalk(o: { door: Door; connect: Connect; sound: Sound; outside: Outside; show: (v: View) => void; clock?: Clock }) {
+// front: whether the app is in front when the talk machine is made (T10, T14: a press that started the app waits for the front)
+export function makeTalk(o: { door: Door; connect: Connect; sound: Sound; outside: Outside; show: (v: View) => void; clock?: Clock; front?: boolean }) {
   const clock = o.clock ?? realClock;
   let screen = FIRST, note = '', out: Out = 'unknown', playing: Piece[] = [];
-  let talk: 'off' | 'opening' | 'on' = 'off', opening = false, front = true, kept = false, shut = false, mic = false;
+  let talk: 'off' | 'opening' | 'on' = 'off', opening = false, front = o.front ?? true, kept = false, shut = false, mic = false;
   // the turn as the talk sees it: none; asked (a start went out); on (she listened); stopped (he stopped it, her done is awaited)
   let turn: 'none' | 'asked' | 'on' | 'stopped' = 'none', turns = 0, busy = 0;
   let retry: (() => void) | undefined, patience: (() => void) | undefined;
@@ -86,6 +87,7 @@ export function makeTalk(o: { door: Door; connect: Connect; sound: Sound; outsid
     if (talk !== 'opening') { if (r.ok) o.sound.close(); return; }   // End came while the sound opened
     if (!r.ok) { talk = 'off'; note = r.why === 'microphone' ? N9 : N10; draw(); return; }
     talk = 'on'; out = r.out; turns = 0; busy = 0;
+    if (turn === 'stopped') note = N2;   // her old answer still ends: the start waits for her done of it
     settle();
   }
 

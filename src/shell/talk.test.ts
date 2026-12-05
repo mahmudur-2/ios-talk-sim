@@ -9,9 +9,9 @@ import assert from 'node:assert/strict';
 import type { Outside } from '../outside/port.ts';
 import type { Opened, Sound, SoundEvent } from '../sound/port.ts';
 import type { ToHer } from '../talk/lines.ts';
-import { DEAD_MS, FIRST_WAIT_MS } from '../talk/talk-line.ts';
+import { FIRST_WAIT_MS } from '../talk/talk-line.ts';
 import type { Clock, Connect, LineSocket, Piece } from '../talk/talk-line.ts';
-import { FIRST_VIEW, N1, N10, N11, N12, N13, N2, N3, N4, N5, N6, N7, N8, N9, PATIENCE_MS, makeTalk, oldSound } from './talk.ts';
+import { FIRST_VIEW, N1, N10, N11, N12, N13, N2, N3, N4, N5, N6, N7, N8, N9, makeTalk, oldSound } from './talk.ts';
 import type { View } from './talk.ts';
 
 const DOOR = { address: 'https://door.example', clientId: 'made-up-id.access', clientSecret: 'made-up-secret' };
@@ -49,7 +49,7 @@ function fakeSound() {
 }
 
 type Sock = LineSocket & { sent: ToHer[]; bins: ArrayBuffer[]; closed: boolean; up: boolean };
-function rig(o: { pressed?: boolean } = {}) {
+function rig(o: { pressed?: boolean; front?: boolean } = {}) {
   const { clock, tick } = fakeClock(), snd = fakeSound(), sockets: Sock[] = [], views: View[] = [];
   const connect: Connect = () => {
     const s: Sock = { binaryType: '', onopen: null, onmessage: null, onerror: null, onclose: null, sent: [], bins: [], closed: false, up: false,
@@ -60,7 +60,7 @@ function rig(o: { pressed?: boolean } = {}) {
   };
   let pressed = o.pressed ?? false, press: (() => void) | null = null;
   const outside: Outside = { take: () => { const p = pressed; pressed = false; return p; }, listen: (f) => { press = f; return () => { press = null; }; } };
-  const m = makeTalk({ door: DOOR, connect, sound: snd.sound, outside, show: (v) => views.push(v), clock });
+  const m = makeTalk({ door: DOOR, connect, sound: snd.sound, outside, show: (v) => views.push(v), clock, front: o.front });
   const last = () => { const s = sockets.at(-1); assert.ok(s, 'no line'); return s; };
   const up = () => { last().up = true; last().onopen?.(); };
   up();
@@ -295,6 +295,27 @@ test('T8 Talk while she thinks: the same; Talk over her sound after her done: no
   assert.deepEqual([r.view().note, r.sent().filter((j) => j.type === 'stop').length, r.starts(), r.snd.did.at(-1)], ['', 1, 3, 'halt']);
 });
 
+test('T8 End in her answer, then Talk before her done: N2 while her old answer still ends; the start goes out at her done; 30 s with no done leaves N2, not N11', async () => {
+  const r = rig();
+  await begin(r);
+  answer(r, S1);
+  r.m.end();
+  await r.m.talk();
+  assert.deepEqual([r.view().state, r.view().note, r.starts()], ['idle', N2, 1], 'Talk before her done');
+  r.her({ type: 'state', state: 'idle' }); r.her({ type: 'done' });
+  assert.equal(r.starts(), 2, 'her done: the start goes out');
+  r.listen();
+  assert.deepEqual([r.view().state, r.view().note], ['listening', '']);
+
+  const b = rig();
+  await begin(b);
+  answer(b, S1);
+  b.m.end();
+  await b.m.talk();
+  b.tick(30_000);
+  assert.deepEqual([b.view().note, b.snd.did.at(-1), b.starts()], [N2, 'close', 1], 'no done in 30 s');
+});
+
 test('T9 her errors in plain words: each closes the talk with its note and no stop; no start follows', async () => {
   for (const [code, note] of [['empty', N1], ['ears', N3], ['voice', N4], ['plan_limit', N5], ['brain', N6], ['zzz', N6]]) {
     const r = rig();
@@ -357,7 +378,7 @@ test('T10 behind the lock: an open talk goes on (his frames, her sound, played, 
 test('T11 a the dead line, on the clock given from outside: 5 s after a start with no line of hers the line closes (not at 4.9 s), N7, and the start goes out again on the new line', async () => {
   const r = rig();
   await r.m.talk();
-  r.tick(DEAD_MS - 100);
+  r.tick(4_900);
   assert.equal(r.sockets[0].closed, false);
   r.tick(100);
   assert.deepEqual([r.sockets[0].closed, r.view()], [true, { line: 'closed', state: 'idle', his: '', her: [], note: N7 }]);
@@ -388,7 +409,7 @@ test('T11 c the patience: 30 s in a row with no line closes the talk with N11; 3
   const r = rig();
   await begin(r);
   r.drop();
-  for (let ms = 100; ms < PATIENCE_MS; ms += 100) { r.tick(100); if (!r.last().closed) r.drop(); }   // each try is refused
+  for (let ms = 100; ms < 30_000; ms += 100) { r.tick(100); if (!r.last().closed) r.drop(); }   // each try is refused
   assert.deepEqual([r.view().note, r.snd.did.includes('close')], [N7, false], 'at 29.9 s');
   r.tick(100);
   assert.deepEqual([r.view().note, r.view().state, r.view().line, r.snd.did.at(-1)], [N11, 'idle', 'closed', 'close']);
@@ -398,7 +419,7 @@ test('T11 c the patience: 30 s in a row with no line closes the talk with N11; 3
 
   const b = rig();
   await b.m.talk();
-  for (let ms = 0, n = 0; ms < PATIENCE_MS; ms += 100) { if (b.starts() > n) { n = b.starts(); b.her({ type: 'error', code: 'busy' }); } b.tick(100); }
+  for (let ms = 0, n = 0; ms < 30_000; ms += 100) { if (b.starts() > n) { n = b.starts(); b.her({ type: 'error', code: 'busy' }); } b.tick(100); }
   assert.deepEqual([b.view().note, b.snd.did.at(-1), b.starts()], [N2, 'close', 6], 'starts at 0, 0.5, 1.5, 3.5, 7.5, 15.5 s');
 
   const c = rig();
@@ -421,6 +442,17 @@ test('T12 the sound is taken: a call closes the talk with N8, the earbuds gone w
     r.tick(60_000);
     assert.deepEqual([r.view().state, r.view().note, r.sent().filter((j) => j.type === 'stop').length, r.snd.did.at(-1), r.starts()], ['idle', note, 1, 'close', 1]);
   }
+});
+
+test('T12 the earbuds gone in her answer: the sound is given back in the same step, and a piece of hers that still comes goes to no player', async () => {
+  const r = rig();
+  await begin(r);
+  answer(r, S1);
+  const n = r.snd.plays.length;
+  r.snd.emit({ type: 'out', out: 'speaker', lost: true });
+  assert.deepEqual([r.snd.did.at(-1), r.view().note], ['close', N13]);
+  r.her({ type: 'audio', id: 1, seq: 2, sampleRate: 24_000 }); r.last().onmessage?.({ data: new ArrayBuffer(480) });
+  assert.equal(r.snd.plays.length, n, 'no piece after the earbuds went away');
 });
 
 test('T13 the note: emptied when a talk opens and at each listening of hers', async () => {
@@ -453,6 +485,18 @@ test('T14 a press from outside: one that came before the app was ready acts once
   r.press();
   await flush();
   assert.deepEqual([r.snd.did.filter((d) => d === 'open').length, r.starts()], [2, 2], 'T1');
+});
+
+test('T14 a press that started the app before it is in front is kept, and acts once when the app comes to the front', async () => {
+  const r = rig({ pressed: true, front: false });
+  await flush();
+  assert.deepEqual([r.snd.did, r.starts()], [[], 0], 'nothing opens behind');
+  r.m.front(true);
+  await flush();
+  assert.deepEqual([r.snd.did, r.starts()], [['open'], 1], 'the press acts in front');
+  r.m.front(false); r.m.front(true);
+  await flush();
+  assert.deepEqual([r.snd.did, r.starts()], [['open'], 1], 'once');
 });
 
 test('T15 a clean start: nothing of a talk before on the screen; the files to delete at the start: her-* and .wav, nothing else', () => {

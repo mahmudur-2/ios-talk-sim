@@ -51,6 +51,8 @@ jobs:
 
       - name: Build for a real iPhone, unsigned
         run: |
+          # settings.build shows the short commit id of the run: the bundle step inside xcodebuild writes it into the app.
+          export EXPO_PUBLIC_BUILD="${GITHUB_SHA::7}"
           ws=$(ls -d ios/*.xcworkspace | head -1)
           scheme=$(basename "$ws" .xcworkspace)
           xcodebuild -workspace "$ws" -scheme "$scheme" -configuration Release \
@@ -61,6 +63,8 @@ jobs:
           sig=$(codesign -dv "$app" 2>&1 || true)
           grep -q "code object is not signed at all" <<< "$sig" || { echo "$sig"; echo "device-dry FAIL: the build is signed"; exit 1; }
           echo "device-dry: unsigned ok: $(basename "$app") (codesign: code object is not signed at all)"
+          grep -qaF "$EXPO_PUBLIC_BUILD" "$app/main.jsbundle" || { echo "device-dry FAIL: settings.build: $EXPO_PUBLIC_BUILD is not in main.jsbundle"; exit 1; }
+          echo "device-dry: settings.build in main.jsbundle: $EXPO_PUBLIC_BUILD"
           mkdir -p "$RUNNER_TEMP/unsigned/Payload"
           cp -R "$app" "$RUNNER_TEMP/unsigned/Payload/"
           (cd "$RUNNER_TEMP/unsigned" && zip -qry "$RUNNER_TEMP/unsigned.ipa" Payload)
@@ -210,3 +214,21 @@ jobs:
           echo "device-dry: stand-in id still inside: ${left:-none}"
           [ -d "$app/Metadata.appintents" ] && echo "device-dry: Metadata.appintents present" || echo "device-dry: no Metadata.appintents in this build"
           echo "device-dry: PASS"
+
+      - name: Sign in the form of send (app-device.mjs; the bare key and the profile, no p12)
+        run: |
+          cd "$RUNNER_TEMP/dry"
+          fail() { echo "device-dry FAIL: $1"; exit 1; }
+          # the entitlements as send makes them, from the profile
+          node --input-type=module -e "import { entitlements } from '$GITHUB_WORKSPACE/app-device.mjs'; process.stdout.write(entitlements('dry.mobileprovision', process.env.DRY_ID))" > send-ent.plist
+          plutil -lint send-ent.plist
+          grep -qF "<string>$DRY_TEAM.$DRY_ID</string>" send-ent.plist || fail "send's entitlements do not name $DRY_TEAM.$DRY_ID"
+          grep -qF "<string>$DRY_TEAM.*</string>" send-ent.plist && fail "send's entitlements keep the wildcard keychain group"
+          echo "device-dry: send's entitlements: the keychain group narrowed to $DRY_TEAM.$DRY_ID"
+          # zsign with send's arguments. With a bare key zsign takes the certificate from the profile, then chains it only to
+          # Apple's own intermediates (zsign src/openssl.cpp at the pinned commit): a throwaway CA must stop it at the chain.
+          out=$("$ZSIGN" -k leaf.key -m dry.mobileprovision -e send-ent.plist -b "$DRY_ID" -n "$DRY_NAME" -o send.ipa "$RUNNER_TEMP/unsigned.ipa" 2>&1 || true)
+          echo "$out" | tail -n 20
+          grep -qF "Can't find paired certificate" <<< "$out" && fail "the bare key found no certificate of its own in the profile"
+          grep -qF "Unknown issuer hash" <<< "$out" || fail "zsign did not stop at the chain of the throwaway CA"
+          echo "device-dry: send's form: the bare key found its certificate in the profile; zsign stops at the chain, as it must for a certificate that Apple did not issue"

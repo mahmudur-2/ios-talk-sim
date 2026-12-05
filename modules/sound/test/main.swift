@@ -92,7 +92,9 @@ let before = try b.render(half)
 _ = b.settle(1) // on a phone 125 ms pass between the end of piece 1 and this halt: Apple's handler for piece 1 comes first
 b.queue.sync { b.player.halt() }
 let after = try b.render(3 * pieceFrames)
-check(firstDiff(before[...], want[0..<half]) == nil, "before the halt: piece 1 and half of piece 2 as given (\(half) samples)")
+let diffB = firstDiff(before[...], want[0..<half])
+let atB = diffB.map { String($0) } ?? "none"
+check(diffB == nil, "before the halt: piece 1 and half of piece 2 as given (\(half) samples), first difference at \(atB)")
 check(after.allSatisfy { $0 == 0 }, "after the halt: silence at once (\(after.count) samples, \(after.filter { $0 != 0 }.count) not silent)")
 let eventsB = b.settle(1)
 check(eventsB == ["ended 1"], "after a halt inside piece 2: ended for piece 1 only, none for pieces 2, 3 and 4: \(eventsB)")

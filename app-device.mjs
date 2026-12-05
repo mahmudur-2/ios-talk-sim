@@ -151,7 +151,9 @@ function qr(m) {
 
 // Serves the page, the manifest and the signed build on 127.0.0.1 behind a quick tunnel, until the time is up,
 // the tunnel ends or Ctrl+C. The phone's requests are printed. onSent runs after each full download of the build.
-export async function serve({ ipa, id, name, version, onSent }) {
+// tunnel: starts the tunnel to the local address (the test gives a stand-in that prints a made-up address).
+const quickTunnel = (url) => spawn('cloudflared', ['tunnel', '--url', url], { stdio: ['ignore', 'pipe', 'pipe'] });
+export async function serve({ ipa, id, name, version, onSent, tunnel: start = quickTunnel }) {
   const { toQR } = await import('toqr'); // the tiny QR encoder that Expo's command line already brings
   let base = '';
   const manifest = () => `<?xml version="1.0" encoding="UTF-8"?>
@@ -177,7 +179,7 @@ export async function serve({ ipa, id, name, version, onSent }) {
     } else res.writeHead(404).end();
   });
   await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
-  const tunnel = spawn('cloudflared', ['tunnel', '--url', `http://127.0.0.1:${server.address().port}`], { stdio: ['ignore', 'pipe', 'pipe'] });
+  const tunnel = start(`http://127.0.0.1:${server.address().port}`);
   console.log(`device: tunnel starting (cloudflared, pid ${tunnel.pid})`);
   let log = '';
   await new Promise((resolve) => {

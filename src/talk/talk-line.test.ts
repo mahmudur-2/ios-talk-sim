@@ -6,7 +6,7 @@ import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { MAX_FRAME, PAUSE_MS } from './lines.ts';
 import type { ToHer, Word } from './lines.ts';
-import { DEAD_MS, FIRST_WAIT_MS, MAX_WAIT_MS, lineUrl, makeTalkLine } from './talk-line.ts';
+import { FIRST_WAIT_MS, MAX_WAIT_MS, lineUrl, makeTalkLine } from './talk-line.ts';
 import type { Connect, LineSocket, Piece, StartOptions, TalkEvent } from './talk-line.ts';
 
 const START: StartOptions = { mode: 'here', timeZone: 'Europe/Lisbon', out: 'earbuds', ear: 'phone-ear' };
@@ -361,7 +361,7 @@ test('T3 end: goes out once a turn; no partial and no final after it; none after
 
 test('T11 a the dead line: 5 s after a start with no line of hers the core closes it itself (not at 4.9 s) and opens it again; a line of hers in time keeps it', (t) => {
   const f = fakeLine(t), s = f.begin();
-  f.tick(DEAD_MS - 100);
+  f.tick(4_900);
   assert.equal(s.closed, false, 'not at 4.9 s');
   f.tick(100);
   assert.deepEqual([s.closed, f.of('closed')], [true, [{ type: 'closed', opened: true, retryMs: FIRST_WAIT_MS }]], 'at 5 s, one close');
@@ -371,7 +371,7 @@ test('T11 a the dead line: 5 s after a start with no line of hers the core close
   const n = f.last();
   n.up();
   assert.equal(f.line.start(START), true, 'the turn of the dead line ended with it');
-  f.tick(DEAD_MS - 1);
+  f.tick(4_999);
   n.line({ type: 'state', state: 'listening' });
   f.tick(60_000);
   assert.deepEqual([n.closed, f.sockets.length], [false, 2], 'her listening came in time');

@@ -52,7 +52,7 @@ public class PhoneSoundModule: Module {
     Function("play") { (turn: Int, id: Int, seq: Int, sampleRate: Double, pcm: Data) in
       let key = PieceKey(turn: turn, id: id, seq: seq)
       self.queue.async {
-        guard let player = self.player else { return self.dropped(key, "no talk is open") }
+        guard let player = self.player else { return self.dropped(key, "no talk is open, or the earbuds went away") }
         player.play(key, rate: sampleRate, pcm: pcm)
       }
     }
@@ -197,6 +197,7 @@ public class PhoneSoundModule: Module {
     let now = Self.out(AVAudioSession.sharedInstance().currentRoute)
     let lost = reason == .oldDeviceUnavailable && before.map(Self.out) == "earbuds"
     guard lost || now != told else { return }
+    if lost { player?.halt(); player = nil }   // T12: her sound never jumps to the loudspeaker; her pieces are dropped until close()
     told = now
     sendEvent("out", ["out": now, "lost": lost])
   }
