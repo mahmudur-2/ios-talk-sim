@@ -6,8 +6,10 @@
 /// <reference types="node" />
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import type { AddressInfo } from 'node:net';
 import type { Outside } from '../outside/port.ts';
 import type { Opened, Sound, SoundEvent } from '../sound/port.ts';
+import { H1, makeStub } from '../talk/door-stub.ts';
 import type { ToHer } from '../talk/lines.ts';
 import { FIRST_WAIT_MS } from '../talk/talk-line.ts';
 import type { Clock, Connect, LineSocket, Piece } from '../talk/talk-line.ts';
@@ -171,9 +173,8 @@ test('T3 Talk while she listens: end goes out once and his frames stop; Talk doe
   assert.deepEqual([r.sent().filter((j) => j.type === 'end').length, r.sent().at(-1), r.bins(), r.view().state], [1, { type: 'end' }, 2, 'listening']);
 });
 
-test('T4 Send while she listens: his typed line goes out as the final of the ear "keyboard" and the frames stop; no Send outside her listening', async () => {
+test('T4 Send while she listens: his typed line goes out as the final of the ear "keyboard" and the frames stop; no Send outside her listening during a talk', async () => {
   const r = rig();
-  assert.equal(r.m.send('is the glaze dry'), false, 'no talk');
   await r.m.talk();
   assert.equal(r.m.send('is the glaze dry'), false, 'she does not listen yet');
   r.listen();
@@ -504,4 +505,88 @@ test('T15 a clean start: nothing of a talk before on the screen; the files to de
   assert.deepEqual(rig().view(), { line: 'open', state: 'idle', his: '', her: [], note: '' });
   for (const f of ['her-1-1-1.wav', 'her-12-3-2.wav', 'her-x', 'old.WAV', 'a.wav']) assert.equal(oldSound(f), true, f);
   for (const f of ['door.json', 'notes.txt', 'wave.mp3', 'ther-1.txt', 'a.wav.json', '']) assert.equal(oldSound(f), false, f);
+});
+
+test('one mind: standalone Send (no voice talk open) uses the same /companion/voice line without opening the mic or playing audio', () => {
+  const r = rig();
+  assert.equal(r.m.send('   '), false, 'blank line ignored');
+  assert.equal(r.m.send('is the glaze dry'), true);
+  assert.equal(r.m.send('second line'), false, 'one turn at a time');
+  assert.deepEqual(r.snd.did, [], 'sound never opened for standalone typing');
+  assert.deepEqual(r.sent(), [{ type: 'start', mode: 'here', timeZone: ZONE, out: 'unknown' }]);
+
+  r.listen();
+  assert.deepEqual(r.sent().at(-1), { type: 'heard', text: 'is the glaze dry', final: true, ear: 'keyboard' });
+  assert.deepEqual(r.snd.did, [], 'mic stays off');
+
+  r.her({ type: 'heard', text: 'is the glaze dry' });
+  r.her({ type: 'state', state: 'thinking' });
+  r.her({ type: 'sentence', id: 1, text: S1, filler: false });
+  r.her({ type: 'state', state: 'speaking' });
+  r.her({ type: 'audio', id: 1, seq: 1, sampleRate: 24_000 });
+  r.last().onmessage?.({ data: new ArrayBuffer(480) });
+  assert.equal(r.snd.plays.length, 0, 'silent while voice talk is off');
+  r.her({ type: 'done' });
+  r.her({ type: 'state', state: 'idle' });
+  assert.deepEqual(r.view(), { line: 'open', state: 'idle', his: 'is the glaze dry', her: [S1], note: '' });
+  assert.equal(r.starts(), 1, 'no auto-listening turn after a standalone typed turn');
+
+  // Errors and End on a standalone typed turn
+  assert.equal(r.m.send('check again'), true);
+  r.her({ type: 'error', code: 'busy' });
+  assert.deepEqual([r.view().state, r.view().note], ['idle', N2]);
+
+  assert.equal(r.m.send('cancel me'), true);
+  r.m.end();
+  assert.deepEqual([r.sent().at(-1), r.view().state], [{ type: 'stop' }, 'idle']);
+  r.her({ type: 'done' });
+
+  r.drop();
+  assert.equal(r.m.send('offline'), false, 'refused while line is closed');
+});
+
+test('one mind end-to-end against door stub: standalone typed, spoken, and in-talk typed turns share ONE /companion/voice socket and server conversation', async (t) => {
+  const stub = makeStub({ clientId: DOOR.clientId, clientSecret: DOOR.clientSecret });
+  await new Promise<void>((r) => stub.server.listen(0, '127.0.0.1', r));
+  const address = `http://127.0.0.1:${(stub.server.address() as AddressInfo).port}`;
+  const WS = WebSocket as unknown as new (url: string, init: { protocols: string[]; headers: Record<string, string> }) => LineSocket;
+  const connect: Connect = (url, protocols, headers) => new WS(url, { protocols, headers });
+  const snd = fakeSound();
+  const views: View[] = [];
+  const outside: Outside = { take: () => false, listen: () => () => {} };
+  const m = makeTalk({ door: { ...DOOR, address }, connect, sound: snd.sound, outside, show: (v) => views.push(v) });
+  t.after(async () => { m.close(); await stub.close(); });
+
+  const until = async (ok: () => boolean, what: string) => {
+    for (let end = Date.now() + 5000; Date.now() < end; await new Promise((r) => setTimeout(r, 10))) if (ok()) return;
+    assert.fail(what);
+  };
+
+  await until(() => views.at(-1)?.line === 'open', 'line did not open');
+
+  // 1. Standalone typed turn (no Talk tapped, mic stays closed)
+  assert.equal(m.send('typed alone'), true);
+  await until(() => views.at(-1)?.his === 'typed alone' && views.at(-1)?.her.length === 3 && views.at(-1)?.state === 'idle', 'standalone typed answer did not finish');
+  assert.deepEqual(snd.did, [], 'mic/audio stayed closed');
+
+  // 2. Spoken turn on the same socket
+  await m.talk();
+  await until(() => views.at(-1)?.state === 'listening', 'did not start listening for voice');
+  snd.emit({ type: 'frame', pcm: new ArrayBuffer(640) });
+  m.talk(); // Done -> sends { type: 'end' }
+  await until(() => views.at(-1)?.his === H1 && views.at(-1)?.her.length === 3, 'spoken answer did not arrive');
+  // Play out all queued pieces so the talk advances to listening for turn 3
+  await until(() => snd.plays.length >= 4, 'audio pieces did not queue');
+  for (const p of [...snd.plays]) snd.emit({ type: 'ended', turn: p.turn, id: p.id, seq: p.seq });
+  await until(() => views.at(-1)?.state === 'listening', 'did not listen for turn 3');
+
+  // 3. Typed turn inside the active voice talk
+  assert.equal(m.send('typed in talk'), true);
+  await until(() => views.at(-1)?.his === 'typed in talk' && views.at(-1)?.her.length === 3, 'in-talk typed answer did not arrive');
+  m.end();
+
+  const counts = await (await fetch(`${address}/counts`)).json() as { lines: number };
+  assert.equal(counts.lines, 1, 'all three turns shared ONE /companion/voice WebSocket connection');
+  assert.deepEqual(stub.asked.map((a) => a.text), ['typed alone', H1, 'typed in talk']);
+  assert.deepEqual(stub.asked.map((a) => (a.heard as { ear: string }).ear), ['keyboard', 'made-up-ear', 'keyboard']);
 });

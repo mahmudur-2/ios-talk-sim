@@ -9,6 +9,7 @@
 // - Her state on the screen comes from her lines of a turn of this talk; idle while her sound still plays shows speaking.
 import type { Outside } from '../outside/port.ts';
 import type { Sound } from '../sound/port.ts';
+import { MAX_FRAME } from '../talk/lines.ts';
 import type { ErrorCode, Out } from '../talk/lines.ts';
 import { FIRST_WAIT_MS, MAX_WAIT_MS, makeTalkLine, realClock } from '../talk/talk-line.ts';
 import type { Clock, Connect, Piece, TalkEvent } from '../talk/talk-line.ts';
@@ -47,6 +48,7 @@ export function makeTalk(o: { door: Door; connect: Connect; sound: Sound; outsid
   let talk: 'off' | 'opening' | 'on' = 'off', opening = false, front = o.front ?? true, kept = false, shut = false, mic = false;
   // the turn as the talk sees it: none; asked (a start went out); on (she listened); stopped (he stopped it, her done is awaited)
   let turn: 'none' | 'asked' | 'on' | 'stopped' = 'none', turns = 0, busy = 0;
+  let pending: string | null = null;   // a typed line waiting for her listening when sent with no voice talk open
   let retry: (() => void) | undefined, patience: (() => void) | undefined;
 
   const shown = () => (screen.state === 'idle' && playing.some((p) => p.id > 0) ? 'speaking' : screen.state);
@@ -95,9 +97,11 @@ export function makeTalk(o: { door: Door; connect: Connect; sound: Sound; outsid
   function ended(e: Extract<TalkEvent, { type: 'done' | 'error' }>) {
     const asked = mine();
     turn = 'none';
-    if (!asked || talk !== 'on') return;   // the end of a turn he stopped
+    pending = null;
+    if (!asked) return;   // the end of a turn he stopped
     screen = { ...screen, state: 'idle' };
     if (e.type === 'done') return;
+    if (talk !== 'on') { note = e.code === 'busy' ? N2 : ERRORS[e.code] ?? N6; return; }
     if (e.code !== 'busy') return close(e.code === 'empty' && turns > 1 ? N12 : ERRORS[e.code] ?? N6);
     note = N2;   // T9: busy: the start goes out again after the growing wait
     retry = clock(Math.min(MAX_WAIT_MS, FIRST_WAIT_MS * 2 ** busy++), () => { retry = undefined; settle(); });
@@ -108,13 +112,22 @@ export function makeTalk(o: { door: Door; connect: Connect; sound: Sound; outsid
     else if (e.type === 'open') screen = step(screen, e);
     else if (e.type === 'closed') {   // T11 b: nothing of the cut turn is reported (the core); the start goes out again when it opens
       screen = step(screen, e);
+      const was = mine();
       turn = 'none';
+      pending = null;
       if (talk === 'on') { halt(); note = N7; retry?.(); retry = undefined; }
+      else if (was) note = N11;
     }
     else if (e.type === 'done' || e.type === 'error') ended(e);
     else if (e.type !== 'too-big' && mine()) {
       screen = step(screen, e);
-      if (e.type === 'state' && e.state === 'listening' && turn === 'asked') { turn = 'on'; turns++; busy = 0; note = ''; }   // T13
+      if (e.type === 'state' && e.state === 'listening' && turn === 'asked') {
+        turn = 'on'; if (talk === 'on') turns++; busy = 0; note = '';
+        if (pending !== null) {
+          const text = pending; pending = null;
+          if (!line.final(text)) { if (line.stop()) turn = 'stopped'; screen = { ...screen, state: 'idle' }; }
+        }
+      }   // T13
     }
     settle();
   } });
@@ -148,20 +161,44 @@ export function makeTalk(o: { door: Door; connect: Connect; sound: Sound; outsid
 
   return {
     talk: press,
-    // T4: his typed line, while she listens: the final of the ear "keyboard"
+    // T4 + one mind: inside a talk while she listens, sends the final of ear "keyboard" on the open turn;
+    // with no voice talk open, starts a single silent turn on the same /companion/voice line without opening the mic
     send(text: string) {
-      if (talk !== 'on' || shown() !== 'listening' || !line.final(text)) return false;
+      if (talk === 'on') {
+        if (shown() !== 'listening' || !line.final(text)) return false;
+        settle();
+        return true;
+      }
+      if (talk !== 'off' || turn !== 'none' || !text.trim()) return false;
+      if (new TextEncoder().encode(JSON.stringify({ type: 'heard', text, final: true, ear: 'keyboard' })).length > MAX_FRAME) return false;
+      if (!line.start({ mode: 'here', timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, out: 'unknown', ear: 'keyboard' })) return false;
+      turn = 'asked';
+      pending = text;
+      note = '';
       settle();
       return true;
     },
-    end: () => close(''),   // T7: no note
+    end() {
+      if (talk !== 'off') return close('');   // T7: no note
+      if (mine() && line.stop()) turn = 'stopped';
+      pending = null;
+      note = '';
+      screen = { ...screen, state: 'idle' };
+      settle();
+    },
     // T10: the app came to the front or left it; an open talk goes on either way
     front(on: boolean) {
       front = on;
       if (on && kept) { kept = false; void press(); }
     },
     // the app goes: the talk and the line close, nothing more is drawn
-    close() { shut = true; close(''); unSound(); unOutside(); line.close(); },
+    close() {
+      shut = true;
+      if (talk !== 'off') close('');
+      else if (mine() && line.stop()) turn = 'stopped';
+      pending = null;
+      unSound(); unOutside(); line.close();
+    },
   };
 }
 export type Talk = ReturnType<typeof makeTalk>;
