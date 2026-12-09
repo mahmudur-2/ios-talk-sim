@@ -11,10 +11,11 @@ import type { Clock } from '../talk/talk-line.ts';
 
 export const TOSS_MAX_BYTES = 8 * 1024 * 1024;
 export const MAX_AUTO_RETRIES = 5;
+export const TOSS_TIMEOUT_MS = 30_000;
 
 export type TossFetch = (
   url: string,
-  init: { method: 'POST'; headers: Record<string, string>; body: string },
+  init: { method: 'POST'; headers: Record<string, string>; body: string; signal?: AbortSignal },
 ) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
 
 export type JobState = 'sending' | 'retry-wait' | 'accepted' | 'done' | 'failed' | 'error';
@@ -64,14 +65,17 @@ export function makeTossQueue(o: {
   fetch?: TossFetch;
   clock?: Clock;
   now?: () => number;
+  timeoutMs?: number;
   onChange: (jobs: JobRecord[]) => void;
 }) {
   const sendHttp: TossFetch = o.fetch ?? ((url, init) => fetch(url, init));
   const clock = o.clock ?? realClock;
   const now = o.now ?? Date.now;
+  const timeoutMs = o.timeoutMs ?? TOSS_TIMEOUT_MS;
   let door: Door = o.door;
   const jobs: InternalJob[] = [];
   const earlyResults = new Map<string, EarlyResult>();
+  const inflight = new Set<AbortController>();
   let seq = 0;
   let shut = false;
 
@@ -128,12 +132,27 @@ export function makeTossQueue(o: {
       });
     };
 
+    const controller = new AbortController();
+    inflight.add(controller);
+    let timedOut = false;
+    let cancelTimeout: (() => void) | undefined;
     try {
-      const r = await sendHttp(tossUrl(door.address), {
+      const request = sendHttp(tossUrl(door.address), {
         method: 'POST',
         headers: headers(),
         body: serialized,
+        signal: controller.signal,
       });
+      const r = await new Promise<Awaited<ReturnType<TossFetch>>>((resolve, reject) => {
+        cancelTimeout = clock(timeoutMs, () => {
+          timedOut = true;
+          controller.abort();
+          reject(new Error('request timed out'));
+        });
+        request.then(resolve, reject);
+      });
+      cancelTimeout?.();
+      cancelTimeout = undefined;
       if (shut || isFinished(job)) return;
       if (r.ok) {
         const j = (await r.json()) as { ok?: unknown; id?: unknown };
@@ -188,7 +207,14 @@ export function makeTossQueue(o: {
       scheduleRetry(`Her server answered ${r.status}.`);
     } catch (e) {
       if (shut || isFinished(job)) return;
-      scheduleRetry(`Could not reach her server (${e instanceof Error ? e.message : String(e)}).`);
+      scheduleRetry(
+        timedOut
+          ? 'Timed out waiting for her server.'
+          : `Could not reach her server (${e instanceof Error ? e.message : String(e)}).`,
+      );
+    } finally {
+      cancelTimeout?.();
+      inflight.delete(controller);
     }
   }
 
@@ -305,6 +331,8 @@ export function makeTossQueue(o: {
     close() {
       shut = true;
       earlyResults.clear();
+      for (const c of inflight) c.abort();
+      inflight.clear();
       for (const job of jobs) {
         job.cancelRetry?.();
         job.cancelRetry = undefined;

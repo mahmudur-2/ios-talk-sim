@@ -73,7 +73,7 @@ export function mergeHistory(
   current: readonly ThreadItem[],
   incoming: readonly HistoryLine[],
   wipedIds: ReadonlySet<string> = new Set(),
-  opts: { replaceProvisional?: boolean } = {},
+  opts: { replaceProvisional?: boolean; resetOnGap?: boolean } = {},
 ): ThreadItem[] {
   const serverMap = new Map<string, ThreadItem>();
   const provisional: ThreadItem[] = [];
@@ -91,6 +91,12 @@ export function mergeHistory(
   }
 
   const freshLines = incoming.filter((line) => !wipedIds.has(line.id));
+  if (opts.resetOnGap && serverMap.size > 0 && freshLines.length > 0) {
+    // On reconnect, if the newest page has zero overlap with cached older pages (>limit lines missed),
+    // drop stale pre-gap history so oldestHistoryId starts at the new page and Load earlier fetches the gap cleanly.
+    const overlaps = freshLines.some((line) => serverMap.has(line.id));
+    if (!overlaps) serverMap.clear();
+  }
   for (const line of freshLines) {
     const existing = serverMap.get(line.id);
     if (existing) {
@@ -147,11 +153,15 @@ export function mergeHistory(
   return out;
 }
 
-// Guard (b): drop wiped lines immediately from the in-memory thread.
+// Guard (b): drop wiped lines immediately from the in-memory thread (including paired `job-*` bubbles of wiped job results).
 export function applyWipe(items: readonly ThreadItem[], lines: readonly string[] | 'all'): ThreadItem[] {
   if (lines === 'all') return [];
   const drop = new Set(lines);
-  return items.filter((item) => !drop.has(item.id));
+  const droppedJobIds = new Set<string>();
+  for (const item of items) {
+    if (drop.has(item.id) && item.jobId) droppedJobIds.add(item.jobId);
+  }
+  return items.filter((item) => !drop.has(item.id) && !(item.jobId !== undefined && droppedJobIds.has(item.jobId)));
 }
 
 // Auto-scroll to bottom only on initial load or when a new message is appended at the tail,

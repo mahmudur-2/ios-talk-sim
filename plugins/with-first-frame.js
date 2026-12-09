@@ -1,8 +1,8 @@
-// The config plugin of the first frame (no flash at the start): the launch screen and the view behind React draw the theme's
-// page colour, light or dark as the phone is, before the first frame of JavaScript. app.json gives the two colours (the first
-// theme's page; src/look/first-frame.test.ts holds them equal to src/look/themes.ts). It writes a colour set into the app's asset
-// catalog, points the launch screen's background at it, and sets it on React's root view through the open override point
-// customize(_:) of Expo's ExpoReactNativeFactoryDelegate. A template that no longer has the line it changes stops the build.
+// The config plugin of the first frame (no flash at the start):
+// - Platform limit: iOS renders SplashScreen.storyboard statically out-of-process before app code runs and cannot read
+//   UserDefaults at launch, so the storyboard stays on the static light/dark FirstFrame asset color set (Night Blue).
+// - First native frame (customize(_ rootView:)): before JS starts, reads the stored theme's light/dark page colors and
+//   home mode from UserDefaults and applies a dynamic UIColor resolving .light, .dark, and .unspecified to match JS resolveMode.
 const fs = require('fs');
 const path = require('path');
 const { IOSConfig, withAppDelegate, withDangerousMod } = require('expo/config-plugins');
@@ -29,8 +29,17 @@ const SWIFT = [
   '        guard s.hasPrefix("#"), let v = UInt32(s.dropFirst(), radix: 16) else { return nil }',
   '        return UIColor(red: CGFloat((v >> 16) & 255) / 255, green: CGFloat((v >> 8) & 255) / 255, blue: CGFloat(v & 255) / 255, alpha: 1)',
   '      }',
+  '      let homeDark = (UserDefaults.standard.string(forKey: "phone-theme-home") ?? "dark") == "dark"',
   '      if let lc = parse(l), let dc = parse(d) {',
-  '        rootView.backgroundColor = UIColor { $0.userInterfaceStyle == .dark ? dc : lc }',
+  '        let bg = UIColor { traits in',
+  '          switch traits.userInterfaceStyle {',
+  '          case .dark: return dc',
+  '          case .light: return lc',
+  '          default: return homeDark ? dc : lc',
+  '          }',
+  '        }',
+  '        rootView.backgroundColor = bg',
+  '        rootView.window?.backgroundColor = bg',
   '      }',
   '    }',
   '  }',

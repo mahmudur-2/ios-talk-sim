@@ -5,7 +5,7 @@ import type { ViewProps } from 'react-native';
 
 export type NativeLook = {
   getTheme(): string | null;
-  setTheme(id: string, lightHex: string, darkHex: string): void;
+  setTheme(id: string, lightHex: string, darkHex: string, home?: 'light' | 'dark'): void;
 };
 
 export type PhoneGlassNativeProps = ViewProps & {

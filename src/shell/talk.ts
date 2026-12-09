@@ -261,10 +261,15 @@ export function makeTalk(o: {
       }
       drawThread();
     } else if (e.type === 'history') {
-      const replaceProvisional = historySync === 'latest';
+      const isLatest = historySync === 'latest';
       historySync = 'none';
-      items = mergeHistory(items, e.lines, wipedIds, { replaceProvisional });
-      more = e.more;
+      const hadOlder =
+        isLatest &&
+        e.lines.length > 0 &&
+        items.some((item) => !isProvisionalLiveId(item.id) && !item.id.startsWith('job-') && item.at < e.lines[0].at) &&
+        e.lines.some((line) => items.some((item) => item.id === line.id));
+      items = mergeHistory(items, e.lines, wipedIds, { replaceProvisional: isLatest, resetOnGap: isLatest });
+      more = hadOlder ? more : e.more;
       loadingHistory = false;
       drawThread();
     } else if (e.type === 'wipe') {
@@ -281,7 +286,10 @@ export function makeTalk(o: {
         const unmatched = e.lines.some((id) => !knownServerIds.has(id));
         const hasProvisional = items.some((item) => isProvisionalLiveId(item.id));
         for (const id of e.lines) wipedIds.add(id);
+        const beforeWipe = items;
         items = applyWipe(items, e.lines);
+        const keptIds = new Set(items.map((item) => item.id));
+        for (const item of beforeWipe) if (!keptIds.has(item.id)) wipedIds.add(item.id);
         if (lastHisId && e.lines.includes(lastHisId)) { screen = { ...screen, his: '' }; if (turnHisId === lastHisId) turnHisId = null; lastHisId = null; }
         if (lastHerId && e.lines.includes(lastHerId)) { screen = { ...screen, her: [] }; if (turnHerId === lastHerId) turnHerId = null; lastHerId = null; }
         if (unmatched && hasProvisional) {

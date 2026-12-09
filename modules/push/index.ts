@@ -1,6 +1,6 @@
 // The native piece of APNs push notifications (ios/PhonePushModule.swift). The app makes the port with
-// makePhonePush(PhonePush) from src/push/phone.ts.
-import { requireNativeModule } from 'expo';
+// makePhonePush(PhonePush) from src/push/phone.ts. Loaded optionally so JS startup never crashes if unlinked.
+import { requireOptionalNativeModule } from 'expo';
 import type { Native } from '../../src/push/phone.ts';
 
-export default requireNativeModule<Native>('PhonePush');
+export default requireOptionalNativeModule<Native>('PhonePush');

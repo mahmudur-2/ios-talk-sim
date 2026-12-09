@@ -54,4 +54,6 @@ test('on Expo\'s iOS template: the launch screen, a colour set (light and dark) 
   assert.match(swift, /class ReactNativeDelegate: ExpoReactNativeFactoryDelegate \{[\s\S]*override func customize\(_ rootView: UIView\) \{\n {4}super\.customize\(rootView\)/);
   assert.ok(swift.includes('UserDefaults.standard.string(forKey: "phone-theme-light")'), 'reads stored theme light colour before first JS frame');
   assert.ok(swift.includes('UserDefaults.standard.string(forKey: "phone-theme-dark")'), 'reads stored theme dark colour before first JS frame');
+  assert.ok(swift.includes('UserDefaults.standard.string(forKey: "phone-theme-home")'), 'reads stored theme home mode for .unspecified trait');
+  assert.ok(swift.includes('case .light:'), 'handles .light, .dark, and .unspecified traits matching JS resolveMode');
 });

@@ -659,3 +659,43 @@ test('MAJOR saving Settings (updateDoor) preserves unaccepted jobs and retries w
   assert.deepEqual(seenSecrets, ['old-bad-secret', 'good-secret']);
   q.close();
 });
+
+test('MINOR toss fetch timeout aborts hung request and retries with the exact same idempotency key', async () => {
+  const { clock, tick } = fakeClock();
+  const signals: (AbortSignal | undefined)[] = [];
+  const keys: string[] = [];
+  let attemptNum = 0;
+  const q = makeTossQueue({
+    door: DOOR,
+    clock,
+    now: () => 1000,
+    timeoutMs: 5_000,
+    fetch: async (_url, init) => {
+      attemptNum++;
+      keys.push((JSON.parse(init.body) as { key: string }).key);
+      const sig = init.signal;
+      signals.push(sig);
+      if (attemptNum === 1) {
+        return new Promise((_resolve, reject) => {
+          sig?.addEventListener('abort', () => reject(new Error('aborted')));
+        });
+      }
+      return { ok: true, status: 200, json: async () => ({ ok: true, id: 't-after-timeout' }) };
+    },
+    onChange: () => {},
+  });
+
+  q.submit({ key: 'k-hang', kind: 'text', from: 'share', words: 'slow', body: 'YWJj' });
+  assert.equal(q.list()[0].status, 'sending');
+  tick(5_000);
+  await flush();
+  assert.equal(signals[0]?.aborted, true, 'hung fetch aborted via AbortSignal on timeout');
+  assert.equal(q.list()[0].status, 'retry-wait');
+
+  tick(FIRST_WAIT_MS);
+  await flush();
+  assert.equal(q.list()[0].status, 'accepted');
+  assert.equal(q.list()[0].id, 't-after-timeout');
+  assert.deepEqual(keys, ['k-hang', 'k-hang']);
+  q.close();
+});

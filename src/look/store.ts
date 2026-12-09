@@ -14,7 +14,7 @@ export function resolveMode(id: ThemeId, scheme: string | null | undefined): Mod
 
 export type ThemeBacking = {
   getTheme(): string | null;
-  setTheme(id: string, lightHex: string, darkHex: string): void;
+  setTheme(id: string, lightHex: string, darkHex: string, home?: Mode): void;
 };
 
 export type TextBacking = {
@@ -39,7 +39,7 @@ export function makeThemeStore(primary?: ThemeBacking | null, secondary?: TextBa
     const valid = isThemeId(id) ? id : FIRST_THEME;
     const theme = THEMES[valid];
     try {
-      primary?.setTheme(valid, theme.color.light.page, theme.color.dark.page);
+      primary?.setTheme(valid, theme.color.light.page, theme.color.dark.page, theme.home);
     } catch { /* ignore native storage error if unavailable */ }
     try {
       secondary?.writeSync(valid);

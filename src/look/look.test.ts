@@ -21,15 +21,15 @@ test('all 8 themes keep exact order and names', () => {
 });
 
 test('synchronous theme store reads/saves before first render, passes light/dark hexes to native backing, and falls back safely', () => {
-  const saved: { id: string; lightHex: string; darkHex: string }[] = [];
+  const saved: { id: string; lightHex: string; darkHex: string; home?: string }[] = [];
   let nativeId: string | null = null;
   let fileText: string | null = null;
 
   const primary: ThemeBacking = {
     getTheme: () => nativeId,
-    setTheme: (id, lightHex, darkHex) => {
+    setTheme: (id, lightHex, darkHex, home?: string) => {
       nativeId = id;
-      saved.push({ id, lightHex, darkHex });
+      saved.push({ id, lightHex, darkHex, home });
     },
   };
   const secondary: TextBacking = {
@@ -47,6 +47,7 @@ test('synchronous theme store reads/saves before first render, passes light/dark
       id,
       lightHex: THEMES[id].color.light.page,
       darkHex: THEMES[id].color.dark.page,
+      home: THEMES[id].home,
     });
   }
 

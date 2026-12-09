@@ -84,3 +84,37 @@ test('empty native error detail falls back to plain message', () => {
   f.emitError('');
   assert.deepEqual(events, [{ type: 'error', detail: 'APNs registration failed.' }]);
 });
+
+test('MINOR push optional module & lazy native listeners: null native falls back safely and no listeners attach while push is off', async () => {
+  const fs = await import('node:fs');
+  const idx = fs.readFileSync('modules/push/index.ts', 'utf8');
+  assert.ok(idx.includes('requireOptionalNativeModule'), 'modules/push/index.ts loads PhonePush optionally');
+
+  // Null native fallback never crashes
+  const missing = makePhonePush(null);
+  assert.equal((await missing.enable()).ok, false);
+  assert.equal(missing.currentToken(), null);
+  assert.equal(missing.takeOpened(), null);
+  missing.disable();
+  missing.listen(() => {})();
+
+  // Lazy native listeners: zero addListener calls at construction while push is OFF, removed on unsubscribe
+  let attached = 0;
+  let removed = 0;
+  const native: Native = {
+    enable: async () => ({ ok: true }),
+    disable: () => {},
+    currentToken: () => null,
+    takeOpened: () => null,
+    addListener() {
+      attached++;
+      return { remove() { removed++; } };
+    },
+  };
+  const port = makePhonePush(native);
+  assert.equal(attached, 0, 'no native listeners attached before listen() is called');
+  const off = port.listen(() => {});
+  assert.equal(attached, 3, 'attaches token/error/notice listeners only when push turns ON');
+  off();
+  assert.equal(removed, 3, 'removes all native listeners when unsubscribed');
+});

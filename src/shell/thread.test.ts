@@ -472,3 +472,71 @@ test('MAJOR Load earlier keeps scroll position (shouldScrollToEnd is false on pr
   assert.equal(shouldScrollToEnd(initial, afterWipeTail), false, 'does NOT scroll when tail item is wiped');
   assert.equal(shouldScrollToEnd(initial, []), false, 'does NOT scroll when thread becomes empty');
 });
+
+test('MINOR targeted wipe drops paired job-${key} his bubble, and reconnect after >20 missed lines leaves no unloadable gap', () => {
+  // 1. Targeted wipe of her job result lineId also removes his paired job-${key} bubble
+  const withJob = [
+    ...mergeHistory([], HISTORY.slice(5), new Set()),
+    { id: 'job-k1', who: 'his' as const, text: 'Screenshot: check', at: 1000, origin: 'job' as const, jobId: 't1', jobStatus: 'done' as const },
+    { id: 'l9', who: 'her' as const, text: 'Reviewed screenshot', at: 1001, origin: 'job' as const, jobId: 't1', jobStatus: 'done' as const },
+  ];
+  const wiped = applyWipe(withJob, ['l9']);
+  assert.deepEqual(wiped.map((i) => i.id), ['l6', 'l7'], 'targeted wipe removes both l9 and paired job-k1 bubble');
+
+  // 2. Reconnect after >20 missed lines resets pre-gap history so Load earlier fetches the gap cleanly
+  let nowMs = 0;
+  const timers: { at: number; f: () => void; on: boolean }[] = [];
+  const clock: Clock = (ms, f) => { const w = { at: nowMs + ms, f, on: true }; timers.push(w); return () => { w.on = false; }; };
+  const tick = (ms: number) => {
+    const end = nowMs + ms;
+    for (;;) {
+      const next = timers.filter((w) => w.on && w.at <= end).sort((a, b) => a.at - b.at)[0];
+      if (!next) break;
+      nowMs = next.at; next.on = false; next.f();
+    }
+    nowMs = end;
+  };
+  const sent: Record<string, unknown>[] = [];
+  let sock: LineSocket | null = null;
+  const connect: Connect = () => (sock = {
+    binaryType: '', onopen: null, onmessage: null, onerror: null, onclose: null,
+    send(d: string) { sent.push(JSON.parse(d)); },
+    close() { sock?.onclose?.(); },
+  });
+  const threads: ThreadView[] = [FIRST_THREAD];
+  const talk = makeTalk({
+    door: DOOR,
+    connect,
+    sound: fakeSound().sound,
+    outside: { take: () => false, listen: () => () => {} },
+    clock,
+    show: () => {},
+    onThread: (th) => threads.push(th),
+    historyLimit: 3,
+  });
+
+  sock!.onopen?.();
+  const her = (j: object) => sock!.onmessage?.({ data: JSON.stringify(j) });
+  her({ type: 'hello', abilities: ['talk'] });
+  her({ type: 'history', lines: HISTORY.slice(0, 3), more: false }); // l1, l2, l3
+  assert.deepEqual(threads.at(-1)!.items.map((i) => i.id), ['l1', 'l2', 'l3']);
+
+  // Disconnect; 30 lines happen elsewhere; reconnect gets newest page l30..l32 (no overlap with l1..l3!)
+  sock!.onclose?.();
+  tick(FIRST_WAIT_MS);
+  sock!.onopen?.();
+  her({ type: 'hello', abilities: ['talk'] });
+  her({
+    type: 'history',
+    lines: [
+      { id: 'l30', who: 'his', text: 'new 30', at: Date.UTC(2026, 0, 2, 12, 30) },
+      { id: 'l31', who: 'her', text: 'new 31', at: Date.UTC(2026, 0, 2, 12, 31) },
+      { id: 'l32', who: 'his', text: 'new 32', at: Date.UTC(2026, 0, 2, 12, 32) },
+    ],
+    more: true,
+  });
+  assert.deepEqual(threads.at(-1)!.items.map((i) => i.id), ['l30', 'l31', 'l32'], 'stale pre-gap history dropped so no unloadable gap exists');
+  assert.equal(talk.loadEarlier(), true);
+  assert.deepEqual(sent.at(-1), { type: 'history', before: 'l30', limit: 3 }, 'Load earlier requests before l30 to fill the gap');
+  talk.close();
+});
