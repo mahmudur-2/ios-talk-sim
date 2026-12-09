@@ -90,7 +90,7 @@ export function makeStub({ clientId, clientSecret, step = false, needs = false, 
   // with `needs`: what each open line is told through; her asks; the lines that a wipe took; one counter for the ids it makes
   const fresh = (): NeedCounts => ({ abilities: ['talk'], noes: 0, yes: [], tosses: [], wipes: [], pushTokens: [], wayBacks: 0, jobs: [] });
   const tell = new Map<Duplex, (j: NeedFromHer) => void>(), asks = new Map<string, { action: string; target: string; until: number; over: boolean }>();
-  const wiped = new Set<string>(), keys = new Map<string, string>();   // keys: the key of each toss and its id
+  const wiped = new Set<string>(), keys = new Map<string, string>(), idKeys = new Map<string, string>();   // keys: client key -> id; idKeys: id -> client key
   const jobTimers = new Set<ReturnType<typeof setTimeout>>();
   let threadLines: HistoryLine[] = [...HISTORY], nextLine = HISTORY.length;
   let need = fresh(), made = 0;
@@ -98,11 +98,11 @@ export function makeStub({ clientId, clientSecret, step = false, needs = false, 
   const finishJob = (id: string, status: JobStatus, summary: string): Reply => {
     if (!need.tosses.some((x) => x.id === id)) return no('unknown toss id');
     if (need.jobs.some((x) => x.id === id)) return no('job already finished');
-    const at = Date.now(), lineId = `l${++nextLine}`;
+    const at = Date.now(), lineId = `l${++nextLine}`, key = idKeys.get(id);
     const entry = { id, status, lineId, summary, at };
     need.jobs.push(entry);
     threadLines.push({ id: lineId, who: 'her', text: summary, at, model: 'made-up-model' });
-    for (const say of tell.values()) say({ type: 'job', id, status, lineId, summary, at });
+    for (const say of tell.values()) say({ type: 'job', id, ...(key ? { key } : {}), status, lineId, summary, at });
     return [200, entry];
   };
 
@@ -118,7 +118,7 @@ export function makeStub({ clientId, clientSecret, step = false, needs = false, 
       turns.length = 0; asked.length = 0; Object.assign(c, { lines: 0, refused: 0, unanswered: 0, busy: 0 });
       for (const timer of jobTimers) clearTimeout(timer);
       jobTimers.clear();
-      need = fresh(); asks.clear(); wiped.clear(); keys.clear();
+      need = fresh(); asks.clear(); wiped.clear(); keys.clear(); idKeys.clear();
       threadLines = [...HISTORY]; nextLine = HISTORY.length;
       return [200, {}];
     },
@@ -202,6 +202,7 @@ export function makeStub({ clientId, clientSecret, step = false, needs = false, 
       if (had) return answer(200, { ok: true, id: had });
       const id = `t${++made}`;
       keys.set(key, id);
+      idKeys.set(id, key);
       const words = String(j.words ?? '');
       need.tosses.push({ id, kind: kind as TossKind, from: String(j.from ?? ''), words, bytes: body.length });
       if (!step) {

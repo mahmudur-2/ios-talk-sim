@@ -25,6 +25,7 @@ import {
   formatTime,
   mergeHistory,
   oldestHistoryId,
+  shouldScrollToEnd,
 } from './thread.ts';
 import type { ThreadView, WayBackFetch } from './thread.ts';
 
@@ -451,4 +452,23 @@ test('BLOCKER end-to-end against door-stub (needs): live turn gets server IDs, t
   await get('/wipe?lines=l8');
   await until(async () => (await needOf()).wipes[0]?.dropped === true, 'wipe acknowledged');
   assert.equal(threads.at(-1)!.items.some((i) => i.id === 'l8' || i.text === 'live server id check'), false, 'targeted wipe removed live turn l8');
+});
+
+test('MAJOR Load earlier keeps scroll position (shouldScrollToEnd is false on prepend, true on initial load and appended items)', () => {
+  const initial = mergeHistory([], HISTORY.slice(4), new Set()); // l5, l6, l7
+  assert.equal(shouldScrollToEnd([], initial), true, 'scrolls to bottom on initial load');
+
+  const afterEarlier = mergeHistory(initial, HISTORY.slice(1, 4), new Set()); // l2..l7 (prepended!)
+  assert.equal(shouldScrollToEnd(initial, afterEarlier), false, 'does NOT scroll to bottom when Load earlier prepends older items');
+
+  const afterNewTurn = [...afterEarlier, { id: 'l8', who: 'his' as const, text: 'new msg', at: Date.UTC(2026, 0, 2, 12, 0), origin: 'typed' as const }];
+  assert.equal(shouldScrollToEnd(afterEarlier, afterNewTurn), true, 'scrolls to bottom when a new message is appended');
+
+  const withProv = [...initial, { id: 'live-1', who: 'his' as const, text: 'hello', at: Date.UTC(2026, 0, 2, 12, 0), origin: 'typed' as const }];
+  const afterAdopt = [...initial, { id: 'l8', who: 'his' as const, text: 'hello', at: Date.UTC(2026, 0, 2, 12, 0), origin: 'typed' as const }];
+  assert.equal(shouldScrollToEnd(withProv, afterAdopt), false, 'does NOT jump when live turn adopts server ID in place');
+
+  const afterWipeTail = initial.slice(0, 2);
+  assert.equal(shouldScrollToEnd(initial, afterWipeTail), false, 'does NOT scroll when tail item is wiped');
+  assert.equal(shouldScrollToEnd(initial, []), false, 'does NOT scroll when thread becomes empty');
 });

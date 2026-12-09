@@ -9,7 +9,7 @@ import type { AddressInfo } from 'node:net';
 import { PROTOCOL } from './lines.ts';
 import { HISTORY, makeStub } from './door-stub.ts';
 import type { NeedCounts } from './door-stub.ts';
-import { shown } from './needs.ts';
+import { parseNeed, shown } from './needs.ts';
 import type { NeedFromHer, NeedToHer, Toss } from './needs.ts';
 
 const ID = 'made-up-id.access', SECRET = 'made-up-secret';
@@ -217,4 +217,58 @@ test('without needs the stub is as before: no list on a line, no needs in /count
   assert.equal((await toss({ key: 'k', kind: 'text', from: '', words: '', body: 'x' })).status, 404);
   assert.equal((await push('POST', { platform: 'ios', token: 'a1b2c3d4'.repeat(8) })).status, 404);
   assert.equal((await wayBack()).status, 404);
+});
+
+test('MAJOR parseNeed validates all required fields and ignores malformed lines without throwing', () => {
+  // Valid messages of every type
+  assert.deepEqual(parseNeed(JSON.stringify({ type: 'hello', abilities: ['talk', 'deeper'] })), { type: 'hello', abilities: ['talk', 'deeper'] });
+  assert.deepEqual(
+    parseNeed(JSON.stringify({ type: 'ask', id: 'a1', action: 'send', target: 'shop', kind: 'contact', until: 1000 })),
+    { type: 'ask', id: 'a1', action: 'send', target: 'shop', kind: 'contact', until: 1000 },
+  );
+  assert.deepEqual(parseNeed(JSON.stringify({ type: 'record', id: 'a1', held: false, why: 'late' })), { type: 'record', id: 'a1', held: false, why: 'late' });
+  assert.deepEqual(
+    parseNeed(JSON.stringify({ type: 'history', lines: [{ id: 'l1', who: 'his', text: 'hi', at: 1 }], more: false })),
+    { type: 'history', lines: [{ id: 'l1', who: 'his', text: 'hi', at: 1 }], more: false },
+  );
+  assert.deepEqual(parseNeed(JSON.stringify({ type: 'wipe', id: 'w1', lines: ['l1'] })), { type: 'wipe', id: 'w1', lines: ['l1'] });
+  assert.deepEqual(parseNeed(JSON.stringify({ type: 'wipe', id: 'w2', lines: 'all' })), { type: 'wipe', id: 'w2', lines: 'all' });
+  assert.deepEqual(
+    parseNeed(JSON.stringify({ type: 'job', id: 't1', key: 'k1', status: 'done', lineId: 'l8', summary: 'ok', at: 2 })),
+    { type: 'job', id: 't1', key: 'k1', status: 'done', lineId: 'l8', summary: 'ok', at: 2 },
+  );
+
+  // Malformed payloads for every type must return null without throwing
+  const malformed = [
+    'not-json',
+    'null',
+    '[]',
+    '42',
+    JSON.stringify({ type: 'unknown' }),
+    JSON.stringify({ type: 'hello' }),
+    JSON.stringify({ type: 'hello', abilities: 'talk' }),
+    JSON.stringify({ type: 'hello', abilities: ['talk', 123] }),
+    JSON.stringify({ type: 'ask', id: 'a1' }),
+    JSON.stringify({ type: 'ask', id: '', action: 'a', target: 't', kind: 'k', until: 1 }),
+    JSON.stringify({ type: 'ask', id: 'a1', action: 'a', target: 't', kind: 'k', until: 'soon' }),
+    JSON.stringify({ type: 'record', id: 'a1' }),
+    JSON.stringify({ type: 'record', id: 'a1', held: 'yes' }),
+    JSON.stringify({ type: 'record', id: 'a1', held: false, why: 'bogus' }),
+    JSON.stringify({ type: 'history' }),
+    JSON.stringify({ type: 'history', lines: 'not-array', more: false }),
+    JSON.stringify({ type: 'history', lines: [{ id: 'l1', who: 'other', text: 'x', at: 1 }], more: false }),
+    JSON.stringify({ type: 'history', lines: [{ id: 'l1', who: 'his', text: 'x' }], more: false }),
+    JSON.stringify({ type: 'history', lines: [], more: 'yes' }),
+    JSON.stringify({ type: 'wipe', id: 'w1' }),
+    JSON.stringify({ type: 'wipe', lines: ['l1'] }),
+    JSON.stringify({ type: 'wipe', id: 'w1', lines: 'some' }),
+    JSON.stringify({ type: 'wipe', id: 'w1', lines: [123] }),
+    JSON.stringify({ type: 'job', id: 't1', status: 'done' }),
+    JSON.stringify({ type: 'job', id: 't1', status: 'running', summary: 'x' }),
+    JSON.stringify({ type: 'job', id: '', status: 'done', summary: 'x' }),
+    JSON.stringify({ type: 'job', id: 't1', status: 'done', summary: 'x', at: 'now' }),
+  ];
+  for (const raw of malformed) {
+    assert.equal(parseNeed(raw), null, `malformed line ignored: ${raw}`);
+  }
 });

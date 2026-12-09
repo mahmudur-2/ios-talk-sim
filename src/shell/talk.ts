@@ -53,6 +53,7 @@ export function makeTalk(o: {
   show: (v: View) => void;
   onThread?: (t: ThreadView) => void;
   onNeed?: (e: NeedFromHer) => void;
+  onRestoreText?: (text: string) => void;
   canTalk?: () => boolean;
   clock?: Clock;
   now?: () => number;
@@ -118,6 +119,12 @@ export function makeTalk(o: {
   };
   const halt = () => { if (playing.length) { playing = []; o.sound.halt(); } };
   const mine = () => turn === 'asked' || turn === 'on';
+  const restorePending = () => {
+    if (pending === null) return;
+    const unsent = pending;
+    pending = null;
+    if (!shut) o.onRestoreText?.(unsent);
+  };
 
   // after each change: the microphone gate, the next start, the patience, the screen
   function settle() {
@@ -129,9 +136,34 @@ export function makeTalk(o: {
       turnOrigin = 'spoken';
       turnHisId = null;
       turnHerId = null;
+    } else if (talk === 'off' && turn === 'none' && pending !== null && !retry &&
+      line.start({ mode: 'here', timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, out: 'unknown', ear: 'keyboard' })) {
+      turn = 'asked';
+      turnOrigin = 'typed';
+      turnHisId = null;
+      turnHerId = null;
     }
-    const waits = talk === 'on' && turn !== 'on' && !playing.length;   // for her line to open, or for a start to be taken
-    if (waits && !patience) patience = clock(PATIENCE_MS, () => { patience = undefined; close(note === N2 ? N2 : N11); });
+    const waits =
+      (talk === 'on' && turn !== 'on' && !playing.length) ||
+      (talk === 'off' && (pending !== null || turn === 'stopped'));   // for her line to open, for a start to be taken, or for a stopped standalone turn's done
+    if (waits && !patience) {
+      patience = clock(PATIENCE_MS, () => {
+        patience = undefined;
+        if (talk === 'on') {
+          close(note === N2 ? N2 : N11);
+          return;
+        }
+        retry?.(); retry = undefined;
+        restorePending();
+        if (turn === 'stopped' || turn === 'asked') {
+          note = note === N2 ? N2 : N11;
+          line.cut();
+          return;
+        }
+        note = note === N2 ? N2 : N11;
+        draw();
+      });
+    }
     if (!waits && patience) { patience(); patience = undefined; }
     draw();
   }
@@ -151,6 +183,8 @@ export function makeTalk(o: {
     if (!front) { kept = true; return; }   // T10: a talk never opens while the app is not in front; the press acts when it is
     if (opening) return;
     if (o.canTalk && !o.canTalk()) { note = 'Finish or cancel the voice note before starting a talk.'; draw(); return; }
+    retry?.(); retry = undefined;
+    restorePending();
     talk = 'opening'; opening = true; note = '';
     draw();
     const r = await o.sound.open();
@@ -185,7 +219,6 @@ export function makeTalk(o: {
       threadChanged = true;
     }
     turn = 'none';
-    pending = null;
     turnHisId = null;
     turnHerId = null;
     if (!asked) {
@@ -199,8 +232,18 @@ export function makeTalk(o: {
     }
     if (threadChanged) drawThread();
     screen = { ...screen, state: 'idle' };
-    if (e.type === 'done') return;
-    if (talk !== 'on') { note = e.code === 'busy' ? N2 : ERRORS[e.code] ?? N6; return; }
+    if (e.type === 'done') { pending = null; return; }
+    if (talk !== 'on') {
+      if (e.code === 'busy' && pending !== null) {
+        note = N2;
+        retry = clock(Math.min(MAX_WAIT_MS, FIRST_WAIT_MS * 2 ** busy++), () => { retry = undefined; settle(); });
+        return;
+      }
+      restorePending();
+      note = e.code === 'busy' ? N2 : ERRORS[e.code] ?? N6;
+      return;
+    }
+    pending = null;
     if (e.code !== 'busy') return close(e.code === 'empty' && turns > 1 ? N12 : ERRORS[e.code] ?? N6);
     note = N2;   // T9: busy: the start goes out again after the growing wait
     retry = clock(Math.min(MAX_WAIT_MS, FIRST_WAIT_MS * 2 ** busy++), () => { retry = undefined; settle(); });
@@ -257,7 +300,11 @@ export function makeTalk(o: {
       drawThread();
     } else if (e.type === 'job') {
       const resultId = e.lineId ?? `job-result-${e.id}`;
-      items = items.map((item) => (item.jobId === e.id && item.who === 'his' ? { ...item, jobStatus: e.status } : item));
+      items = items.map((item) => (
+        (item.jobId === e.id || (e.key && item.id === `job-${e.key}`)) && item.who === 'his'
+          ? { ...item, jobId: e.id, jobStatus: e.status }
+          : item
+      ));
       if (!wipedIds.has(resultId) && !items.some((item) => item.id === resultId)) {
         items = [
           ...items,
@@ -289,12 +336,13 @@ export function makeTalk(o: {
       screen = step(screen, e);
       const was = mine();
       turn = 'none';
-      pending = null;
       turnHisId = null;
       turnHerId = null;
       historySync = 'none';
+      retry?.(); retry = undefined;
       if (loadingHistory) { loadingHistory = false; drawThread(); }
-      if (talk === 'on') { halt(); note = N7; retry?.(); retry = undefined; }
+      if (talk === 'on') { halt(); note = N7; }
+      else if (pending !== null) note = N7;
       else if (was) note = N11;
     }
     else if (e.type === 'done' || e.type === 'error') ended(e);
@@ -309,7 +357,11 @@ export function makeTalk(o: {
         if (pending !== null) {
           const text = pending; pending = null;
           turnOrigin = 'typed';
-          if (!line.final(text)) { if (line.stop()) turn = 'stopped'; screen = { ...screen, state: 'idle' }; }
+          if (!line.final(text)) {
+            if (!shut) o.onRestoreText?.(text);
+            if (line.stop()) turn = 'stopped';
+            screen = { ...screen, state: 'idle' };
+          }
         } else {
           turnOrigin = 'spoken';
         }
@@ -389,6 +441,8 @@ export function makeTalk(o: {
       if (talk !== 'off' || turn !== 'none' || !text.trim()) return false;
       if (new TextEncoder().encode(JSON.stringify({ type: 'heard', text, final: true, ear: 'keyboard' })).length > MAX_FRAME) return false;
       if (!line.start({ mode: 'here', timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, out: 'unknown', ear: 'keyboard' })) return false;
+      retry?.(); retry = undefined;
+      busy = 0;
       turn = 'asked';
       turnOrigin = 'typed';
       pending = text;
@@ -439,8 +493,9 @@ export function makeTalk(o: {
     },
     end() {
       if (talk !== 'off') return close('');   // T7: no note
+      retry?.(); retry = undefined;
+      restorePending();
       if (mine() && line.stop()) turn = 'stopped';
-      pending = null;
       note = '';
       screen = { ...screen, state: 'idle' };
       settle();
@@ -452,10 +507,12 @@ export function makeTalk(o: {
     },
     // the app goes: the talk and the line close, nothing more is drawn
     close() {
+      retry?.(); retry = undefined;
+      patience?.(); patience = undefined;
+      restorePending();
       shut = true;
       if (talk !== 'off') close('');
       else if (mine() && line.stop()) turn = 'stopped';
-      pending = null;
       unSound?.(); unSound = null; unOutside(); line.close();
     },
   };

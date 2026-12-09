@@ -590,3 +590,74 @@ test('one mind end-to-end against door stub: standalone typed, spoken, and in-ta
   assert.deepEqual(stub.asked.map((a) => a.text), ['typed alone', H1, 'typed in talk']);
   assert.deepEqual(stub.asked.map((a) => (a.heard as { ear: string }).ear), ['keyboard', 'made-up-ear', 'keyboard']);
 });
+
+test('MAJOR typed text never lost on busy or disconnect, and standalone End with no done never locks out send()', () => {
+  // 1. Busy before listening -> retries automatically and delivers typed text
+  const r1 = rig();
+  assert.equal(r1.m.send('keep on busy'), true);
+  r1.her({ type: 'error', code: 'busy' });
+  assert.equal(r1.view().note, N2);
+  r1.tick(FIRST_WAIT_MS);
+  r1.listen();
+  assert.deepEqual(r1.sent().at(-1), { type: 'heard', text: 'keep on busy', final: true, ear: 'keyboard' }, 'typed text retried and delivered after busy');
+  r1.her({ type: 'done' });
+  r1.her({ type: 'state', state: 'idle' });
+  r1.m.close();
+
+  // 2. Disconnect before listening -> retries automatically on reconnect and delivers typed text
+  const r2 = rig();
+  assert.equal(r2.m.send('keep on drop'), true);
+  r2.drop();
+  r2.tick(FIRST_WAIT_MS);
+  r2.up();
+  r2.listen();
+  assert.deepEqual(r2.sent().at(-1), { type: 'heard', text: 'keep on drop', final: true, ear: 'keyboard' }, 'typed text retried and delivered after reconnect');
+  r2.her({ type: 'done' });
+  r2.m.close();
+
+  // 3. Give-up after 30 s patience restores unsent text via onRestoreText so composer never loses it
+  const { clock, tick } = fakeClock();
+  const snd = fakeSound();
+  const socks: Sock[] = [];
+  const restored: string[] = [];
+  const m3 = makeTalk({
+    door: DOOR,
+    connect: () => {
+      const s: Sock = {
+        binaryType: '', onopen: null, onmessage: null, onerror: null, onclose: null, sent: [], bins: [], closed: false, up: false,
+        send(d: string | ArrayBuffer) { if (typeof d === 'string') s.sent.push(JSON.parse(d)); else s.bins.push(d); },
+        close() { s.closed = true; s.onclose?.(); },
+      };
+      socks.push(s);
+      return s;
+    },
+    sound: snd.sound,
+    outside: { take: () => false, listen: () => () => {} },
+    show: () => {},
+    clock,
+    onRestoreText: (txt) => restored.push(txt),
+  });
+  socks[0].onopen?.();
+  assert.equal(m3.send('restore after timeout'), true);
+  socks[0].onclose?.(); // stays down for 30s
+  tick(30_000);
+  assert.deepEqual(restored, ['restore after timeout'], 'unsent text restored to composer after patience timeout');
+  m3.close();
+
+  // 4. Standalone typed turn + End when done never arrives -> patience recovers and send() is never locked out
+  const r4 = rig();
+  assert.equal(r4.m.send('stuck stop'), true);
+  r4.listen();
+  r4.her({ type: 'heard', text: 'stuck stop' });
+  r4.her({ type: 'state', state: 'thinking' });
+  r4.m.end(); // sets turn = 'stopped', sends { type: 'stop' }
+  assert.deepEqual(r4.sent().at(-1), { type: 'stop' });
+  // done never arrives -> 30 s patience cuts wedged socket and reconnects
+  r4.tick(30_000);
+  r4.tick(FIRST_WAIT_MS);
+  r4.up();
+  assert.equal(r4.m.send('after hung stop'), true, 'send() unlocked after standalone stopped turn timed out');
+  r4.listen();
+  assert.deepEqual(r4.sent().at(-1), { type: 'heard', text: 'after hung stop', final: true, ear: 'keyboard' });
+  r4.m.close();
+});

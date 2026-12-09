@@ -26,6 +26,7 @@ export type JobRecord = {
   from: string;
   words: string;
   status: JobState;
+  retryable: boolean;
   attempts: number;
   detail: string;
   summary: string;
@@ -38,7 +39,25 @@ export type TossInput = { kind: TossKind; from: string; words: string; body: str
 
 export const tossUrl = (address: string): string => `${address.replace(/\/$/, '')}/companion/toss`;
 
-type InternalJob = JobRecord & { payload: Toss | null; cancelRetry?: () => void };
+// Choose which job drives the banner: always prefer a retryable job over an earlier terminal unretryable error,
+// so a >8 MiB / 413 / bad-address failure can never block retrying a later failed job.
+export function pickJobBanner(jobs: readonly JobRecord[]): { retryable: JobRecord | null; note: string; isError: boolean } {
+  const retryable =
+    jobs.find((j) => j.retryable && j.status === 'error') ??
+    jobs.find((j) => j.retryable) ??
+    null;
+  if (retryable) {
+    return { retryable, note: retryable.detail, isError: retryable.status === 'error' };
+  }
+  const latest = jobs.at(-1);
+  if (latest && latest.status === 'error') {
+    return { retryable: null, note: latest.detail, isError: true };
+  }
+  return { retryable: null, note: '', isError: false };
+}
+
+type InternalJob = Omit<JobRecord, 'retryable'> & { payload: Toss | null; cancelRetry?: () => void };
+type EarlyResult = { status: JobStatus; summary: string; lineId?: string; at: number };
 
 export function makeTossQueue(o: {
   door: Door;
@@ -50,21 +69,27 @@ export function makeTossQueue(o: {
   const sendHttp: TossFetch = o.fetch ?? ((url, init) => fetch(url, init));
   const clock = o.clock ?? realClock;
   const now = o.now ?? Date.now;
+  let door: Door = o.door;
   const jobs: InternalJob[] = [];
+  const earlyResults = new Map<string, EarlyResult>();
   let seq = 0;
   let shut = false;
 
-  const snapshot = (): JobRecord[] => jobs.map(({ payload: _p, cancelRetry: _c, ...rest }) => ({ ...rest }));
+  const isFinished = (job: InternalJob) => job.status === 'done' || job.status === 'failed';
+  const isRetryable = (job: InternalJob) =>
+    job.payload !== null && (job.status === 'retry-wait' || job.status === 'error');
+  const snapshot = (): JobRecord[] =>
+    jobs.map(({ payload: _p, cancelRetry: _c, ...rest }) => ({ ...rest, retryable: isRetryable(jobs.find((x) => x.key === rest.key)!) }));
   const emit = () => { if (!shut) o.onChange(snapshot()); };
 
   const headers = () => ({
-    'CF-Access-Client-Id': o.door.clientId,
-    'CF-Access-Client-Secret': o.door.clientSecret,
+    'CF-Access-Client-Id': door.clientId,
+    'CF-Access-Client-Secret': door.clientSecret,
     'content-type': 'application/json',
   });
 
   async function attempt(job: InternalJob): Promise<void> {
-    if (shut || !job.payload) return;
+    if (shut || !job.payload || isFinished(job)) return;
     job.cancelRetry?.();
     job.cancelRetry = undefined;
     job.status = 'sending';
@@ -84,7 +109,7 @@ export function makeTossQueue(o: {
     }
 
     const scheduleRetry = (why: string) => {
-      if (shut || !job.payload) return;
+      if (shut || !job.payload || isFinished(job)) return;
       if (job.attempts >= MAX_AUTO_RETRIES) {
         job.status = 'error';
         job.detail = `${why} Tap Retry to send with the same key.`;
@@ -104,20 +129,31 @@ export function makeTossQueue(o: {
     };
 
     try {
-      const r = await sendHttp(tossUrl(o.door.address), {
+      const r = await sendHttp(tossUrl(door.address), {
         method: 'POST',
         headers: headers(),
         body: serialized,
       });
-      if (shut) return;
+      if (shut || isFinished(job)) return;
       if (r.ok) {
         const j = (await r.json()) as { ok?: unknown; id?: unknown };
+        if (shut || isFinished(job)) return;
         if (j && j.ok === true && typeof j.id === 'string' && j.id) {
           job.id = j.id;
-          job.status = 'accepted';
-          job.detail = 'Accepted by her server. Waiting for result...';
           job.payload = null;   // guard (b): release bytes as soon as server accepts the toss
-          job.updatedAt = now();
+          const early = earlyResults.get(j.id);
+          if (early) {
+            earlyResults.delete(j.id);
+            job.status = early.status;
+            job.summary = early.summary;
+            job.lineId = early.lineId;
+            job.detail = early.status === 'done' ? 'Finished' : 'Job failed';
+            job.updatedAt = early.at;
+          } else {
+            job.status = 'accepted';
+            job.detail = 'Accepted by her server. Waiting for result...';
+            job.updatedAt = now();
+          }
           emit();
           return;
         }
@@ -144,13 +180,14 @@ export function makeTossQueue(o: {
         job.detail = r.status === 404 || r.status === 501
           ? 'Her server does not accept jobs yet.'
           : 'Her server could not read that job.';
+        if (r.status === 400) job.payload = null;
         job.updatedAt = now();
         emit();
         return;
       }
       scheduleRetry(`Her server answered ${r.status}.`);
     } catch (e) {
-      if (shut) return;
+      if (shut || isFinished(job)) return;
       scheduleRetry(`Could not reach her server (${e instanceof Error ? e.message : String(e)}).`);
     }
   }
@@ -158,7 +195,7 @@ export function makeTossQueue(o: {
   return {
     submit(input: TossInput): JobRecord | null {
       if (shut) return null;
-      if (!addressOk(o.door.address)) {
+      if (!addressOk(door.address)) {
         const bad: InternalJob = {
           key: input.key ?? `toss-${now()}-${++seq}`,
           id: null,
@@ -199,50 +236,59 @@ export function makeTossQueue(o: {
       return snapshot().at(-1) ?? null;
     },
 
+    updateDoor(nextDoor: Door) {
+      if (shut) return;
+      door = nextDoor;
+      if (!addressOk(door.address)) return;
+      for (const job of jobs) {
+        if (job.payload && (job.status === 'error' || job.status === 'retry-wait')) {
+          job.cancelRetry?.();
+          job.cancelRetry = undefined;
+          job.attempts = 0;
+          void attempt(job);
+        }
+      }
+    },
+
     retry(key: string): boolean {
       const job = jobs.find((x) => x.key === key);
-      if (!job || !job.payload || job.status === 'sending' || job.status === 'accepted' || job.status === 'done') return false;
+      if (!job || !job.payload || job.status === 'sending' || job.status === 'accepted' || job.status === 'done' || job.status === 'failed') return false;
       void attempt(job);
       return true;
     },
 
     applyJobResult(e: Extract<NeedFromHer, { type: 'job' }>) {
-      const existing = jobs.find((x) => x.id === e.id);
+      const existing = jobs.find((x) => (e.key && x.key === e.key) || x.id === e.id);
       const ts = e.at ?? now();
       if (existing) {
+        existing.cancelRetry?.();
+        existing.cancelRetry = undefined;
+        existing.id = e.id;
+        existing.payload = null;
         existing.status = e.status;
         existing.summary = e.summary;
         existing.lineId = e.lineId;
         existing.detail = e.status === 'done' ? 'Finished' : 'Job failed';
         existing.updatedAt = ts;
+        earlyResults.delete(e.id);
+        emit();
       } else {
-        jobs.push({
-          key: `remote-${e.id}`,
-          id: e.id,
-          kind: 'text',
-          from: 'server',
-          words: '',
-          status: e.status as JobStatus,
-          attempts: 1,
-          detail: e.status === 'done' ? 'Finished' : 'Job failed',
-          summary: e.summary,
-          lineId: e.lineId,
-          createdAt: ts,
-          updatedAt: ts,
-          payload: null,
-        });
+        earlyResults.set(e.id, { status: e.status as JobStatus, summary: e.summary, lineId: e.lineId, at: ts });
       }
-      emit();
     },
 
     applyWipe(lines: readonly string[] | 'all') {
       if (lines === 'all') {
         for (const j of jobs) { j.cancelRetry?.(); j.payload = null; }
         jobs.length = 0;
+        earlyResults.clear();
         emit();
         return;
       }
       const drop = new Set(lines);
+      for (const [id, res] of earlyResults) {
+        if (res.lineId && drop.has(res.lineId)) earlyResults.delete(id);
+      }
       let changed = false;
       for (let i = jobs.length - 1; i >= 0; i--) {
         if (jobs[i].lineId && drop.has(jobs[i].lineId!)) {
@@ -258,6 +304,7 @@ export function makeTossQueue(o: {
 
     close() {
       shut = true;
+      earlyResults.clear();
       for (const job of jobs) {
         job.cancelRetry?.();
         job.cancelRetry = undefined;

@@ -27,12 +27,81 @@ export type NeedFromHer =
   | { type: 'record'; id: string; held: boolean; why?: Why }                               // 10: her record of his yes
   | { type: 'history'; lines: HistoryLine[]; more: boolean }                               // 12: oldest first
   | { type: 'wipe'; id: string; lines: string[] | 'all' }                                  // 13
-  | { type: 'job'; id: string; status: JobStatus; lineId?: string; summary: string; at?: number };   // 15: job result back to the phone
+  | { type: 'job'; id: string; key?: string; status: JobStatus; lineId?: string; summary: string; at?: number };   // 15: job result back to the phone
 
-const NEED_TYPES: readonly string[] = ['hello', 'ask', 'record', 'history', 'wipe', 'job'];
+const WHYS: readonly Why[] = ['changed', 'used', 'late', 'unknown'];
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const isNonEmpty = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
+const isFiniteNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+
+function parseHistoryLine(v: unknown): HistoryLine | null {
+  if (!isObj(v)) return null;
+  if (!isNonEmpty(v.id)) return null;
+  if (v.who !== 'his' && v.who !== 'her') return null;
+  if (typeof v.text !== 'string') return null;
+  if (!isFiniteNum(v.at)) return null;
+  if (v.model !== undefined && typeof v.model !== 'string') return null;
+  return {
+    id: v.id,
+    who: v.who,
+    text: v.text,
+    at: v.at,
+    ...(v.model !== undefined ? { model: v.model } : {}),
+  };
+}
+
 export function parseNeed(data: string): NeedFromHer | null {
   let j: unknown;
   try { j = JSON.parse(data); } catch { return null; }
-  const type = typeof j === 'object' && j !== null ? (j as { type?: unknown }).type : null;
-  return typeof type === 'string' && NEED_TYPES.includes(type) ? (j as NeedFromHer) : null;
+  if (!isObj(j) || typeof j.type !== 'string') return null;
+  switch (j.type) {
+    case 'hello': {
+      if (!Array.isArray(j.abilities) || !j.abilities.every((a) => typeof a === 'string')) return null;
+      return { type: 'hello', abilities: j.abilities };
+    }
+    case 'ask': {
+      if (!isNonEmpty(j.id) || typeof j.action !== 'string' || typeof j.target !== 'string' || typeof j.kind !== 'string' || !isFiniteNum(j.until)) {
+        return null;
+      }
+      return { type: 'ask', id: j.id, action: j.action, target: j.target, kind: j.kind, until: j.until };
+    }
+    case 'record': {
+      if (!isNonEmpty(j.id) || typeof j.held !== 'boolean') return null;
+      if (j.why !== undefined && (typeof j.why !== 'string' || !(WHYS as readonly string[]).includes(j.why))) return null;
+      return { type: 'record', id: j.id, held: j.held, ...(j.why !== undefined ? { why: j.why as Why } : {}) };
+    }
+    case 'history': {
+      if (!Array.isArray(j.lines) || typeof j.more !== 'boolean') return null;
+      const lines: HistoryLine[] = [];
+      for (const raw of j.lines) {
+        const parsed = parseHistoryLine(raw);
+        if (!parsed) return null;
+        lines.push(parsed);
+      }
+      return { type: 'history', lines, more: j.more };
+    }
+    case 'wipe': {
+      if (!isNonEmpty(j.id)) return null;
+      if (j.lines === 'all') return { type: 'wipe', id: j.id, lines: 'all' };
+      if (!Array.isArray(j.lines) || !j.lines.every((id) => isNonEmpty(id))) return null;
+      return { type: 'wipe', id: j.id, lines: j.lines };
+    }
+    case 'job': {
+      if (!isNonEmpty(j.id) || (j.status !== 'done' && j.status !== 'failed') || typeof j.summary !== 'string') return null;
+      if (j.key !== undefined && !isNonEmpty(j.key)) return null;
+      if (j.lineId !== undefined && !isNonEmpty(j.lineId)) return null;
+      if (j.at !== undefined && !isFiniteNum(j.at)) return null;
+      return {
+        type: 'job',
+        id: j.id,
+        ...(j.key !== undefined ? { key: j.key } : {}),
+        status: j.status,
+        ...(j.lineId !== undefined ? { lineId: j.lineId } : {}),
+        summary: j.summary,
+        ...(j.at !== undefined ? { at: j.at } : {}),
+      };
+    }
+    default:
+      return null;
+  }
 }

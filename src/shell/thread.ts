@@ -154,6 +154,29 @@ export function applyWipe(items: readonly ThreadItem[], lines: readonly string[]
   return items.filter((item) => !drop.has(item.id));
 }
 
+// Auto-scroll to bottom only on initial load or when a new message is appended at the tail,
+// never when "Load earlier" prepends older history, wipes items, or adopts a server ID in place.
+export function shouldScrollToEnd(
+  prevItems: readonly ThreadItem[],
+  nextItems: readonly ThreadItem[],
+): boolean {
+  if (nextItems.length === 0) return false;
+  if (prevItems.length === 0) return true;
+  const prevLast = prevItems[prevItems.length - 1];
+  const nextLast = nextItems[nextItems.length - 1];
+  if (prevLast.id === nextLast.id) return false;
+  const prevIds = new Set(prevItems.map((i) => i.id));
+  if (prevIds.has(nextLast.id)) return false;
+  if (
+    prevItems.length === nextItems.length &&
+    prevLast.who === nextLast.who &&
+    prevLast.text === nextLast.text
+  ) {
+    return false;
+  }
+  return true;
+}
+
 export type WayBackFetch = (
   url: string,
   init: { method: 'POST'; headers: Record<string, string> },

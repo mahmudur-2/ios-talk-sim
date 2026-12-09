@@ -21,7 +21,7 @@ import PhoneSound from './modules/sound/index.ts';
 import { FIRST_APPROVAL, makeApproval } from './src/jobs/approval.ts';
 import type { ApprovalController, ApprovalView } from './src/jobs/approval.ts';
 import { makeMediaPicker } from './src/jobs/media.ts';
-import { makeTossQueue } from './src/jobs/toss.ts';
+import { makeTossQueue, pickJobBanner } from './src/jobs/toss.ts';
 import type { JobRecord, TossQueue } from './src/jobs/toss.ts';
 import { FIRST_VOICE_NOTE, makeVoiceNote } from './src/jobs/voice-note.ts';
 import type { VoiceNoteRecorder, VoiceNoteState } from './src/jobs/voice-note.ts';
@@ -32,12 +32,12 @@ import { makePhoneOutside } from './src/outside/phone.ts';
 import { makePhonePush } from './src/push/phone.ts';
 import { PUSH_OFF, makePush } from './src/push/push.ts';
 import type { PushController, PushView } from './src/push/push.ts';
-import { keychain } from './src/shell/keychain.ts';
+import { keychain, pushKeychain } from './src/shell/keychain.ts';
 import { addressOk } from './src/shell/shell.ts';
 import type { Door } from './src/shell/shell.ts';
 import { FIRST_VIEW, makeTalk, oldSound } from './src/shell/talk.ts';
 import type { Talk, View as TalkView } from './src/shell/talk.ts';
-import { FIRST_THREAD, canShow, formatStamp } from './src/shell/thread.ts';
+import { FIRST_THREAD, canShow, formatStamp, shouldScrollToEnd } from './src/shell/thread.ts';
 import type { ThreadItem, ThreadView } from './src/shell/thread.ts';
 import { makePhoneSound } from './src/sound/phone.ts';
 import { shareSound } from './src/sound/share.ts';
@@ -51,6 +51,7 @@ import { useReduceMotion } from './src/ui/useReduceMotion.ts';
 
 // T15 (A5): readable behind the lock after the first unlock, until the next restart; never moved to another device
 const kept = keychain(SecureStore);
+const pushKept = pushKeychain(SecureStore);
 const BUILD = process.env.EXPO_PUBLIC_BUILD || 'none';   // the build's short commit id, given by the workflow at build time
 const EMPTY: Door = { address: '', clientId: '', clientSecret: '' };
 // React Native's WebSocket takes the headers as its third argument
@@ -105,7 +106,7 @@ export default function App() {
   const approvalCtrl = useRef<ApprovalController | null>(null);
   const recorder = useRef<VoiceNoteRecorder | null>(null);
   const listRef = useRef<FlatList<ThreadItem> | null>(null);
-  const prevLen = useRef(0);
+  const prevItems = useRef<readonly ThreadItem[]>([]);
 
   const scheme = useColorScheme();
   const mode = resolveMode(themeId, scheme);
@@ -135,29 +136,45 @@ export default function App() {
     return () => { recorder.current = null; rec.close(); setVoiceNote(FIRST_VOICE_NOTE); };
   }, []);
 
+  const syncJobsToTalk = (nextJobs: readonly JobRecord[], target: Talk | null) => {
+    for (const job of nextJobs) {
+      if (job.status === 'sending' || job.status === 'retry-wait' || job.status === 'accepted' || job.status === 'done' || job.status === 'failed') {
+        const label = job.kind === 'picture' ? 'Screenshot' : job.kind === 'ramble' ? 'Voice note' : 'Job';
+        target?.appendItem({
+          id: `job-${job.key}`,
+          who: 'his',
+          text: job.words ? `${label}: ${job.words}` : `${label} handed to her`,
+          at: job.createdAt,
+          origin: 'job',
+          ...(job.id ? { jobId: job.id } : {}),
+          jobStatus: job.status,
+        });
+      }
+    }
+  };
+
+  useEffect(() => () => {
+    toss.current?.close();
+    toss.current = null;
+    push.current?.close();
+    push.current = null;
+  }, []);
+
   useEffect(() => {
     if (!door) return;
     let talkRef: Talk | null = null;
-    const queue = makeTossQueue({
-      door,
-      onChange: (nextJobs) => {
-        setJobs(nextJobs);
-        for (const job of nextJobs) {
-          if (job.status === 'sending' || job.status === 'retry-wait' || job.status === 'accepted' || job.status === 'done' || job.status === 'failed') {
-            const label = job.kind === 'picture' ? 'Screenshot' : job.kind === 'ramble' ? 'Voice note' : 'Job';
-            talkRef?.appendItem({
-              id: `job-${job.key}`,
-              who: 'his',
-              text: job.words ? `${label}: ${job.words}` : `${label} handed to her`,
-              at: job.createdAt,
-              origin: 'job',
-              ...(job.id ? { jobId: job.id } : {}),
-              jobStatus: job.status,
-            });
-          }
-        }
-      },
-    });
+    if (!toss.current) {
+      toss.current = makeTossQueue({
+        door,
+        onChange: (nextJobs) => {
+          setJobs(nextJobs);
+          syncJobsToTalk(nextJobs, talk.current);
+        },
+      });
+    } else {
+      toss.current.updateDoor(door);
+    }
+    const queue = toss.current;
     const appApproval = makeApproval({
       send: (j) => talkRef?.sendNeed(j) ?? false,
       onChange: setApproval,
@@ -168,6 +185,7 @@ export default function App() {
       sound: talkSound,
       outside,
       canTalk: () => !recorder.current?.isActive(),
+      onRestoreText: (unsent) => setText((cur) => (cur.trim() ? cur : unsent)),
       show: setView,
       onThread: setThread,
       onNeed: (e) => {
@@ -178,49 +196,48 @@ export default function App() {
       front: AppState.currentState === 'active',
     });
     talkRef = t;
-    const app = AppState.addEventListener('change', (s) => t.front(s === 'active'));   // T10, T14
+    const app = AppState.addEventListener('change', (s) => {
+      const active = s === 'active';
+      t.front(active);   // T10, T14
+      if (active) void push.current?.flushPendingDeletes();
+    });
     talk.current = t;
-    toss.current = queue;
     approvalCtrl.current = appApproval;
+    syncJobsToTalk(queue.list(), t);
     return () => {
       talk.current = null;
-      toss.current = null;
       approvalCtrl.current = null;
       app.remove();
-      queue.close();
       appApproval.reset();
       t.close();
       setView(FIRST_VIEW);
       setThread(FIRST_THREAD);
-      setJobs([]);
       setApproval(FIRST_APPROVAL);
     };
   }, [door?.address, door?.clientId, door?.clientSecret]);
 
   useEffect(() => {
     if (!door) return;
-    const p = makePush({
-      door,
-      port: pushPort,
-      enabled: Boolean(door.push),
-      show: setPushView,
-      onNotice: (n) => setPushNotice([n.title, n.body].filter(Boolean).join(': ')),
-    });
-    push.current = p;
-    return () => { push.current = null; p.close(); setPushView(PUSH_OFF); };
-  }, [door?.address, door?.clientId, door?.clientSecret]);
+    if (!push.current) {
+      push.current = makePush({
+        door,
+        port: pushPort,
+        enabled: Boolean(door.push),
+        store: pushKept,
+        show: setPushView,
+        onNotice: (n) => setPushNotice([n.title, n.body].filter(Boolean).join(': ')),
+      });
+    } else {
+      void push.current.update(door, Boolean(door.push));
+    }
+  }, [door?.address, door?.clientId, door?.clientSecret, Boolean(door?.push)]);
 
   useEffect(() => {
-    if (!door || !push.current) return;
-    void push.current.setEnabled(Boolean(door.push));
-  }, [Boolean(door?.push)]);
-
-  useEffect(() => {
-    if (thread.items.length > prevLen.current && thread.items.length > 0) {
+    if (shouldScrollToEnd(prevItems.current, thread.items)) {
       listRef.current?.scrollToEnd({ animated: !reduceMotion });
     }
-    prevLen.current = thread.items.length;
-  }, [thread.items.length, reduceMotion]);
+    prevItems.current = thread.items;
+  }, [thread.items, reduceMotion]);
 
   const chooseTheme = (id: ThemeId) => {
     setThemeId(themeStore.save(id));
@@ -304,8 +321,9 @@ export default function App() {
   };
 
   const wayBackNote = thread.wayBack.detail || wayBackHint;
-  const retryableJob = jobs.find((j) => j.status === 'retry-wait' || j.status === 'error');
-  const activeJobNote = voiceNote.detail || jobHint || (retryableJob ? retryableJob.detail : '');
+  const jobBanner = pickJobBanner(jobs);
+  const retryableJob = jobBanner.retryable;
+  const activeJobNote = voiceNote.detail || jobHint || jobBanner.note;
 
   return (
     <View style={page} testID="app.root">
@@ -402,6 +420,7 @@ export default function App() {
         data={thread.items}
         keyExtractor={(item) => item.id}
         renderItem={renderItem}
+        maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
         ListHeaderComponent={thread.more ? (
           <MotionButton
             testID="thread.earlier"
@@ -419,7 +438,7 @@ export default function App() {
 
       {activeJobNote !== '' && (
         <GlassSurface role="notif" theme={theme} colors={c} mode={mode} style={styles.jobBanner}>
-          <Text testID="job.status" style={[styles.small, { color: retryableJob?.status === 'error' ? c.badInk : c.signalInk, flex: 1 }]}>
+          <Text testID="job.status" style={[styles.small, { color: jobBanner.isError ? c.badInk : c.signalInk, flex: 1 }]}>
             {activeJobNote}
           </Text>
           {retryableJob && (

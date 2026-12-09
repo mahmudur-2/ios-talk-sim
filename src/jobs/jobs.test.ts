@@ -24,7 +24,7 @@ import { FIRST_APPROVAL, makeApproval } from './approval.ts';
 import type { ApprovalView } from './approval.ts';
 import { base64ToBytes, bytesToBase64 } from './base64.ts';
 import { makeMediaPicker } from './media.ts';
-import { MAX_AUTO_RETRIES, TOSS_MAX_BYTES, makeTossQueue } from './toss.ts';
+import { MAX_AUTO_RETRIES, TOSS_MAX_BYTES, makeTossQueue, pickJobBanner } from './toss.ts';
 import type { JobRecord, TossFetch } from './toss.ts';
 import { FIRST_VOICE_NOTE, makeVoiceNote } from './voice-note.ts';
 import type { VoiceNoteState } from './voice-note.ts';
@@ -530,4 +530,132 @@ test('BLOCKER shared sound: even on a raw single-listener Sound port, voice note
   assert.equal(bins.length, 1, 'makeTalk re-attaches sound listener on open so frames still arrive');
   rec.close();
   talk.close();
+});
+
+test('MAJOR toss race: WS job result arriving before HTTP retry matches by client key and never duplicates or sticks in accepted', async () => {
+  const { clock, tick } = fakeClock();
+  let resolveHttp: ((r: { ok: boolean; status: number; json(): Promise<unknown> }) => void) | null = null;
+  let calls = 0;
+  const flakyFetch: TossFetch = async () => {
+    calls++;
+    if (calls === 1) throw new Error('dropped HTTP reply after server accept');
+    return new Promise((resolve) => { resolveHttp = resolve; });
+  };
+  const q = makeTossQueue({ door: DOOR, fetch: flakyFetch, clock, now: () => 1000, onChange: () => {} });
+
+  // 1. Key-matched early WS result during retry-wait & while retry HTTP is in flight
+  const job = q.submit({ key: 'k-race', kind: 'picture', from: 'iphone-screenshot', words: 'urgent', body: 'aGVsbG8=' })!;
+  await flush();
+  assert.equal(q.list()[0].status, 'retry-wait');
+  tick(FIRST_WAIT_MS); // starts attempt #2 (in-flight)
+  assert.equal(q.list()[0].status, 'sending');
+
+  // WS job result arrives with client key BEFORE HTTP retry #2 resolves
+  q.applyJobResult({ type: 'job', id: 't1', key: 'k-race', status: 'done', lineId: 'l8', summary: 'Finished early', at: 2000 });
+  assert.equal(q.list().length, 1, 'no duplicate remote-t1 record created');
+  assert.equal(q.list()[0].key, job.key);
+  assert.equal(q.list()[0].id, 't1');
+  assert.equal(q.list()[0].status, 'done');
+
+  // Now the in-flight HTTP retry #2 finally replies 200 { ok: true, id: 't1' } -> must NOT revert status to 'accepted'
+  resolveHttp!({ ok: true, status: 200, json: async () => ({ ok: true, id: 't1' }) });
+  await flush();
+  assert.equal(q.list().length, 1);
+  assert.equal(q.list()[0].status, 'done', 'late HTTP reply does not regress done back to accepted');
+
+  // 2. Fallback when server omits `key` on WS job result before HTTP reply resolves
+  let resolveHttp2: ((r: { ok: boolean; status: number; json(): Promise<unknown> }) => void) | null = null;
+  const q2 = makeTossQueue({
+    door: DOOR,
+    clock,
+    now: () => 3000,
+    fetch: async () => new Promise((resolve) => { resolveHttp2 = resolve; }),
+    onChange: () => {},
+  });
+  q2.submit({ key: 'k-nokey', kind: 'text', from: 'share', words: 'hi', body: 'YWJj' });
+  q2.applyJobResult({ type: 'job', id: 't2', status: 'done', lineId: 'l9', summary: 'Done without key', at: 3500 });
+  assert.equal(q2.list().length, 1, 'early result without key does not add duplicate remote-t2 You record');
+  resolveHttp2!({ ok: true, status: 200, json: async () => ({ ok: true, id: 't2' }) });
+  await flush();
+  assert.equal(q2.list().length, 1);
+  assert.equal(q2.list()[0].id, 't2');
+  assert.equal(q2.list()[0].status, 'done', 'reconciles buffered early result instead of sticking in accepted');
+  q.close();
+  q2.close();
+});
+
+test('MAJOR unretryable failed job never blocks retry of a later retryable job', async () => {
+  const { clock, tick } = fakeClock();
+  let failServer = true;
+  const q = makeTossQueue({
+    door: DOOR,
+    clock,
+    now: () => 1000,
+    fetch: async () => {
+      if (failServer) return { ok: false, status: 503, json: async () => ({ error: 'down' }) };
+      return { ok: true, status: 200, json: async () => ({ ok: true, id: 't2' }) };
+    },
+    onChange: () => {},
+  });
+
+  // First job fails terminally (>8 MiB -> unretryable)
+  q.submit({ key: 'k-huge', kind: 'picture', from: 'iphone-screenshot', words: '', body: 'x'.repeat(TOSS_MAX_BYTES + 1) });
+  await flush();
+  // Second job fails transiently and exhausts auto-retries (retryable!)
+  const second = q.submit({ key: 'k-ok', kind: 'ramble', from: 'iphone-voice-note', words: 'retry me', body: 'UklGRg==' })!;
+  await flush();
+  for (let i = 0; i < MAX_AUTO_RETRIES; i++) { tick(30_000); await flush(); }
+
+  const list = q.list();
+  assert.equal(list[0].retryable, false, 'oversized job is marked unretryable');
+  assert.equal(list[1].retryable, true, 'transiently failed job is marked retryable');
+
+  const banner = pickJobBanner(list);
+  assert.equal(banner.retryable?.key, second.key, 'banner selects later retryable job, not earlier unretryable job');
+
+  // When only an unretryable error exists, no Retry button is offered
+  const onlyHuge = pickJobBanner([list[0]]);
+  assert.equal(onlyHuge.retryable, null);
+  assert.equal(onlyHuge.isError, true);
+
+  failServer = false;
+  assert.equal(q.retry(banner.retryable!.key), true);
+  await flush();
+  assert.equal(q.list()[1].status, 'accepted');
+  q.close();
+});
+
+test('MAJOR saving Settings (updateDoor) preserves unaccepted jobs and retries with updated credentials', async () => {
+  const { clock } = fakeClock();
+  const seenKeys: string[] = [];
+  const seenSecrets: string[] = [];
+  const q = makeTossQueue({
+    door: { ...DOOR, clientSecret: 'old-bad-secret' },
+    clock,
+    now: () => 1000,
+    fetch: async (_url, init) => {
+      seenKeys.push((JSON.parse(init.body) as { key: string }).key);
+      seenSecrets.push(init.headers['CF-Access-Client-Secret']);
+      if (init.headers['CF-Access-Client-Secret'] !== 'good-secret') {
+        return { ok: false, status: 403, json: async () => ({ error: 'refused' }) };
+      }
+      return { ok: true, status: 200, json: async () => ({ ok: true, id: 't-fixed' }) };
+    },
+    onChange: () => {},
+  });
+
+  const submitted = q.submit({ key: 'k-403', kind: 'picture', from: 'iphone-screenshot', words: 'keep me', body: 'aGVsbG8=' })!;
+  await flush();
+  assert.equal(q.list()[0].status, 'error');
+
+  // Updating door credentials keeps the unaccepted job and retries it with the exact same key
+  q.updateDoor({ ...DOOR, clientSecret: 'good-secret' });
+  await flush();
+  assert.equal(q.list().length, 1, 'unaccepted job preserved across Settings save');
+  assert.equal(q.list()[0].key, submitted.key);
+  assert.equal(q.list()[0].status, 'accepted');
+  assert.equal(q.list()[0].id, 't-fixed');
+  assert.deepEqual(seenKeys, ['k-403', 'k-403'], 'exact same idempotency key reused');
+  assert.deepEqual(seenSecrets, ['old-bad-secret', 'good-secret']);
+  q.close();
 });

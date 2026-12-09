@@ -172,6 +172,8 @@ export function makeTalkLine(o: TalkLineOptions) {
     played(p: Piece) { if (p.turn === turn && unplayed.delete(key(p))) tell(p.id); },
     // rows 10, 12, 13: send a needs-protocol message (yes/no/history/dropped) on the same /companion/voice socket
     need: (j: NeedToHer) => put(j),
+    // force-close a wedged socket (same path as DEAD_MS) so live state resets and the line reconnects
+    cut,
   };
 }
 export type TalkLine = ReturnType<typeof makeTalkLine>;

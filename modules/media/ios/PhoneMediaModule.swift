@@ -16,9 +16,11 @@ private final class PickerSession: NSObject, PHPickerViewControllerDelegate, UIA
   }
 
   private func finish(_ result: [String: Any]) {
-    guard let cb = done else { return }
-    done = nil
-    DispatchQueue.main.async { cb(result) }
+    DispatchQueue.main.async {
+      guard let cb = self.done else { return }
+      self.done = nil
+      cb(result)
+    }
   }
 
   func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {

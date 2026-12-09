@@ -14,7 +14,7 @@ import { makeStub } from '../talk/door-stub.ts';
 import type { NeedCounts } from '../talk/door-stub.ts';
 import type { PushEnableResult, PushEvent, PushNotice, PushPort } from './port.ts';
 import { makePush } from './push.ts';
-import type { PushFetch, PushView } from './push.ts';
+import type { PushFetch, PushStore, PushStoreState, PushView } from './push.ts';
 
 const DOOR: Door = { address: 'https://door.example', clientId: 'made-up-id.access', clientSecret: 'made-up-secret' };
 const TOK1 = 'a1b2c3d4'.repeat(8);
@@ -197,4 +197,114 @@ test('modules/push config resolves PhonePushModule and PhonePushSubscriber throu
   assert.deepEqual(resolved.swiftModuleNames, ['PhonePush']);
   assert.deepEqual(resolved.modules, [{ name: null, class: 'PhonePushModule' }]);
   assert.deepEqual(resolved.appDelegateSubscribers, ['PhonePushSubscriber']);
+});
+
+test('MAJOR push unregister: works across address change, offline retry, and app restart before POST', async () => {
+  const DOOR_B: Door = { address: 'https://door-b.example', clientId: 'made-up-b.access', clientSecret: 'made-up-b-secret' };
+  let persisted: PushStoreState | null = null;
+  const fakeStore: PushStore = {
+    async read() { return persisted ? JSON.parse(JSON.stringify(persisted)) : null; },
+    async write(v) { persisted = JSON.parse(JSON.stringify(v)); },
+  };
+
+  // 1. Changing address while toggling Push OFF disables APNs AND sends DELETE to OLD doorA
+  const p1 = fakePort({ token: TOK1 });
+  const http1 = fakeFetch();
+  const c1 = makePush({
+    door: DOOR,
+    port: p1.port,
+    enabled: true,
+    store: fakeStore,
+    fetch: http1.fn,
+    show: () => {},
+  });
+  await flush();
+  assert.equal(http1.calls.length, 1);
+
+  await c1.update(DOOR_B, false);
+  assert.equal(p1.calls.includes('disable'), true, 'APNs disabled when toggling OFF with new address');
+  assert.equal(http1.calls.length, 2);
+  assert.deepEqual(
+    [http1.calls[1].method, http1.calls[1].url, http1.calls[1].headers['CF-Access-Client-Id'], http1.calls[1].body],
+    ['DELETE', 'https://door.example/companion/push', DOOR.clientId, JSON.stringify({ platform: 'ios', token: TOK1 })],
+    'DELETE sent to old door with old credentials',
+  );
+  c1.close();
+
+  // 2. Toggle OFF while offline -> persists pending delete -> completes after restart when back online
+  persisted = null;
+  const p2 = fakePort({ token: TOK1 });
+  let offline = false;
+  const http2 = fakeFetch(async () => {
+    if (offline) throw new Error('offline');
+    return { ok: true, status: 200 };
+  });
+  const c2 = makePush({
+    door: DOOR,
+    port: p2.port,
+    enabled: true,
+    store: fakeStore,
+    fetch: http2.fn,
+    show: () => {},
+  });
+  await flush();
+  assert.equal(http2.calls.length, 1);
+
+  offline = true;
+  await c2.setEnabled(false);
+  assert.equal(p2.calls.includes('disable'), true);
+  c2.close(); // app killed while offline!
+
+  // Restart with push OFF and network back online -> drains persisted DELETE without calling enable() or POST
+  const p3 = fakePort();
+  const http3 = fakeFetch();
+  const c3 = makePush({
+    door: DOOR_B,
+    port: p3.port,
+    enabled: false,
+    store: fakeStore,
+    fetch: http3.fn,
+    show: () => {},
+  });
+  await flush();
+  await flush();
+  assert.deepEqual(p3.calls, [], 'restart with push OFF never calls enable()');
+  assert.equal(http3.calls.length, 1, 'persisted DELETE sent on restart');
+  assert.deepEqual(
+    [http3.calls[0].method, http3.calls[0].url, http3.calls[0].headers['CF-Access-Client-Id'], http3.calls[0].body],
+    ['DELETE', 'https://door.example/companion/push', DOOR.clientId, JSON.stringify({ platform: 'ios', token: TOK1 })],
+  );
+  c3.close();
+
+  // 3. Restart while Push ON, then turn Push OFF BEFORE POST succeeds on new launch -> still DELETEs persisted registration
+  persisted = null;
+  const p4 = fakePort({ token: TOK2 });
+  const http4 = fakeFetch();
+  const c4 = makePush({
+    door: DOOR,
+    port: p4.port,
+    enabled: true,
+    store: fakeStore,
+    fetch: http4.fn,
+    show: () => {},
+  });
+  await flush();
+  c4.close();
+
+  // Launch 2: APNs hasn't delivered token yet (no POST yet), user immediately toggles OFF
+  const p5 = fakePort({ token: null });
+  const http5 = fakeFetch();
+  const c5 = makePush({
+    door: DOOR,
+    port: p5.port,
+    enabled: true,
+    store: fakeStore,
+    fetch: http5.fn,
+    show: () => {},
+  });
+  await c5.setEnabled(false);
+  assert.equal(p5.calls.includes('disable'), true);
+  assert.equal(http5.calls.length, 1);
+  assert.deepEqual([http5.calls[0].method, http5.calls[0].body], ['DELETE', JSON.stringify({ platform: 'ios', token: TOK2 })]);
+  c5.close();
 });
