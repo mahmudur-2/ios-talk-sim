@@ -59,50 +59,87 @@ export function formatDayHeading(at: number): string {
 // Guard (a): way-back is always shown, announced or not; every other ability requires her hello list.
 export const canShow = (ability: string, thread: Pick<ThreadView, 'abilities'>): boolean => shown(ability, thread.abilities);
 
+export const isProvisionalLiveId = (id: string): boolean => /^live-\d+$/.test(id);
+
 export function oldestHistoryId(items: readonly ThreadItem[]): string | undefined {
-  return items.find((item) => item.origin === 'history')?.id;
+  return items.find((item) => !isProvisionalLiveId(item.id) && !item.id.startsWith('job-'))?.id;
 }
 
 // Merge server history lines (oldest first) into the in-memory thread without duplicates or wiped lines.
+// - Live turns that already adopted server IDs merge cleanly by ID (preserving their origin).
+// - Provisional `live-*` items are reconciled against incoming server history (or dropped when
+//   `replaceProvisional` is set on a fresh reconnect history sync, keeping only still-pending streaming turns).
 export function mergeHistory(
   current: readonly ThreadItem[],
   incoming: readonly HistoryLine[],
   wipedIds: ReadonlySet<string> = new Set(),
+  opts: { replaceProvisional?: boolean } = {},
 ): ThreadItem[] {
-  const fresh: ThreadItem[] = incoming
-    .filter((line) => !wipedIds.has(line.id))
-    .map((line) => ({
-      id: line.id,
-      who: line.who,
-      text: line.text,
-      at: line.at,
-      origin: 'history' as const,
-      ...(line.model ? { model: line.model } : {}),
-    }));
+  const serverMap = new Map<string, ThreadItem>();
+  const provisional: ThreadItem[] = [];
+  const localJobs: ThreadItem[] = [];
 
-  const seen = new Set<string>();
-  const historyMap = new Map<string, ThreadItem>();
-  const live: ThreadItem[] = [];
-
-  for (const item of fresh) {
-    historyMap.set(item.id, item);
-  }
   for (const item of current) {
     if (wipedIds.has(item.id)) continue;
-    if (item.origin === 'history') {
-      if (!historyMap.has(item.id)) historyMap.set(item.id, item);
+    if (isProvisionalLiveId(item.id)) {
+      provisional.push(item);
+    } else if (item.id.startsWith('job-')) {
+      localJobs.push(item);
     } else {
-      live.push(item);
+      serverMap.set(item.id, item);
     }
   }
 
-  const orderedHistory = [...historyMap.values()].sort((a, b) => {
+  const freshLines = incoming.filter((line) => !wipedIds.has(line.id));
+  for (const line of freshLines) {
+    const existing = serverMap.get(line.id);
+    if (existing) {
+      serverMap.set(line.id, {
+        ...existing,
+        who: line.who,
+        text: line.text,
+        at: line.at,
+        pending: false,
+        ...(line.model ? { model: line.model } : {}),
+      });
+    } else {
+      serverMap.set(line.id, {
+        id: line.id,
+        who: line.who,
+        text: line.text,
+        at: line.at,
+        origin: 'history',
+        ...(line.model ? { model: line.model } : {}),
+      });
+    }
+  }
+
+  let keptProvisional: ThreadItem[];
+  if (opts.replaceProvisional) {
+    keptProvisional = provisional.filter((item) => item.pending === true);
+  } else {
+    const usedIncoming = new Set<number>();
+    keptProvisional = provisional.filter((item) => {
+      if (item.pending) return true;
+      const idx = freshLines.findIndex(
+        (line, k) => !usedIncoming.has(k) && line.who === item.who && line.text.trim() === item.text.trim(),
+      );
+      if (idx >= 0) {
+        usedIncoming.add(idx);
+        return false;
+      }
+      return true;
+    });
+  }
+
+  const orderedServer = [...serverMap.values()].sort((a, b) => {
     if (a.at !== b.at) return a.at - b.at;
     return a.id.localeCompare(b.id, undefined, { numeric: true });
   });
 
+  const seen = new Set<string>();
   const out: ThreadItem[] = [];
-  for (const item of [...orderedHistory, ...live]) {
+  for (const item of [...orderedServer, ...keptProvisional, ...localJobs]) {
     if (seen.has(item.id)) continue;
     seen.add(item.id);
     out.push(item);

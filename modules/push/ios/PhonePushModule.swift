@@ -10,7 +10,7 @@ import UIKit
 import UserNotifications
 import os
 
-private struct PushNoticePayload: Sendable {
+struct PushNoticePayload: Sendable {
   let id: String
   let title: String
   let body: String
@@ -21,13 +21,13 @@ private struct PushNoticePayload: Sendable {
   }
 }
 
-private struct PushState: Sendable {
-  var token: String?
-  var opened: PushNoticePayload?
-}
+enum PushBridge {
+  private struct PushState: Sendable {
+    var token: String?
+    var opened: PushNoticePayload?
+  }
 
-public enum PushBridge {
-  static let state = OSAllocatedUnfairLock(initialState: PushState())
+  private static let state = OSAllocatedUnfairLock(initialState: PushState())
   static let tokenNotification = Notification.Name("phone-push-token")
   static let errorNotification = Notification.Name("phone-push-error")
   static let noticeNotification = Notification.Name("phone-push-notice")

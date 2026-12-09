@@ -24,11 +24,11 @@ export type ToHer =
 // her -> phone (each 'audio' line is followed by one binary frame of 16-bit mono PCM)
 export type FromHer =
   | { type: 'state'; state: HerState; keep?: boolean }
-  | { type: 'heard'; text: string }
-  | { type: 'sentence'; id: number; text: string; filler: boolean }
+  | { type: 'heard'; text: string; lineId?: string }
+  | { type: 'sentence'; id: number; text: string; filler: boolean; lineId?: string }
   | { type: 'audio'; id: number; seq: number; sampleRate: number }
-  | ({ type: 'done'; costUsd?: number; model?: string; engine?: string } & Partial<Counts>)
-  | ({ type: 'error'; code: ErrorCode } & Partial<Counts>);
+  | ({ type: 'done'; costUsd?: number; model?: string; engine?: string; lineId?: string; hisLineId?: string; herLineId?: string } & Partial<Counts>)
+  | ({ type: 'error'; code: ErrorCode; lineId?: string; hisLineId?: string; herLineId?: string } & Partial<Counts>);
 
 const TYPES: readonly string[] = ['state', 'heard', 'sentence', 'audio', 'done', 'error'];
 export function parseLine(data: string): FromHer | null {

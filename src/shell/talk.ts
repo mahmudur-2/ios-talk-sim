@@ -8,7 +8,7 @@
 // - End, her errors, a call, the earbuds gone, 30 s with no start taken: the talk closes, with its note (T7, T9, T11 c, T12).
 // - Her state on the screen comes from her lines of a turn of this talk; idle while her sound still plays shows speaking.
 import type { Outside } from '../outside/port.ts';
-import type { Sound } from '../sound/port.ts';
+import type { Sound, SoundEvent } from '../sound/port.ts';
 import { MAX_FRAME } from '../talk/lines.ts';
 import type { ErrorCode, Out } from '../talk/lines.ts';
 import type { NeedFromHer, NeedToHer } from '../talk/needs.ts';
@@ -16,7 +16,7 @@ import { FIRST_WAIT_MS, MAX_WAIT_MS, makeTalkLine, realClock } from '../talk/tal
 import type { Clock, Connect, Piece, TalkEvent } from '../talk/talk-line.ts';
 import { FIRST, step } from './shell.ts';
 import type { Door, Screen } from './shell.ts';
-import { FIRST_WAY_BACK, HISTORY_PAGE, applyWipe, callWayBack, mergeHistory, oldestHistoryId } from './thread.ts';
+import { FIRST_WAY_BACK, HISTORY_PAGE, applyWipe, callWayBack, isProvisionalLiveId, mergeHistory, oldestHistoryId } from './thread.ts';
 import type { ThreadItem, ThreadView, TurnOrigin, WayBackFetch, WayBackState } from './thread.ts';
 
 export const RATE = 16_000;          // his sound: 16 kHz (the sound port)
@@ -53,6 +53,7 @@ export function makeTalk(o: {
   show: (v: View) => void;
   onThread?: (t: ThreadView) => void;
   onNeed?: (e: NeedFromHer) => void;
+  canTalk?: () => boolean;
   clock?: Clock;
   now?: () => number;
   historyLimit?: number;
@@ -69,10 +70,46 @@ export function makeTalk(o: {
   let pending: string | null = null;   // a typed line waiting for her listening when sent with no voice talk open
   let retry: (() => void) | undefined, patience: (() => void) | undefined;
   // unified thread state (memory only per guard (b): history, live typed/spoken turns, wipes, abilities, way-back)
-  let items: ThreadItem[] = [], more = false, loadingHistory = false;
+  let items: ThreadItem[] = [], more = false, loadingHistory = false, historySync: 'none' | 'latest' | 'earlier' = 'none';
   let abilities: string[] | null = null, wayBackState: WayBackState = FIRST_WAY_BACK;
   const wipedIds = new Set<string>();
-  let liveSeq = 0, turnOrigin: TurnOrigin = 'spoken', turnHisId: string | null = null, turnHerId: string | null = null;
+  let liveSeq = 0, turnOrigin: TurnOrigin = 'spoken';
+  let turnHisId: string | null = null, turnHerId: string | null = null;
+  let lastHisId: string | null = null, lastHerId: string | null = null;
+  let unSound: (() => void) | null = null;
+
+  const onSound = (e: SoundEvent) => {
+    if (talk !== 'on') return;
+    if (e.type === 'frame') { line.frame(e.pcm); return; }
+    if (e.type === 'taken') return close(N8);
+    if (e.type === 'out') { out = e.out; if (e.lost) close(N13); return; }
+    const i = playing.findIndex((p) => p.turn === e.turn && p.id === e.id && p.seq === e.seq);
+    if (i < 0) return;   // a piece that was halted
+    const [p] = playing.splice(i, 1);
+    if (e.type === 'ended') line.played(p);
+    settle();
+  };
+
+  function adoptServerId(oldId: string | null, serverId: string | undefined): string | null {
+    if (!oldId || !serverId || oldId === serverId) return oldId;
+    if (wipedIds.has(serverId)) {
+      items = items.filter((item) => item.id !== oldId);
+      if (turnHisId === oldId) turnHisId = null;
+      if (turnHerId === oldId) turnHerId = null;
+      if (lastHisId === oldId) { screen = { ...screen, his: '' }; lastHisId = null; }
+      if (lastHerId === oldId) { screen = { ...screen, her: [] }; lastHerId = null; }
+      return null;
+    }
+    const hadServer = items.some((item) => item.id === serverId);
+    items = hadServer
+      ? items.filter((item) => item.id !== oldId)
+      : items.map((item) => (item.id === oldId ? { ...item, id: serverId } : item));
+    if (turnHisId === oldId) turnHisId = serverId;
+    if (turnHerId === oldId) turnHerId = serverId;
+    if (lastHisId === oldId) lastHisId = serverId;
+    if (lastHerId === oldId) lastHerId = serverId;
+    return serverId;
+  }
 
   const shown = () => (screen.state === 'idle' && playing.some((p) => p.id > 0) ? 'speaking' : screen.state);
   const draw = () => { if (!shut) o.show({ ...screen, state: shown(), note }); };
@@ -103,7 +140,7 @@ export function makeTalk(o: {
   function close(n: string) {
     if (talk === 'off') return;
     if (mine() && line.stop()) turn = 'stopped';
-    if (talk === 'on') { playing = []; o.sound.close(); }   // an open that has not come back yet is closed when it comes (open)
+    if (talk === 'on') { unSound?.(); unSound = null; playing = []; o.sound.close(); }   // an open that has not come back yet is closed when it comes (open)
     talk = 'off'; note = n; mic = false;
     retry?.(); retry = undefined;
     screen = { ...screen, state: 'idle' };
@@ -113,13 +150,21 @@ export function makeTalk(o: {
   async function open() {   // T1
     if (!front) { kept = true; return; }   // T10: a talk never opens while the app is not in front; the press acts when it is
     if (opening) return;
+    if (o.canTalk && !o.canTalk()) { note = 'Finish or cancel the voice note before starting a talk.'; draw(); return; }
     talk = 'opening'; opening = true; note = '';
     draw();
     const r = await o.sound.open();
     opening = false;
     if (talk !== 'opening') { if (r.ok) o.sound.close(); return; }   // End came while the sound opened
-    if (!r.ok) { talk = 'off'; note = r.why === 'microphone' ? N9 : N10; draw(); return; }
+    if (!r.ok) {
+      talk = 'off';
+      note = r.why === 'microphone' ? N9 : r.why === 'busy' ? 'Finish or cancel the voice note before starting a talk.' : N10;
+      draw();
+      return;
+    }
     talk = 'on'; out = r.out; turns = 0; busy = 0;
+    unSound?.();
+    unSound = o.sound.listen(onSound);
     if (turn === 'stopped') note = N2;   // her old answer still ends: the start waits for her done of it
     settle();
   }
@@ -127,17 +172,32 @@ export function makeTalk(o: {
   // her end of a turn: done, or an error
   function ended(e: Extract<TalkEvent, { type: 'done' | 'error' }>) {
     const asked = mine();
-    const herId = turnHerId;
+    let hisId = turnHisId;
+    let herId = turnHerId;
+    let threadChanged = false;
+    if (e.hisLineId && hisId && e.hisLineId !== hisId) {
+      hisId = adoptServerId(hisId, e.hisLineId);
+      threadChanged = true;
+    }
+    const nextHerServerId = e.herLineId ?? e.lineId;
+    if (nextHerServerId && herId && nextHerServerId !== herId) {
+      herId = adoptServerId(herId, nextHerServerId);
+      threadChanged = true;
+    }
     turn = 'none';
     pending = null;
     turnHisId = null;
     turnHerId = null;
-    if (!asked) return;   // the end of a turn he stopped
+    if (!asked) {
+      if (threadChanged) drawThread();
+      return;   // the end of a turn he stopped
+    }
     if (herId) {
       const model = e.type === 'done' ? e.model : undefined;
       items = items.map((item) => (item.id === herId ? { ...item, pending: false, ...(model ? { model } : {}) } : item));
-      drawThread();
+      threadChanged = true;
     }
+    if (threadChanged) drawThread();
     screen = { ...screen, state: 'idle' };
     if (e.type === 'done') return;
     if (talk !== 'on') { note = e.code === 'busy' ? N2 : ERRORS[e.code] ?? N6; return; }
@@ -149,10 +209,18 @@ export function makeTalk(o: {
   function handleNeed(e: NeedFromHer) {
     if (e.type === 'hello') {
       abilities = [...e.abilities];
-      loadingHistory = line.need({ type: 'history', limit: historyLimit });
+      if (line.need({ type: 'history', limit: historyLimit })) {
+        loadingHistory = true;
+        historySync = 'latest';
+      } else {
+        loadingHistory = false;
+        historySync = 'none';
+      }
       drawThread();
     } else if (e.type === 'history') {
-      items = mergeHistory(items, e.lines, wipedIds);
+      const replaceProvisional = historySync === 'latest';
+      historySync = 'none';
+      items = mergeHistory(items, e.lines, wipedIds, { replaceProvisional });
       more = e.more;
       loadingHistory = false;
       drawThread();
@@ -163,11 +231,27 @@ export function makeTalk(o: {
         screen = { ...screen, his: '', her: [] };
         turnHisId = null;
         turnHerId = null;
+        lastHisId = null;
+        lastHerId = null;
       } else {
+        const knownServerIds = new Set(items.filter((item) => !isProvisionalLiveId(item.id)).map((item) => item.id));
+        const unmatched = e.lines.some((id) => !knownServerIds.has(id));
+        const hasProvisional = items.some((item) => isProvisionalLiveId(item.id));
         for (const id of e.lines) wipedIds.add(id);
         items = applyWipe(items, e.lines);
-        if (turnHisId && e.lines.includes(turnHisId)) { screen = { ...screen, his: '' }; turnHisId = null; }
-        if (turnHerId && e.lines.includes(turnHerId)) { screen = { ...screen, her: [] }; turnHerId = null; }
+        if (lastHisId && e.lines.includes(lastHisId)) { screen = { ...screen, his: '' }; if (turnHisId === lastHisId) turnHisId = null; lastHisId = null; }
+        if (lastHerId && e.lines.includes(lastHerId)) { screen = { ...screen, her: [] }; if (turnHerId === lastHerId) turnHerId = null; lastHerId = null; }
+        if (unmatched && hasProvisional) {
+          // Targeted wipe could refer to a live turn that has no server ID yet: drop provisional turns before acking
+          // `dropped`, and request fresh history so surviving lines return with authoritative server IDs.
+          items = items.filter((item) => !isProvisionalLiveId(item.id));
+          if (lastHisId && isProvisionalLiveId(lastHisId)) { screen = { ...screen, his: '' }; if (turnHisId === lastHisId) turnHisId = null; lastHisId = null; }
+          if (lastHerId && isProvisionalLiveId(lastHerId)) { screen = { ...screen, her: [] }; if (turnHerId === lastHerId) turnHerId = null; lastHerId = null; }
+          if (line.need({ type: 'history', limit: historyLimit })) {
+            loadingHistory = true;
+            historySync = 'latest';
+          }
+        }
       }
       line.need({ type: 'dropped', id: e.id });
       drawThread();
@@ -208,6 +292,7 @@ export function makeTalk(o: {
       pending = null;
       turnHisId = null;
       turnHerId = null;
+      historySync = 'none';
       if (loadingHistory) { loadingHistory = false; drawThread(); }
       if (talk === 'on') { halt(); note = N7; retry?.(); retry = undefined; }
       else if (was) note = N11;
@@ -219,6 +304,8 @@ export function makeTalk(o: {
         turn = 'on'; if (talk === 'on') turns++; busy = 0; note = '';
         turnHisId = null;
         turnHerId = null;
+        lastHisId = null;
+        lastHerId = null;
         if (pending !== null) {
           const text = pending; pending = null;
           turnOrigin = 'typed';
@@ -227,35 +314,50 @@ export function makeTalk(o: {
           turnOrigin = 'spoken';
         }
       } else if (e.type === 'heard') {
-        const id = `live-${++liveSeq}`;
-        turnHisId = id;
-        items = [...items, { id, who: 'his', text: e.text, at: now(), origin: turnOrigin }];
-        drawThread();
-      } else if (e.type === 'sentence') {
-        if (!turnHerId) {
-          const id = `live-${++liveSeq}`;
-          turnHerId = id;
-          items = [...items, { id, who: 'her', text: e.text, at: now(), origin: turnOrigin, pending: true }];
+        const serverId = typeof e.lineId === 'string' && e.lineId ? e.lineId : null;
+        const id = serverId ?? `live-${++liveSeq}`;
+        if (wipedIds.has(id)) {
+          screen = { ...screen, his: '' };
+          turnHisId = null;
+          lastHisId = null;
         } else {
-          const id = turnHerId;
-          items = items.map((item) => (item.id === id ? { ...item, text: `${item.text} ${e.text}` } : item));
+          turnHisId = id;
+          lastHisId = id;
+          if (!items.some((item) => item.id === id)) {
+            items = [...items, { id, who: 'his', text: e.text, at: now(), origin: turnOrigin }];
+          }
+          drawThread();
         }
-        drawThread();
+      } else if (e.type === 'sentence') {
+        const serverId = typeof e.lineId === 'string' && e.lineId ? e.lineId : null;
+        if (!turnHerId) {
+          const id = serverId ?? `live-${++liveSeq}`;
+          if (wipedIds.has(id)) {
+            screen = { ...screen, her: [] };
+            turnHerId = null;
+            lastHerId = null;
+          } else {
+            turnHerId = id;
+            lastHerId = id;
+            if (!items.some((item) => item.id === id)) {
+              items = [...items, { id, who: 'her', text: e.text, at: now(), origin: turnOrigin, pending: true }];
+            }
+            drawThread();
+          }
+        } else {
+          if (serverId && serverId !== turnHerId) {
+            turnHerId = adoptServerId(turnHerId, serverId);
+          }
+          if (turnHerId && !wipedIds.has(turnHerId)) {
+            const id = turnHerId;
+            items = items.map((item) => (item.id === id ? { ...item, text: `${item.text} ${e.text}` } : item));
+          }
+          drawThread();
+        }
       }   // T13
     }
     settle();
   } });
-
-  const unSound = o.sound.listen((e) => {
-    if (e.type === 'frame') { line.frame(e.pcm); return; }
-    if (e.type === 'taken') return close(N8);
-    if (e.type === 'out') { out = e.out; if (e.lost) close(N13); return; }
-    const i = playing.findIndex((p) => p.turn === e.turn && p.id === e.id && p.seq === e.seq);
-    if (i < 0) return;   // a piece that was halted
-    const [p] = playing.splice(i, 1);
-    if (e.type === 'ended') line.played(p);
-    settle();
-  });
 
   // Talk (and a press from outside, T14)
   function press(): Promise<void> | void {
@@ -300,6 +402,7 @@ export function makeTalk(o: {
       if (!more || loadingHistory || !before) return false;
       if (!line.need({ type: 'history', before, limit: historyLimit })) return false;
       loadingHistory = true;
+      historySync = 'earlier';
       drawThread();
       return true;
     },
@@ -353,7 +456,7 @@ export function makeTalk(o: {
       if (talk !== 'off') close('');
       else if (mine() && line.stop()) turn = 'stopped';
       pending = null;
-      unSound(); unOutside(); line.close();
+      unSound?.(); unSound = null; unOutside(); line.close();
     },
   };
 }

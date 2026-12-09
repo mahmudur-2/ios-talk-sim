@@ -66,7 +66,14 @@ export function makeVoiceNote(o: {
         return false;
       }
       if (!r.ok) {
-        draw('error', r.why === 'microphone' ? 'The microphone is off for this app. Turn it on in Settings.' : 'Could not start the microphone.');
+        draw(
+          'error',
+          r.why === 'microphone'
+            ? 'The microphone is off for this app. Turn it on in Settings.'
+            : r.why === 'busy'
+              ? 'End the live voice talk before recording a voice note.'
+              : 'Could not start the microphone.',
+        );
         return false;
       }
       unlisten = o.sound.listen((e) => {
@@ -128,6 +135,8 @@ export function makeVoiceNote(o: {
       totalBytes = 0;
       draw('idle');
     },
+
+    isActive: () => status === 'opening' || status === 'recording',
 
     close() {
       shut = true;

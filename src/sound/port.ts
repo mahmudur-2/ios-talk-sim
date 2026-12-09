@@ -8,7 +8,7 @@ export type SoundEvent =
   | { type: 'dropped'; turn: number; id: number; seq: number; why: string }   // this piece could not be played; it gets no `ended`
   | { type: 'out'; out: Out; lost: boolean }                                  // the way out changed; lost: the earbuds went away
   | { type: 'taken' };                                                        // a call or another app took the sound
-export type Opened = { ok: true; out: Out } | { ok: false; why: 'microphone' | 'sound'; detail: string };
+export type Opened = { ok: true; out: Out } | { ok: false; why: 'microphone' | 'sound' | 'busy'; detail: string };
 export type Sound = {
   open(): Promise<Opened>;                          // a talk opens: the session and the engine on. Called only while the app is in front
   close(): void;                                    // the talk closes: frames off, queue empty, engine off, session given back. Safe to call twice

@@ -353,6 +353,7 @@ export function makeStub({ clientId, clientSecret, step = false, needs = false, 
       const sound = { ear: EAR, words: 'unknown', voice: 'unknown', out: s.out };   // what her own ear knows beside the words
       let listening = true, stopped = false, over = false, his = false, sent = 0;   // his: the phone's own end, stop or first played came
       let saidHis = '';
+      let hisLineId: string | undefined, herLineId: string | undefined;
       const saidHer: string[] = [];
       const finish = (code?: string) => {
         if (over) return;
@@ -360,11 +361,18 @@ export function makeStub({ clientId, clientSecret, step = false, needs = false, 
         if (holder === self) { holder = null; waits = []; }
         if (needs && !code && saidHis) {
           const at = Date.now();
-          threadLines.push({ id: `l${++nextLine}`, who: 'his', text: saidHis, at });
-          if (saidHer.length) threadLines.push({ id: `l${++nextLine}`, who: 'her', text: saidHer.join(' '), at: at + 1, model: 'made-up-model' });
+          const hisId = hisLineId ?? `l${++nextLine}`;
+          hisLineId = hisId;
+          threadLines.push({ id: hisId, who: 'his', text: saidHis, at });
+          if (saidHer.length) {
+            const herId = herLineId ?? `l${++nextLine}`;
+            herLineId = herId;
+            threadLines.push({ id: herId, who: 'her', text: saidHer.join(' '), at: at + 1, model: 'made-up-model' });
+          }
         }
         const counts = { made: count.made, sent, played: count.played };   // sent: each sentence's sound goes out whole, at once
-        send(code ? { type: 'error', code: code as ErrorCode, ...counts } : { type: 'done', ...counts });
+        const lineIds = needs && !code ? { ...(hisLineId ? { hisLineId } : {}), ...(herLineId ? { herLineId } : {}) } : {};
+        send(code ? { type: 'error', code: code as ErrorCode, ...counts } : { type: 'done', ...counts, ...lineIds });
         send({ type: 'state', state: 'idle' });
         log(`voice: turn ${code ?? 'done'}${stopped ? ' (stopped)' : ''}, ${count.made} sentences, ${count.pieces} sound pieces`);
       };
@@ -372,7 +380,8 @@ export function makeStub({ clientId, clientSecret, step = false, needs = false, 
         if (stopped || over) return;
         const id = ++count.made;
         saidHer.push(text);
-        send({ type: 'sentence', id, text, filler: false });
+        if (needs && !herLineId) herLineId = `l${++nextLine}`;
+        send({ type: 'sentence', id, text, filler: false, ...(herLineId ? { lineId: herLineId } : {}) });
         for (let seq = 1; seq <= pieces; seq++) {
           if (!count.pieces++) send({ type: 'state', state: 'speaking' });
           send({ type: 'audio', id, seq, sampleRate: RATE });
@@ -382,7 +391,8 @@ export function makeStub({ clientId, clientSecret, step = false, needs = false, 
       };
       const heard = (said: string, ear: string, from: object) => {   // his turn has ended: her heard and thinking; her brain is asked
         listening = false; count.ear = ear; saidHis = said;
-        send({ type: 'heard', text: said });
+        if (needs) hisLineId = `l${++nextLine}`;
+        send({ type: 'heard', text: said, ...(hisLineId ? { lineId: hisLineId } : {}) });
         send({ type: 'state', state: 'thinking' });
         asked.push({ text: said, heard: from, timeZone: s.timeZone });
       };

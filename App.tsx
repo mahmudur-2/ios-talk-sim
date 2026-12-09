@@ -40,6 +40,7 @@ import type { Talk, View as TalkView } from './src/shell/talk.ts';
 import { FIRST_THREAD, canShow, formatStamp } from './src/shell/thread.ts';
 import type { ThreadItem, ThreadView } from './src/shell/thread.ts';
 import { makePhoneSound } from './src/sound/phone.ts';
+import { shareSound } from './src/sound/share.ts';
 import type { Connect, LineSocket } from './src/talk/talk-line.ts';
 import { ApprovalCard } from './src/ui/ApprovalCard.tsx';
 import { GlassSurface } from './src/ui/GlassSurface.tsx';
@@ -56,6 +57,9 @@ const EMPTY: Door = { address: '', clientId: '', clientSecret: '' };
 const RNSocket = WebSocket as unknown as new (url: string, protocols: string[], options: { headers: Record<string, string> }) => LineSocket;
 const connect: Connect = (url, protocols, headers) => new RNSocket(url, protocols, { headers });
 const sound = makePhoneSound(PhoneSound);
+const sharedSound = shareSound(sound);
+const talkSound = sharedSound.port('talk');
+const noteSound = sharedSound.port('note');
 const outside = makePhoneOutside(PhoneOutside);
 const pushPort = makePhonePush(PhonePush);
 const mediaPicker = makeMediaPicker(PhoneMedia, async () => {
@@ -123,7 +127,7 @@ export default function App() {
 
   useEffect(() => {
     const rec = makeVoiceNote({
-      sound,
+      sound: noteSound,
       canStart: () => !talk.current?.isVoiceOpen(),
       show: setVoiceNote,
     });
@@ -161,8 +165,9 @@ export default function App() {
     const t = makeTalk({
       door,
       connect,
-      sound,
+      sound: talkSound,
       outside,
+      canTalk: () => !recorder.current?.isActive(),
       show: setView,
       onThread: setThread,
       onNeed: (e) => {

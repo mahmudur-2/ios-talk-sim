@@ -11,7 +11,8 @@ import type { Outside } from '../outside/port.ts';
 import type { Opened, Sound, SoundEvent } from '../sound/port.ts';
 import { H1, HISTORY, S1, S2, makeStub } from '../talk/door-stub.ts';
 import type { NeedCounts } from '../talk/door-stub.ts';
-import type { Connect, LineSocket, Piece } from '../talk/talk-line.ts';
+import { FIRST_WAIT_MS } from '../talk/talk-line.ts';
+import type { Clock, Connect, LineSocket, Piece } from '../talk/talk-line.ts';
 import { makeTalk } from './talk.ts';
 import type { View } from './talk.ts';
 import {
@@ -283,4 +284,171 @@ test('end-to-end against door-stub (needs): history, typed + spoken turns, live 
   await until(async () => (await needOf()).wipes[1]?.dropped === true, 'offline wipe was not acknowledged on reconnect');
   await until(() => b!.threads.at(-1)?.loadingHistory === false && b!.threads.at(-1)?.abilities !== null, 'reconnect history did not settle');
   assert.deepEqual(b.threads.at(-1)?.items, []);
+});
+
+test('BLOCKER live turns & server ids: adopts server ids, targeted wipe drops live turns, and reconnect history never duplicates', async (t) => {
+  // Part A: unit test with server-supplied lineId / hisLineId / herLineId AND without server IDs (provisional)
+  let nowMs = 0;
+  const timers: { at: number; f: () => void; on: boolean }[] = [];
+  const clock: Clock = (ms, f) => { const w = { at: nowMs + ms, f, on: true }; timers.push(w); return () => { w.on = false; }; };
+  const tick = (ms: number) => {
+    const end = nowMs + ms;
+    for (;;) {
+      const next = timers.filter((w) => w.on && w.at <= end).sort((a, b) => a.at - b.at)[0];
+      if (!next) break;
+      nowMs = next.at; next.on = false; next.f();
+    }
+    nowMs = end;
+  };
+  const sent: Record<string, unknown>[] = [];
+  let sock: LineSocket | null = null;
+  const connect: Connect = () => (sock = {
+    binaryType: '',
+    onopen: null,
+    onmessage: null,
+    onerror: null,
+    onclose: null,
+    send(d: string) { sent.push(JSON.parse(d)); },
+    close() { sock?.onclose?.(); },
+  });
+  const snd = fakeSound();
+  const outside: Outside = { take: () => false, listen: () => () => {} };
+  const views: View[] = [];
+  const threads: ThreadView[] = [FIRST_THREAD];
+  const talk = makeTalk({
+    door: DOOR,
+    connect,
+    sound: snd.sound,
+    outside,
+    clock,
+    show: (v) => views.push(v),
+    onThread: (th) => threads.push(th),
+    historyLimit: 10,
+  });
+  t.after(() => talk.close());
+
+  sock!.onopen?.();
+  const her = (j: object) => sock!.onmessage?.({ data: JSON.stringify(j) });
+  her({ type: 'hello', abilities: ['talk'] });
+  her({ type: 'history', lines: HISTORY.slice(5), more: true }); // l6, l7
+
+  // Live turn WITH server IDs (l8 on heard, l9 on done)
+  assert.equal(talk.send('server id turn'), true);
+  her({ type: 'state', state: 'listening' });
+  her({ type: 'heard', text: 'server id turn', lineId: 'l8' });
+  her({ type: 'state', state: 'thinking' });
+  her({ type: 'sentence', id: 1, text: S1, filler: false });
+  her({ type: 'done', model: 'made-up-model', hisLineId: 'l8', herLineId: 'l9' });
+  her({ type: 'state', state: 'idle' });
+
+  const afterTurn = threads.at(-1)!.items;
+  assert.deepEqual(afterTurn.map((i) => i.id), ['l6', 'l7', 'l8', 'l9'], 'live turn adopts server IDs l8 and l9');
+
+  // Reconnect history containing l6..l9 must NOT duplicate l8 or l9
+  sock!.onclose?.();
+  tick(FIRST_WAIT_MS);
+  sock!.onopen?.();
+  her({ type: 'hello', abilities: ['talk'] });
+  her({
+    type: 'history',
+    lines: [
+      ...HISTORY.slice(5),
+      { id: 'l8', who: 'his', text: 'server id turn', at: Date.UTC(2026, 0, 2, 10, 0) },
+      { id: 'l9', who: 'her', text: S1, at: Date.UTC(2026, 0, 2, 10, 1), model: 'made-up-model' },
+    ],
+    more: true,
+  });
+  assert.deepEqual(threads.at(-1)!.items.map((i) => i.id), ['l6', 'l7', 'l8', 'l9'], 'reconnect history does not duplicate live turn');
+
+  // Targeted wipe of live turn l8 removes it AND clears screen.his
+  her({ type: 'wipe', id: 'w-live', lines: ['l8'] });
+  assert.deepEqual(threads.at(-1)!.items.map((i) => i.id), ['l6', 'l7', 'l9']);
+  assert.equal(views.at(-1)?.his, '', 'wiped live turn cleared from voice card display');
+  assert.deepEqual(sent.at(-1), { type: 'dropped', id: 'w-live' });
+
+  // Part B: live turn WITHOUT server IDs (provisional live-*) -> targeted wipe & reconnect still never miss or duplicate
+  assert.equal(talk.send('provisional turn'), true);
+  her({ type: 'state', state: 'listening' });
+  her({ type: 'heard', text: 'provisional turn' });
+  her({ type: 'state', state: 'thinking' });
+  her({ type: 'sentence', id: 1, text: 'Reply without id.', filler: false });
+  her({ type: 'done' });
+  her({ type: 'state', state: 'idle' });
+  assert.equal(threads.at(-1)!.items.some((i) => i.text === 'provisional turn'), true);
+
+  // Targeted wipe for an unknown server ID l10 while provisional items exist -> drops provisional items before dropped ack
+  her({ type: 'wipe', id: 'w-prov', lines: ['l10'] });
+  assert.equal(threads.at(-1)!.items.some((i) => i.text === 'provisional turn'), false, 'unmatched targeted wipe drops provisional live turn');
+  assert.deepEqual(sent.at(-1), { type: 'dropped', id: 'w-prov' });
+
+  // Another provisional live turn, then reconnect with server history -> never duplicated
+  assert.equal(talk.send('no-id reconnect'), true);
+  her({ type: 'state', state: 'listening' });
+  her({ type: 'heard', text: 'no-id reconnect' });
+  her({ type: 'state', state: 'thinking' });
+  her({ type: 'sentence', id: 1, text: 'No-id reply.', filler: false });
+  her({ type: 'done' });
+  her({ type: 'state', state: 'idle' });
+
+  sock!.onclose?.();
+  tick(FIRST_WAIT_MS);
+  sock!.onopen?.();
+  her({ type: 'hello', abilities: ['talk'] });
+  her({
+    type: 'history',
+    lines: [
+      ...HISTORY.slice(5),
+      { id: 'l12', who: 'his', text: 'no-id reconnect', at: Date.UTC(2026, 0, 2, 11, 0) },
+      { id: 'l13', who: 'her', text: 'No-id reply.', at: Date.UTC(2026, 0, 2, 11, 1) },
+    ],
+    more: true,
+  });
+  const texts = threads.at(-1)!.items.map((i) => i.text);
+  assert.equal(texts.filter((x) => x === 'no-id reconnect').length, 1, 'provisional turn not duplicated after reconnect');
+  assert.equal(texts.filter((x) => x === 'No-id reply.').length, 1, 'provisional reply not duplicated after reconnect');
+});
+
+test('BLOCKER end-to-end against door-stub (needs): live turn gets server IDs, targeted wipe removes it, and reconnect never duplicates', async (t) => {
+  const stub = makeStub({ clientId: DOOR.clientId, clientSecret: DOOR.clientSecret, needs: true });
+  await new Promise<void>((r) => stub.server.listen(0, '127.0.0.1', r));
+  const address = `http://127.0.0.1:${(stub.server.address() as AddressInfo).port}`;
+  const WS = WebSocket as unknown as new (url: string, init: { protocols: string[]; headers: Record<string, string> }) => LineSocket;
+  const connect: Connect = (url, protocols, headers) => new WS(url, { protocols, headers });
+  const get = async (p: string) => (await fetch(`${address}${p}`)).json();
+  const needOf = async () => ((await get('/counts')) as { needs: NeedCounts }).needs;
+  const until = async (ok: () => boolean | Promise<boolean>, what: string) => {
+    for (let end = Date.now() + 6000; Date.now() < end; await new Promise((r) => setTimeout(r, 15))) if (await ok()) return;
+    assert.fail(what);
+  };
+
+  const snd = fakeSound();
+  const threads: ThreadView[] = [FIRST_THREAD];
+  const m = makeTalk({
+    door: { ...DOOR, address },
+    connect,
+    sound: snd.sound,
+    outside: { take: () => false, listen: () => () => {} },
+    show: () => {},
+    onThread: (th) => threads.push(th),
+    historyLimit: 10,
+  });
+  t.after(async () => { m.close(); await stub.close(); });
+
+  await until(() => threads.at(-1)!.items.length === 7, 'initial 7 history lines loaded');
+  assert.equal(m.send('live server id check'), true);
+  await until(() => threads.at(-1)!.items.some((i) => i.who === 'her' && i.origin === 'typed' && i.pending === false), 'live turn finished');
+
+  const liveHis = threads.at(-1)!.items.find((i) => i.text === 'live server id check');
+  assert.ok(liveHis, 'live turn present');
+  assert.equal(liveHis.id, 'l8', 'live turn received server ID l8 from stub');
+
+  // Drop socket and let makeTalk reconnect -> l8/l9 must NOT duplicate
+  await get('/drop');
+  await until(() => threads.at(-1)!.loadingHistory === false && threads.at(-1)!.items.some((i) => i.id === 'l9'), 'reconnected history loaded');
+  assert.equal(threads.at(-1)!.items.filter((i) => i.text === 'live server id check').length, 1, 'no duplicate after reconnect');
+
+  // Targeted wipe of l8 removes it cleanly
+  await get('/wipe?lines=l8');
+  await until(async () => (await needOf()).wipes[0]?.dropped === true, 'wipe acknowledged');
+  assert.equal(threads.at(-1)!.items.some((i) => i.id === 'l8' || i.text === 'live server id check'), false, 'targeted wipe removed live turn l8');
 });

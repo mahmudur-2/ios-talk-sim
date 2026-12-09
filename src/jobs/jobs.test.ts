@@ -14,6 +14,7 @@ import { FIRST_THREAD } from '../shell/thread.ts';
 import type { ThreadView } from '../shell/thread.ts';
 import { makeTalk } from '../shell/talk.ts';
 import type { Opened, Sound, SoundEvent } from '../sound/port.ts';
+import { shareSound } from '../sound/share.ts';
 import { makeStub } from '../talk/door-stub.ts';
 import type { NeedCounts } from '../talk/door-stub.ts';
 import type { NeedToHer } from '../talk/needs.ts';
@@ -395,4 +396,138 @@ test('end-to-end against door-stub (needs): screenshot + voice-note toss with id
   assert.equal(r2?.jobStatus, 'failed');
   assert.equal(finalThread.find((i) => i.who === 'his' && i.jobId === 't1')?.jobStatus, 'done');
   assert.equal(finalThread.find((i) => i.who === 'his' && i.jobId === 't2')?.jobStatus, 'failed');
+});
+
+test('BLOCKER shared sound: shareSound isolates listeners and enforces mutual exclusion between voice talk and voice note', async () => {
+  const snd = fakeSound();
+  const shared = shareSound(snd.sound);
+  const talkSound = shared.port('talk');
+  const noteSound = shared.port('note');
+  const sent: Record<string, unknown>[] = [];
+  const bins: ArrayBuffer[] = [];
+  let sock: (LineSocket & { send(d: string | ArrayBuffer): void }) | null = null;
+  const connect: Connect = () => (sock = {
+    binaryType: '',
+    onopen: null,
+    onmessage: null,
+    onerror: null,
+    onclose: null,
+    send(d: string | ArrayBuffer) {
+      if (typeof d === 'string') sent.push(JSON.parse(d));
+      else bins.push(d);
+    },
+    close() { sock?.onclose?.(); },
+  });
+  let pressOutside: (() => void) | null = null;
+  const outside: Outside = { take: () => false, listen: (f) => { pressOutside = f; return () => { pressOutside = null; }; } };
+  const fireOutside = () => { assert.ok(pressOutside, 'outside listener registered'); pressOutside(); };
+  const views: { state: string; note: string }[] = [];
+
+  const talk = makeTalk({
+    door: DOOR,
+    connect,
+    sound: talkSound,
+    outside,
+    show: (v) => views.push({ state: v.state, note: v.note }),
+  });
+  sock!.onopen?.();
+  const her = (j: object) => sock!.onmessage?.({ data: JSON.stringify(j) });
+
+  const noteStates: VoiceNoteState[] = [];
+  const rec = makeVoiceNote({
+    sound: noteSound,
+    show: (s) => noteStates.push(s),
+  });
+
+  // 1. Record and cancel a voice note, then record and stop another voice note
+  assert.equal(await rec.start(), true);
+  rec.cancel();
+  assert.equal(await rec.start(), true);
+  snd.emit({ type: 'frame', pcm: new Uint8Array(640).buffer });
+  assert.equal(rec.stop().ok, true);
+
+  // 2. Start voice talk after voice note -> mic frames MUST still reach makeTalk
+  await talk.talk();
+  her({ type: 'state', state: 'listening' });
+  snd.emit({ type: 'frame', pcm: new Uint8Array(640).buffer });
+  assert.equal(bins.length, 1, 'voice talk still receives mic frames after voice note stop/cancel');
+
+  // 3. While voice talk is active, voice note must be refused without touching base sound
+  const didBefore = snd.did.length;
+  assert.equal(await rec.start(), false, 'voice note refused while live talk is active');
+  assert.equal(snd.did.length, didBefore, 'refused voice note did not touch base sound port');
+  assert.equal(noteStates.at(-1)?.status, 'error');
+
+  // Finish talk cleanly
+  talk.end();
+  her({ type: 'done' });
+  her({ type: 'state', state: 'idle' });
+
+  // 4. While voice note is recording, Talk and outside press must NOT open sound or disrupt recording
+  assert.equal(await rec.start(), true);
+  const opensBefore = snd.did.filter((x) => x === 'open').length;
+  const closesBefore = snd.did.filter((x) => x === 'close').length;
+  await talk.talk();
+  fireOutside();
+  await flush();
+  assert.equal(talk.isVoiceOpen(), false, 'voice talk refused while voice note is recording');
+  assert.equal(snd.did.filter((x) => x === 'open').length, opensBefore, 'Talk did not reopen native sound during voice note');
+  assert.equal(snd.did.filter((x) => x === 'close').length, closesBefore, 'Talk did not close voice note sound');
+  snd.emit({ type: 'frame', pcm: new Uint8Array(640).buffer });
+  const finished = rec.stop();
+  assert.equal(finished.ok, true, 'voice note still finishes with audio intact');
+
+  // 5. Voice talk works again right after voice note finishes
+  await talk.talk();
+  her({ type: 'state', state: 'listening' });
+  snd.emit({ type: 'frame', pcm: new Uint8Array(640).buffer });
+  assert.equal(bins.length, 2, 'voice talk works again after voice note finishes');
+
+  rec.close();
+  talk.close();
+  shared.close();
+});
+
+test('BLOCKER shared sound: even on a raw single-listener Sound port, voice note stop/cancel never breaks voice talk', async () => {
+  const snd = fakeSound();
+  const bins: ArrayBuffer[] = [];
+  let sock: (LineSocket & { send(d: string | ArrayBuffer): void }) | null = null;
+  const connect: Connect = () => (sock = {
+    binaryType: '',
+    onopen: null,
+    onmessage: null,
+    onerror: null,
+    onclose: null,
+    send(d: string | ArrayBuffer) { if (typeof d !== 'string') bins.push(d); },
+    close() { sock?.onclose?.(); },
+  });
+  let rec: ReturnType<typeof makeVoiceNote> | null = null;
+  const talk = makeTalk({
+    door: DOOR,
+    connect,
+    sound: snd.sound,
+    outside: { take: () => false, listen: () => () => {} },
+    canTalk: () => !rec?.isActive(),
+    show: () => {},
+  });
+  rec = makeVoiceNote({
+    sound: snd.sound,
+    canStart: () => !talk.isVoiceOpen(),
+    show: () => {},
+  });
+  sock!.onopen?.();
+  const her = (j: object) => sock!.onmessage?.({ data: JSON.stringify(j) });
+
+  assert.equal(await rec.start(), true);
+  await talk.talk();
+  assert.equal(talk.isVoiceOpen(), false, 'canTalk refuses talk while voice note records');
+  snd.emit({ type: 'frame', pcm: new Uint8Array(640).buffer });
+  assert.equal(rec.stop().ok, true);
+
+  await talk.talk();
+  her({ type: 'state', state: 'listening' });
+  snd.emit({ type: 'frame', pcm: new Uint8Array(640).buffer });
+  assert.equal(bins.length, 1, 'makeTalk re-attaches sound listener on open so frames still arrive');
+  rec.close();
+  talk.close();
 });
