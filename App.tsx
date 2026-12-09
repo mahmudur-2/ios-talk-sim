@@ -12,7 +12,7 @@ import { File, Paths } from 'expo-file-system';
 import * as SecureStore from 'expo-secure-store';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef, useState } from 'react';
-import { AppState, FlatList, Modal, ScrollView, StyleSheet, Switch, Text, TextInput, View, useColorScheme } from 'react-native';
+import { AppState, FlatList, Keyboard, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Switch, Text, TextInput, View, useColorScheme } from 'react-native';
 import { PhoneLook } from './modules/look/index.ts';
 import PhoneMedia from './modules/media/index.ts';
 import PhoneOutside from './modules/outside/index.ts';
@@ -251,7 +251,12 @@ export default function App() {
     setDoor(d);
     setForm(null);
   };
-  const send = () => { if (talk.current?.send(text)) setText(''); };
+  const send = () => {
+    if (talk.current?.send(text)) {
+      setText('');
+      Keyboard.dismiss();
+    }
+  };
   const triggerWayBack = () => {
     setWayBackHint('');
     if (!talk.current) return setWayBackHint('Save her address in Settings first.');
@@ -326,7 +331,11 @@ export default function App() {
   const activeJobNote = voiceNote.detail || jobHint || jobBanner.note;
 
   return (
-    <View style={page} testID="app.root">
+    <KeyboardAvoidingView
+      style={[styles.root, { backgroundColor: c.page }]}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    >
+      <View style={page} testID="app.root">
       <GlassSurface role="bar" theme={theme} colors={c} mode={mode} style={styles.topBar}>
         <View style={styles.row}>
           <View style={styles.statusGroup}>
@@ -420,6 +429,7 @@ export default function App() {
         data={thread.items}
         keyExtractor={(item) => item.id}
         renderItem={renderItem}
+        keyboardShouldPersistTaps="handled"
         maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
         ListHeaderComponent={thread.more ? (
           <MotionButton
@@ -507,6 +517,8 @@ export default function App() {
             onChangeText={setText}
             onFocus={() => setFocusedField(true)}
             onBlur={() => setFocusedField(false)}
+            onSubmitEditing={send}
+            returnKeyType="send"
             placeholder="Type to her"
             placeholderTextColor={c.sub}
             autoCorrect={false}
@@ -567,10 +579,12 @@ export default function App() {
       </Modal>
       <StatusBar style={mode === 'dark' ? 'light' : 'dark'} />
     </View>
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
+  root: { flex: 1 },
   page: { flex: 1, paddingTop: 52, paddingBottom: 20, paddingHorizontal: 14, gap: 8 },
   topBar: { padding: 10, borderRadius: 14, borderWidth: 1 },
   statusGroup: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 },
