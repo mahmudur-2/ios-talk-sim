@@ -9,10 +9,13 @@ import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
 import type { Outside } from '../outside/port.ts';
 import type { Opened, Sound, SoundEvent } from '../sound/port.ts';
-import { H1, makeStub } from '../talk/door-stub.ts';
+import { shareSound } from '../sound/share.ts';
+import { H1, S1 as STUB_S1, makeStub } from '../talk/door-stub.ts';
+import type { TurnCount } from '../talk/door-stub.ts';
 import type { ToHer } from '../talk/lines.ts';
 import { FIRST_WAIT_MS } from '../talk/talk-line.ts';
 import type { Clock, Connect, LineSocket, Piece } from '../talk/talk-line.ts';
+import { makeTalkGate } from './boot.ts';
 import { FIRST_VIEW, N1, N10, N11, N12, N13, N2, N3, N4, N5, N6, N7, N8, N9, makeTalk, oldSound } from './talk.ts';
 import type { View } from './talk.ts';
 
@@ -660,4 +663,124 @@ test('MAJOR typed text never lost on busy or disconnect, and standalone End with
   r4.listen();
   assert.deepEqual(r4.sent().at(-1), { type: 'heard', text: 'after hung stop', final: true, ear: 'keyboard' });
   r4.m.close();
+});
+
+test('F8 against step-mode door stub (shareSound + makeTalk): open -> listening -> thinking -> speaking -> listening -> idle and exact /counts', async (t) => {
+  const stub = makeStub({ clientId: DOOR.clientId, clientSecret: DOOR.clientSecret, step: true });
+  await new Promise<void>((r) => stub.server.listen(0, '127.0.0.1', r));
+  const address = `http://127.0.0.1:${(stub.server.address() as AddressInfo).port}`;
+  const WS = WebSocket as unknown as new (url: string, init: { protocols: string[]; headers: Record<string, string> }) => LineSocket;
+  const connect: Connect = (url, protocols, headers) => new WS(url, { protocols, headers });
+  const get = async (route: string) => { const r = await fetch(`${address}${route}`); return { status: r.status, j: await r.json() }; };
+
+  const snd = fakeSound();
+  const shared = shareSound(snd.sound);
+  const talkSound = shared.port('talk');
+  const views: View[] = [];
+  const m = makeTalk({
+    door: { ...DOOR, address },
+    connect,
+    sound: talkSound,
+    outside: { take: () => false, listen: () => () => {} },
+    show: (v) => views.push(v),
+  });
+  t.after(async () => { m.close(); shared.close(); await stub.close(); });
+
+  const until = async (ok: () => boolean, what: string) => {
+    for (let end = Date.now() + 5000; Date.now() < end; await new Promise((r) => setTimeout(r, 10))) if (ok()) return;
+    assert.fail(what);
+  };
+
+  // F8: line opens ("open"), tap composer.talk -> listening
+  await until(() => views.at(-1)?.line === 'open', 'thread.status.text did not reach open');
+  await m.talk();
+  await until(() => views.at(-1)?.state === 'listening', 'voice.state did not reach listening');
+
+  // F8 step 2: type "is the glaze dry", tap composer.send -> thinking; voice.said = "is the glaze dry"
+  assert.equal(m.send('is the glaze dry'), true);
+  await until(() => views.at(-1)?.state === 'thinking' && views.at(-1)?.his === 'is the glaze dry', 'voice.state did not reach thinking with voice.said');
+  // In step mode, thinking holds until /go
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(views.at(-1)?.state, 'thinking');
+
+  // F8 step 3: /go -> speaking; voice.words starts with S1
+  assert.equal((await get('/go')).status, 200);
+  await until(() => views.at(-1)?.state === 'speaking' && views.at(-1)!.her.join(' ').startsWith(STUB_S1), 'voice.state did not reach speaking with S1');
+
+  // F8 step 4: /go + play out audio pieces -> listening for turn 2
+  assert.equal((await get('/go')).status, 200);
+  await until(() => snd.plays.length >= 5, 'cue + 4 answer pieces did not queue');
+  for (const p of [...snd.plays]) snd.emit({ type: 'ended', turn: p.turn, id: p.id, seq: p.seq });
+  await until(() => views.at(-1)?.state === 'listening', 'did not auto-advance to listening for turn 2');
+
+  // F8 step 5: tap voice.end -> idle; thread.note empty
+  m.end();
+  assert.equal(views.at(-1)?.state, 'idle');
+  assert.equal(views.at(-1)?.note, '');
+
+  // F8 step 6: exact /counts check
+  const counts = (await get('/counts')).j as { turns: TurnCount[] };
+  assert.equal(counts.turns.length, 2);
+  assert.equal(counts.turns[0].ear, 'keyboard');
+  assert.equal(counts.turns[0].made, 3);
+  assert.equal(counts.turns[0].played, 3);
+  assert.equal(counts.turns[0].badPlayed, 0);
+  assert.equal(counts.turns[1].stopped, true);
+  const seq = views.map((v) => v.state).filter((s, i, a) => s !== a[i - 1]);
+  assert.deepEqual(seq, ['idle', 'listening', 'thinking', 'speaking', 'idle', 'listening', 'idle']);
+});
+
+test('F1 cold-start against step-mode door stub (makeTalkGate + shareSound + makeTalk): early composer.talk -> listening -> /hear thinking -> speaking -> listening -> /quiet N12', async (t) => {
+  const stub = makeStub({ clientId: DOOR.clientId, clientSecret: DOOR.clientSecret, step: true });
+  await new Promise<void>((r) => stub.server.listen(0, '127.0.0.1', r));
+  const address = `http://127.0.0.1:${(stub.server.address() as AddressInfo).port}`;
+  const WS = WebSocket as unknown as new (url: string, init: { protocols: string[]; headers: Record<string, string> }) => LineSocket;
+  const connect: Connect = (url, protocols, headers) => new WS(url, { protocols, headers });
+  const get = async (route: string) => { const r = await fetch(`${address}${route}`); return { status: r.status, j: await r.json() }; };
+
+  // Simulate Maestro tapping composer.talk right after launchApp before Keychain resolves
+  const gate = makeTalkGate();
+  gate.pressTalk();
+  assert.equal(gate.hasQueued(), true);
+
+  const snd = fakeSound();
+  const shared = shareSound(snd.sound);
+  const views: View[] = [];
+  gate.doorResolved(true);
+  const m = makeTalk({
+    door: { ...DOOR, address },
+    connect,
+    sound: shared.port('talk'),
+    outside: { take: () => false, listen: () => () => {} },
+    show: (v) => views.push(v),
+  });
+  gate.attach(m);
+  t.after(async () => { gate.detach(m); m.close(); shared.close(); await stub.close(); });
+
+  const until = async (ok: () => boolean, what: string) => {
+    for (let end = Date.now() + 5000; Date.now() < end; await new Promise((r) => setTimeout(r, 10))) if (ok()) return;
+    assert.fail(what);
+  };
+
+  await until(() => views.at(-1)?.line === 'open' && views.at(-1)?.state === 'listening', 'queued cold-start talk did not reach listening');
+  assert.equal((await get('/hear')).status, 200);
+  await until(() => views.at(-1)?.state === 'thinking' && views.at(-1)?.his === H1, 'F1 /hear did not reach thinking with H1');
+  assert.equal((await get('/go')).status, 200);
+  await until(() => views.at(-1)?.state === 'speaking' && views.at(-1)!.her.join(' ').startsWith(STUB_S1), 'F1 /go did not reach speaking');
+  assert.equal((await get('/go')).status, 200);
+  await until(() => snd.plays.length >= 5, 'cue + 4 answer pieces did not queue');
+  for (const p of [...snd.plays]) snd.emit({ type: 'ended', turn: p.turn, id: p.id, seq: p.seq });
+  await until(() => views.at(-1)?.state === 'listening', 'F1 did not advance to turn 2 listening');
+  assert.equal((await get('/quiet')).status, 200);
+  await until(() => views.at(-1)?.state === 'idle' && views.at(-1)?.note === N12, 'F1 /quiet did not close with N12');
+
+  const counts = (await get('/counts')).j as { turns: TurnCount[] };
+  assert.equal(counts.turns.length, 2);
+  assert.equal(counts.turns[0].ear, 'sound');
+  assert.equal(counts.turns[0].made, 3);
+  assert.equal(counts.turns[0].played, 3);
+  assert.equal(counts.turns[0].badPlayed, 0);
+  assert.equal(counts.turns[0].cue, true);
+  assert.equal(counts.turns[0].stopped, false);
+  assert.equal(counts.turns[1].ended, 'empty');
 });
