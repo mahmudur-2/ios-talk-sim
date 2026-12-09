@@ -32,6 +32,8 @@ import { makePhoneOutside } from './src/outside/phone.ts';
 import { makePhonePush } from './src/push/phone.ts';
 import { PUSH_OFF, makePush } from './src/push/push.ts';
 import type { PushController, PushView } from './src/push/push.ts';
+import { makeTalkGate } from './src/shell/boot.ts';
+import type { TalkGate } from './src/shell/boot.ts';
 import { keychain, pushKeychain } from './src/shell/keychain.ts';
 import { addressOk } from './src/shell/shell.ts';
 import type { Door } from './src/shell/shell.ts';
@@ -101,6 +103,8 @@ export default function App() {
   const [pushNotice, setPushNotice] = useState('');
   const [wayBackHint, setWayBackHint] = useState('');
   const talk = useRef<Talk | null>(null);
+  const talkGate = useRef<TalkGate | null>(null);
+  if (!talkGate.current) talkGate.current = makeTalkGate();
   const push = useRef<PushController | null>(null);
   const toss = useRef<TossQueue | null>(null);
   const approvalCtrl = useRef<ApprovalController | null>(null);
@@ -122,8 +126,15 @@ export default function App() {
   useEffect(() => {
     // T15: a file that cannot be deleted now is tried again at the next start
     try { for (const f of Paths.cache.list()) if (f instanceof File && oldSound(f.name)) f.delete(); } catch {}
-    kept.read().then((d) => { if (d) setDoor(d); })
-      .catch((e) => setLost(e instanceof Error ? e.message : String(e)));
+    kept.read()
+      .then((d) => {
+        talkGate.current?.doorResolved(Boolean(d));
+        if (d) setDoor(d);
+      })
+      .catch((e) => {
+        talkGate.current?.doorResolved(false);
+        setLost(e instanceof Error ? e.message : String(e));
+      });
   }, []);
 
   useEffect(() => {
@@ -204,7 +215,9 @@ export default function App() {
     talk.current = t;
     approvalCtrl.current = appApproval;
     syncJobsToTalk(queue.list(), t);
+    talkGate.current?.attach(t);
     return () => {
+      talkGate.current?.detach(t);
       talk.current = null;
       approvalCtrl.current = null;
       app.remove();
@@ -388,13 +401,13 @@ export default function App() {
                   ? { backgroundColor: c.accent, borderColor: c.accent }
                   : { backgroundColor: c.raised, borderColor: c.line },
               ]}
-              onPress={() => void talk.current?.talk()}
+              onPress={() => talkGate.current?.pressTalk()}
             >
               <Text style={{ color: view.state === 'listening' ? c.onAccent : c.ink }}>
                 {view.state === 'listening' ? 'Done' : 'Talk'}
               </Text>
             </MotionButton>
-            <MotionButton testID="voice.end" theme={theme} reduceMotion={reduceMotion} style={btn} onPress={() => talk.current?.end()}>
+            <MotionButton testID="voice.end" theme={theme} reduceMotion={reduceMotion} style={btn} onPress={() => talkGate.current?.pressEnd()}>
               <Text style={ink}>End</Text>
             </MotionButton>
           </View>
