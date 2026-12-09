@@ -11,10 +11,13 @@ import type { Outside } from '../outside/port.ts';
 import type { Sound } from '../sound/port.ts';
 import { MAX_FRAME } from '../talk/lines.ts';
 import type { ErrorCode, Out } from '../talk/lines.ts';
+import type { NeedFromHer, NeedToHer } from '../talk/needs.ts';
 import { FIRST_WAIT_MS, MAX_WAIT_MS, makeTalkLine, realClock } from '../talk/talk-line.ts';
 import type { Clock, Connect, Piece, TalkEvent } from '../talk/talk-line.ts';
 import { FIRST, step } from './shell.ts';
 import type { Door, Screen } from './shell.ts';
+import { FIRST_WAY_BACK, HISTORY_PAGE, applyWipe, callWayBack, mergeHistory, oldestHistoryId } from './thread.ts';
+import type { ThreadItem, ThreadView, TurnOrigin, WayBackFetch, WayBackState } from './thread.ts';
 
 export const RATE = 16_000;          // his sound: 16 kHz (the sound port)
 export const PATIENCE_MS = 30_000;   // T11 c
@@ -42,17 +45,40 @@ export const FIRST_VIEW: View = { ...FIRST, note: '' };
 export const oldSound = (name: string) => /^her-|\.wav$/i.test(name);
 
 // front: whether the app is in front when the talk machine is made (T10, T14: a press that started the app waits for the front)
-export function makeTalk(o: { door: Door; connect: Connect; sound: Sound; outside: Outside; show: (v: View) => void; clock?: Clock; front?: boolean }) {
+export function makeTalk(o: {
+  door: Door;
+  connect: Connect;
+  sound: Sound;
+  outside: Outside;
+  show: (v: View) => void;
+  onThread?: (t: ThreadView) => void;
+  onNeed?: (e: NeedFromHer) => void;
+  clock?: Clock;
+  now?: () => number;
+  historyLimit?: number;
+  fetch?: WayBackFetch;
+  front?: boolean;
+}) {
   const clock = o.clock ?? realClock;
+  const now = o.now ?? Date.now;
+  const historyLimit = o.historyLimit ?? HISTORY_PAGE;
   let screen = FIRST, note = '', out: Out = 'unknown', playing: Piece[] = [];
   let talk: 'off' | 'opening' | 'on' = 'off', opening = false, front = o.front ?? true, kept = false, shut = false, mic = false;
   // the turn as the talk sees it: none; asked (a start went out); on (she listened); stopped (he stopped it, her done is awaited)
   let turn: 'none' | 'asked' | 'on' | 'stopped' = 'none', turns = 0, busy = 0;
   let pending: string | null = null;   // a typed line waiting for her listening when sent with no voice talk open
   let retry: (() => void) | undefined, patience: (() => void) | undefined;
+  // unified thread state (memory only per guard (b): history, live typed/spoken turns, wipes, abilities, way-back)
+  let items: ThreadItem[] = [], more = false, loadingHistory = false;
+  let abilities: string[] | null = null, wayBackState: WayBackState = FIRST_WAY_BACK;
+  const wipedIds = new Set<string>();
+  let liveSeq = 0, turnOrigin: TurnOrigin = 'spoken', turnHisId: string | null = null, turnHerId: string | null = null;
 
   const shown = () => (screen.state === 'idle' && playing.some((p) => p.id > 0) ? 'speaking' : screen.state);
   const draw = () => { if (!shut) o.show({ ...screen, state: shown(), note }); };
+  const drawThread = () => {
+    if (!shut) o.onThread?.({ items, more, loadingHistory, abilities, wayBack: wayBackState });
+  };
   const halt = () => { if (playing.length) { playing = []; o.sound.halt(); } };
   const mine = () => turn === 'asked' || turn === 'on';
 
@@ -61,7 +87,12 @@ export function makeTalk(o: { door: Door; connect: Connect; sound: Sound; outsid
     const hear = talk === 'on' && line.hearing();
     if (hear !== mic) { mic = hear; o.sound.mic(hear); }
     if (talk === 'on' && turn === 'none' && !playing.length && !retry &&
-      line.start({ mode: 'here', timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, out, ear: 'keyboard', rate: RATE })) turn = 'asked';
+      line.start({ mode: 'here', timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, out, ear: 'keyboard', rate: RATE })) {
+      turn = 'asked';
+      turnOrigin = 'spoken';
+      turnHisId = null;
+      turnHerId = null;
+    }
     const waits = talk === 'on' && turn !== 'on' && !playing.length;   // for her line to open, or for a start to be taken
     if (waits && !patience) patience = clock(PATIENCE_MS, () => { patience = undefined; close(note === N2 ? N2 : N11); });
     if (!waits && patience) { patience(); patience = undefined; }
@@ -96,9 +127,17 @@ export function makeTalk(o: { door: Door; connect: Connect; sound: Sound; outsid
   // her end of a turn: done, or an error
   function ended(e: Extract<TalkEvent, { type: 'done' | 'error' }>) {
     const asked = mine();
+    const herId = turnHerId;
     turn = 'none';
     pending = null;
+    turnHisId = null;
+    turnHerId = null;
     if (!asked) return;   // the end of a turn he stopped
+    if (herId) {
+      const model = e.type === 'done' ? e.model : undefined;
+      items = items.map((item) => (item.id === herId ? { ...item, pending: false, ...(model ? { model } : {}) } : item));
+      drawThread();
+    }
     screen = { ...screen, state: 'idle' };
     if (e.type === 'done') return;
     if (talk !== 'on') { note = e.code === 'busy' ? N2 : ERRORS[e.code] ?? N6; return; }
@@ -107,7 +146,41 @@ export function makeTalk(o: { door: Door; connect: Connect; sound: Sound; outsid
     retry = clock(Math.min(MAX_WAIT_MS, FIRST_WAIT_MS * 2 ** busy++), () => { retry = undefined; settle(); });
   }
 
+  function handleNeed(e: NeedFromHer) {
+    if (e.type === 'hello') {
+      abilities = [...e.abilities];
+      loadingHistory = line.need({ type: 'history', limit: historyLimit });
+      drawThread();
+    } else if (e.type === 'history') {
+      items = mergeHistory(items, e.lines, wipedIds);
+      more = e.more;
+      loadingHistory = false;
+      drawThread();
+    } else if (e.type === 'wipe') {
+      if (e.lines === 'all') {
+        for (const item of items) wipedIds.add(item.id);
+        items = [];
+        screen = { ...screen, his: '', her: [] };
+        turnHisId = null;
+        turnHerId = null;
+      } else {
+        for (const id of e.lines) wipedIds.add(id);
+        items = applyWipe(items, e.lines);
+        if (turnHisId && e.lines.includes(turnHisId)) { screen = { ...screen, his: '' }; turnHisId = null; }
+        if (turnHerId && e.lines.includes(turnHerId)) { screen = { ...screen, her: [] }; turnHerId = null; }
+      }
+      line.need({ type: 'dropped', id: e.id });
+      drawThread();
+    }
+    o.onNeed?.(e);
+  }
+
   const line = makeTalkLine({ ...o.door, connect: o.connect, clock, on: (e) => {
+    if (e.type === 'hello' || e.type === 'ask' || e.type === 'record' || e.type === 'history' || e.type === 'wipe') {
+      handleNeed(e);
+      if (e.type === 'wipe') settle();
+      return;
+    }
     if (e.type === 'sound') { if (talk === 'on') { playing.push(e); o.sound.play(e); } }
     else if (e.type === 'open') screen = step(screen, e);
     else if (e.type === 'closed') {   // T11 b: nothing of the cut turn is reported (the core); the start goes out again when it opens
@@ -115,6 +188,9 @@ export function makeTalk(o: { door: Door; connect: Connect; sound: Sound; outsid
       const was = mine();
       turn = 'none';
       pending = null;
+      turnHisId = null;
+      turnHerId = null;
+      if (loadingHistory) { loadingHistory = false; drawThread(); }
       if (talk === 'on') { halt(); note = N7; retry?.(); retry = undefined; }
       else if (was) note = N11;
     }
@@ -123,10 +199,30 @@ export function makeTalk(o: { door: Door; connect: Connect; sound: Sound; outsid
       screen = step(screen, e);
       if (e.type === 'state' && e.state === 'listening' && turn === 'asked') {
         turn = 'on'; if (talk === 'on') turns++; busy = 0; note = '';
+        turnHisId = null;
+        turnHerId = null;
         if (pending !== null) {
           const text = pending; pending = null;
+          turnOrigin = 'typed';
           if (!line.final(text)) { if (line.stop()) turn = 'stopped'; screen = { ...screen, state: 'idle' }; }
+        } else {
+          turnOrigin = 'spoken';
         }
+      } else if (e.type === 'heard') {
+        const id = `live-${++liveSeq}`;
+        turnHisId = id;
+        items = [...items, { id, who: 'his', text: e.text, at: now(), origin: turnOrigin }];
+        drawThread();
+      } else if (e.type === 'sentence') {
+        if (!turnHerId) {
+          const id = `live-${++liveSeq}`;
+          turnHerId = id;
+          items = [...items, { id, who: 'her', text: e.text, at: now(), origin: turnOrigin, pending: true }];
+        } else {
+          const id = turnHerId;
+          items = items.map((item) => (item.id === id ? { ...item, text: `${item.text} ${e.text}` } : item));
+        }
+        drawThread();
       }   // T13
     }
     settle();
@@ -166,6 +262,7 @@ export function makeTalk(o: { door: Door; connect: Connect; sound: Sound; outsid
     send(text: string) {
       if (talk === 'on') {
         if (shown() !== 'listening' || !line.final(text)) return false;
+        turnOrigin = 'typed';
         settle();
         return true;
       }
@@ -173,10 +270,51 @@ export function makeTalk(o: { door: Door; connect: Connect; sound: Sound; outsid
       if (new TextEncoder().encode(JSON.stringify({ type: 'heard', text, final: true, ear: 'keyboard' })).length > MAX_FRAME) return false;
       if (!line.start({ mode: 'here', timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, out: 'unknown', ear: 'keyboard' })) return false;
       turn = 'asked';
+      turnOrigin = 'typed';
       pending = text;
       note = '';
       settle();
       return true;
+    },
+    // row 12: request an older page of history before the oldest history line currently in memory
+    loadEarlier() {
+      const before = oldestHistoryId(items);
+      if (!more || loadingHistory || !before) return false;
+      if (!line.need({ type: 'history', before, limit: historyLimit })) return false;
+      loadingHistory = true;
+      drawThread();
+      return true;
+    },
+    // row 9, guard (a): trigger POST /companion/way-back regardless of her abilities list
+    async wayBack() {
+      wayBackState = { status: 'sending', detail: 'Sending way back...' };
+      drawThread();
+      const res = await callWayBack(o.door, o.fetch);
+      wayBackState = res;
+      drawThread();
+      return res;
+    },
+    // send a needs-protocol frame (e.g., yes/no/history/dropped) over the same /companion/voice line
+    sendNeed: (j: NeedToHer) => line.need(j),
+    isVoiceOpen: () => talk !== 'off',
+    // append or update an in-memory thread entry (e.g., a tossed job or its returned result)
+    appendItem(item: ThreadItem) {
+      if (wipedIds.has(item.id)) return;
+      if (items.some((x) => x.id === item.id)) {
+        items = items.map((x) => (x.id === item.id ? { ...x, ...item } : x));
+      } else {
+        items = [...items, item];
+      }
+      drawThread();
+    },
+    updateJobItem(jobId: string, patch: Partial<ThreadItem>) {
+      let changed = false;
+      items = items.map((item) => {
+        if (item.jobId !== jobId) return item;
+        changed = true;
+        return { ...item, ...patch };
+      });
+      if (changed) drawThread();
     },
     end() {
       if (talk !== 'off') return close('');   // T7: no note

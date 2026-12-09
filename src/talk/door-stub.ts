@@ -77,6 +77,7 @@ export type NeedCounts = {
   tosses: { id: string; kind: TossKind; from: string; words: string; bytes: number }[];
   wipes: { id: string; lines: string[] | 'all'; sent: number; dropped: boolean }[];   // sent: the open lines it went to at once
   pushTokens: string[];
+  wayBacks: number;
 };
 
 export function makeStub({ clientId, clientSecret, step = false, needs = false, waitMs = WAIT_MS, log = () => {} }: { clientId: string; clientSecret: string; step?: boolean; needs?: boolean; waitMs?: number; log?: (l: string) => void }) {
@@ -86,9 +87,10 @@ export function makeStub({ clientId, clientSecret, step = false, needs = false, 
   let holder: Turn | null = null, waits: Step[] = [];   // holder: the turn that holds her (busy); waits: in step mode, its steps that wait for GET /go
   let deaf = 0, refuse = false, busyOn = false, holdDone = false, marked = false;
   // with `needs`: what each open line is told through; her asks; the lines that a wipe took; one counter for the ids it makes
-  const fresh = (): NeedCounts => ({ abilities: ['talk'], noes: 0, yes: [], tosses: [], wipes: [], pushTokens: [] });
+  const fresh = (): NeedCounts => ({ abilities: ['talk'], noes: 0, yes: [], tosses: [], wipes: [], pushTokens: [], wayBacks: 0 });
   const tell = new Map<Duplex, (j: NeedFromHer) => void>(), asks = new Map<string, { action: string; target: string; until: number; over: boolean }>();
   const wiped = new Set<string>(), keys = new Map<string, string>();   // keys: the key of each toss and its id
+  let threadLines: HistoryLine[] = [...HISTORY], nextLine = HISTORY.length;
   let need = fresh(), made = 0;
 
   const no = (error: string): Reply => [409, { error }];
@@ -102,6 +104,7 @@ export function makeStub({ clientId, clientSecret, step = false, needs = false, 
       for (const close of open.values()) close();
       turns.length = 0; asked.length = 0; Object.assign(c, { lines: 0, refused: 0, unanswered: 0, busy: 0 });
       need = fresh(); asks.clear(); wiped.clear(); keys.clear();
+      threadLines = [...HISTORY]; nextLine = HISTORY.length;
       return [200, {}];
     },
     '/hear': (q) => { const t = listening(); if (!t) return no('no turn listens'); t.hear(q.get('answer') === 'slow'); return [200, { turn: turns.length }]; },
@@ -151,8 +154,8 @@ export function makeStub({ clientId, clientSecret, step = false, needs = false, 
     routes['/wipe'] = (q) => {
       const l = q.get('lines');
       if (!l) return no('lines=l1,l2 or lines=all');
-      const lines: string[] | 'all' = l === 'all' ? 'all' : l.split(','), w ={ id: `w${++made}`, lines, sent: tell.size, dropped: false };
-      for (const x of lines === 'all' ? HISTORY.map((h) => h.id) : lines) wiped.add(x);
+      const lines: string[] | 'all' = l === 'all' ? 'all' : l.split(','), w = { id: `w${++made}`, lines, sent: tell.size, dropped: false };
+      for (const x of lines === 'all' ? threadLines.map((h) => h.id) : lines) wiped.add(x);
       need.wipes.push(w);
       for (const say of tell.values()) say({ type: 'wipe', id: w.id, lines });
       return [200, { id: w.id, sent: w.sent }];
@@ -201,9 +204,18 @@ export function makeStub({ clientId, clientSecret, step = false, needs = false, 
       answer(200, { ok: true });
     });
   }
+  // POST /companion/way-back (with `needs`, guard (a)): same two token headers; always available even when abilities list is empty
+  function wayBack(req: http.IncomingMessage, res: http.ServerResponse) {
+    const answer = (code: number, j: object) => { log(`way-back: ${code} ${JSON.stringify(j)}`); res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(j)); };
+    req.resume();
+    if (req.headers['cf-access-client-id'] !== clientId || req.headers['cf-access-client-secret'] !== clientSecret) return answer(403, { error: 'refused' });
+    need.wayBacks++;
+    answer(200, { ok: true, rolledBack: true });
+  }
   const server = http.createServer((req, res) => {
     if (needs && req.method === 'POST' && req.url === '/companion/toss') return toss(req, res);
     if (needs && (req.method === 'POST' || req.method === 'DELETE') && req.url === '/companion/push') return pushToken(req, res);
+    if (needs && req.method === 'POST' && req.url === '/companion/way-back') return wayBack(req, res);
     const url = new URL(req.url ?? '/', 'http://stub'), route = req.method === 'GET' ? routes[url.pathname] : undefined;
     const reply = ([code, j]: Reply) => {
       if (url.pathname !== '/counts') log(`${url.pathname}${url.search}: ${code} ${JSON.stringify(j)}`);
@@ -292,7 +304,7 @@ export function makeStub({ clientId, clientSecret, step = false, needs = false, 
       } else if (j.type === 'history') {
         const limit = Math.min(50, Math.max(1, Math.trunc(Number(j.limit)) || 20));
         const num = (id: string) => Number(String(id).slice(1)), before = j.before === undefined ? Infinity : num(j.before);
-        const all = HISTORY.filter((l) => !wiped.has(l.id) && num(l.id) < before);
+        const all = threadLines.filter((l) => !wiped.has(l.id) && num(l.id) < before);
         say({ type: 'history', lines: all.slice(-limit), more: all.length > limit });
       } else if (j.type === 'dropped') {
         const w = need.wipes.find((x) => x.id === j.id);
@@ -306,10 +318,17 @@ export function makeStub({ clientId, clientSecret, step = false, needs = false, 
       const played = new Set<number>(), playedAfterMark = new Set<number>();
       const sound = { ear: EAR, words: 'unknown', voice: 'unknown', out: s.out };   // what her own ear knows beside the words
       let listening = true, stopped = false, over = false, his = false, sent = 0;   // his: the phone's own end, stop or first played came
+      let saidHis = '';
+      const saidHer: string[] = [];
       const finish = (code?: string) => {
         if (over) return;
         over = true; listening = false; turn = null; last = self; count.ended = code ?? 'done';
         if (holder === self) { holder = null; waits = []; }
+        if (needs && !code && saidHis) {
+          const at = Date.now();
+          threadLines.push({ id: `l${++nextLine}`, who: 'his', text: saidHis, at });
+          if (saidHer.length) threadLines.push({ id: `l${++nextLine}`, who: 'her', text: saidHer.join(' '), at: at + 1, model: 'made-up-model' });
+        }
         const counts = { made: count.made, sent, played: count.played };   // sent: each sentence's sound goes out whole, at once
         send(code ? { type: 'error', code: code as ErrorCode, ...counts } : { type: 'done', ...counts });
         send({ type: 'state', state: 'idle' });
@@ -318,6 +337,7 @@ export function makeStub({ clientId, clientSecret, step = false, needs = false, 
       const say = ([text, pieces]: Said) => {
         if (stopped || over) return;
         const id = ++count.made;
+        saidHer.push(text);
         send({ type: 'sentence', id, text, filler: false });
         for (let seq = 1; seq <= pieces; seq++) {
           if (!count.pieces++) send({ type: 'state', state: 'speaking' });
@@ -327,7 +347,7 @@ export function makeStub({ clientId, clientSecret, step = false, needs = false, 
         if (pieces) sent++;
       };
       const heard = (said: string, ear: string, from: object) => {   // his turn has ended: her heard and thinking; her brain is asked
-        listening = false; count.ear = ear;
+        listening = false; count.ear = ear; saidHis = said;
         send({ type: 'heard', text: said });
         send({ type: 'state', state: 'thinking' });
         asked.push({ text: said, heard: from, timeZone: s.timeZone });

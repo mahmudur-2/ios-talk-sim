@@ -1,0 +1,286 @@
+// Unified thread (slice 1, goal 1): scrollable typed + spoken turns together, history pagination (row 12),
+// wipe + dropped acknowledgement (row 13, guard (b)), always-shown way-back (row 9, guard (a)), and
+// 12-hour US Eastern timestamps (src/time/eastern.ts). Unit tests + end-to-end against door-stub.ts with `needs`.
+// Made-up data only.
+//   node --test src/shell/thread.test.ts
+/// <reference types="node" />
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import type { AddressInfo } from 'node:net';
+import type { Outside } from '../outside/port.ts';
+import type { Opened, Sound, SoundEvent } from '../sound/port.ts';
+import { H1, HISTORY, S1, S2, makeStub } from '../talk/door-stub.ts';
+import type { NeedCounts } from '../talk/door-stub.ts';
+import type { Connect, LineSocket, Piece } from '../talk/talk-line.ts';
+import { makeTalk } from './talk.ts';
+import type { View } from './talk.ts';
+import {
+  FIRST_THREAD,
+  applyWipe,
+  callWayBack,
+  canShow,
+  formatDayHeading,
+  formatStamp,
+  formatTime,
+  mergeHistory,
+  oldestHistoryId,
+} from './thread.ts';
+import type { ThreadView, WayBackFetch } from './thread.ts';
+
+const DOOR = { address: 'https://door.example', clientId: 'made-up-id.access', clientSecret: 'made-up-secret' };
+
+function fakeSound() {
+  const plays: Piece[] = [];
+  let on: ((e: SoundEvent) => void) | null = null;
+  const opened: Opened = { ok: true, out: 'speaker' };
+  const sound: Sound = {
+    open: () => Promise.resolve(opened),
+    close: () => {},
+    mic: () => {},
+    play: (p) => { plays.push(p); },
+    halt: () => {},
+    listen: (f) => { on = f; return () => { on = null; }; },
+  };
+  return { sound, plays, emit: (e: SoundEvent) => on?.(e) };
+}
+
+test('timestamps format through eastern() in 12-hour US Eastern time, month first, never 24-hour', () => {
+  // 2026-01-01T18:30:00Z = 1:30 PM EST; 2026-07-04T03:05:00Z = July 3, 11:05 PM EDT
+  const winter = Date.UTC(2026, 0, 1, 18, 30);
+  const summer = Date.UTC(2026, 6, 4, 3, 5);
+  assert.equal(formatTime(winter), '1:30 PM');
+  assert.equal(formatStamp(winter), 'January 1, 1:30 PM');
+  assert.equal(formatDayHeading(winter), 'Thu, January 1');
+  assert.equal(formatTime(summer), '11:05 PM');
+  assert.equal(formatStamp(summer), 'July 3, 11:05 PM');
+  assert.equal(formatDayHeading(summer), 'Fri, July 3');
+});
+
+test('guard (a): way-back is always shown even with no abilities list; other controls require hello', () => {
+  assert.equal(canShow('way-back', { abilities: null }), true);
+  assert.equal(canShow('way-back', { abilities: [] }), true);
+  assert.equal(canShow('way-back', { abilities: ['talk'] }), true);
+  assert.equal(canShow('deeper', { abilities: null }), false);
+  assert.equal(canShow('deeper', { abilities: ['talk'] }), false);
+  assert.equal(canShow('deeper', { abilities: ['talk', 'deeper'] }), true);
+});
+
+test('mergeHistory and applyWipe keep oldest-first order, deduplicate, and never resurrect wiped lines', () => {
+  const initial = mergeHistory([], HISTORY.slice(4), new Set());
+  assert.deepEqual(initial.map((i) => i.id), ['l5', 'l6', 'l7']);
+  assert.equal(oldestHistoryId(initial), 'l5');
+
+  const withLive = [
+    ...initial,
+    { id: 'live-1', who: 'his' as const, text: 'typed turn', at: Date.UTC(2026, 0, 2, 14, 0), origin: 'typed' as const },
+  ];
+  const paged = mergeHistory(withLive, HISTORY.slice(1, 4), new Set(['l3']));
+  assert.deepEqual(paged.map((i) => i.id), ['l2', 'l4', 'l5', 'l6', 'l7', 'live-1']);
+
+  const afterSome = applyWipe(paged, ['l5', 'live-1']);
+  assert.deepEqual(afterSome.map((i) => i.id), ['l2', 'l4', 'l6', 'l7']);
+  assert.deepEqual(applyWipe(afterSome, 'all'), []);
+});
+
+test('callWayBack sends POST /companion/way-back with CF-Access headers and handles errors cleanly', async () => {
+  const calls: { url: string; method: string; headers: Record<string, string> }[] = [];
+  const okFetch: WayBackFetch = async (url, init) => {
+    calls.push({ url, method: init.method, headers: init.headers });
+    return { ok: true, status: 200 };
+  };
+  const ok = await callWayBack(DOOR, okFetch);
+  assert.equal(ok.status, 'ok');
+  assert.deepEqual(calls, [{
+    url: 'https://door.example/companion/way-back',
+    method: 'POST',
+    headers: { 'CF-Access-Client-Id': DOOR.clientId, 'CF-Access-Client-Secret': DOOR.clientSecret },
+  }]);
+
+  assert.equal((await callWayBack({ ...DOOR, address: 'http://door.example' }, okFetch)).status, 'error');
+  assert.equal((await callWayBack(DOOR, async () => ({ ok: false, status: 403 }))).detail, 'Her door refused the way-back request.');
+  assert.equal((await callWayBack(DOOR, async () => ({ ok: false, status: 404 }))).detail, 'Way back is not ready on her server yet.');
+  assert.match((await callWayBack(DOOR, async () => { throw new Error('offline'); })).detail, /offline/);
+});
+
+test('makeTalk unit: typed and spoken turns join history in one thread, pagination works, and wipe sends dropped', async () => {
+  const sent: Record<string, unknown>[] = [];
+  let sock: LineSocket | null = null;
+  const connect: Connect = () => (sock = {
+    binaryType: '',
+    onopen: null,
+    onmessage: null,
+    onerror: null,
+    onclose: null,
+    send(d: string) { sent.push(JSON.parse(d)); },
+    close() { sock?.onclose?.(); },
+  });
+  const snd = fakeSound();
+  const outside: Outside = { take: () => false, listen: () => () => {} };
+  const views: View[] = [];
+  const threads: ThreadView[] = [FIRST_THREAD];
+  let clockNow = Date.UTC(2026, 0, 2, 15, 0);
+
+  const talk = makeTalk({
+    door: DOOR,
+    connect,
+    sound: snd.sound,
+    outside,
+    show: (v) => views.push(v),
+    onThread: (t) => threads.push(t),
+    now: () => (clockNow += 1000),
+    historyLimit: 3,
+  });
+
+  sock!.onopen?.();
+  const her = (j: object) => sock!.onmessage?.({ data: JSON.stringify(j) });
+
+  // 1. Row 9 hello -> stores abilities & auto-requests history
+  her({ type: 'hello', abilities: ['talk', 'deeper'] });
+  assert.deepEqual(threads.at(-1)?.abilities, ['talk', 'deeper']);
+  assert.deepEqual(sent.at(-1), { type: 'history', limit: 3 });
+
+  // 2. Row 12 history page + loadEarlier
+  her({ type: 'history', lines: HISTORY.slice(4), more: true });
+  assert.deepEqual(threads.at(-1)?.items.map((i) => i.id), ['l5', 'l6', 'l7']);
+  assert.equal(threads.at(-1)?.more, true);
+
+  assert.equal(talk.loadEarlier(), true);
+  assert.deepEqual(sent.at(-1), { type: 'history', before: 'l5', limit: 3 });
+  her({ type: 'history', lines: HISTORY.slice(1, 4), more: false });
+  assert.deepEqual(threads.at(-1)?.items.map((i) => i.id), ['l2', 'l3', 'l4', 'l5', 'l6', 'l7']);
+  assert.equal(talk.loadEarlier(), false, 'no more pages');
+
+  // 3. Standalone typed turn joins the same thread
+  assert.equal(talk.send('check the kiln'), true);
+  her({ type: 'state', state: 'listening' });
+  her({ type: 'heard', text: 'check the kiln' });
+  her({ type: 'state', state: 'thinking' });
+  her({ type: 'sentence', id: 1, text: S1, filler: false });
+  her({ type: 'sentence', id: 2, text: 'Ready soon.', filler: false });
+  her({ type: 'done', model: 'made-up-model' });
+  her({ type: 'state', state: 'idle' });
+
+  // 4. Spoken turn joins right after the typed turn
+  await talk.talk();
+  her({ type: 'state', state: 'listening' });
+  her({ type: 'heard', text: H1 });
+  her({ type: 'state', state: 'thinking' });
+  her({ type: 'sentence', id: 1, text: 'All clear.', filler: false });
+  her({ type: 'done' });
+  her({ type: 'state', state: 'idle' });
+  talk.end();
+
+  const items = threads.at(-1)!.items;
+  assert.deepEqual(
+    items.slice(-4).map((i) => [i.who, i.origin, i.text]),
+    [
+      ['his', 'typed', 'check the kiln'],
+      ['her', 'typed', `${S1} Ready soon.`],
+      ['his', 'spoken', H1],
+      ['her', 'spoken', 'All clear.'],
+    ],
+  );
+  assert.equal(items.at(-3)?.pending, false);
+  assert.equal(items.at(-3)?.model, 'made-up-model');
+
+  // 5. Row 13 wipe specific lines -> dropped from memory and acknowledged with { type: 'dropped', id }
+  her({ type: 'wipe', id: 'w1', lines: ['l4', 'l6'] });
+  assert.deepEqual(sent.at(-1), { type: 'dropped', id: 'w1' });
+  assert.equal(threads.at(-1)?.items.some((i) => i.id === 'l4' || i.id === 'l6'), false);
+
+  // 6. Row 13 wipe all -> thread and live screen emptied, acknowledged
+  her({ type: 'wipe', id: 'w2', lines: 'all' });
+  assert.deepEqual(sent.at(-1), { type: 'dropped', id: 'w2' });
+  assert.deepEqual(threads.at(-1)?.items, []);
+  assert.deepEqual([views.at(-1)?.his, views.at(-1)?.her], ['', []]);
+  talk.close();
+});
+
+test('end-to-end against door-stub (needs): history, typed + spoken turns, live & offline wipe, and always-shown way-back', async (t) => {
+  const stub = makeStub({ clientId: DOOR.clientId, clientSecret: DOOR.clientSecret, needs: true });
+  await new Promise<void>((r) => stub.server.listen(0, '127.0.0.1', r));
+  const address = `http://127.0.0.1:${(stub.server.address() as AddressInfo).port}`;
+  const WS = WebSocket as unknown as new (url: string, init: { protocols: string[]; headers: Record<string, string> }) => LineSocket;
+  const connect: Connect = (url, protocols, headers) => new WS(url, { protocols, headers });
+  const get = async (p: string) => (await fetch(`${address}${p}`)).json();
+  const needOf = async () => ((await get('/counts')) as { needs: NeedCounts }).needs;
+  const until = async (ok: () => boolean | Promise<boolean>, what: string) => {
+    for (let end = Date.now() + 6000; Date.now() < end; await new Promise((r) => setTimeout(r, 15))) if (await ok()) return;
+    assert.fail(what);
+  };
+
+  // Even when abilities list is empty, way-back remains shown (guard (a))
+  await get('/abilities?list=');
+
+  const openClient = () => {
+    const snd = fakeSound();
+    const views: View[] = [];
+    const threads: ThreadView[] = [FIRST_THREAD];
+    const outside: Outside = { take: () => false, listen: () => () => {} };
+    const m = makeTalk({
+      door: { ...DOOR, address },
+      connect,
+      sound: snd.sound,
+      outside,
+      show: (v) => views.push(v),
+      onThread: (th) => threads.push(th),
+      historyLimit: 3,
+    });
+    return { m, snd, views, threads };
+  };
+
+  const a = openClient();
+  let b: ReturnType<typeof openClient> | null = null;
+  t.after(async () => { a.m.close(); b?.m.close(); await stub.close(); });
+
+  // 1. Connect receives hello ([]) and loads newest 3 history lines (l5..l7)
+  await until(() => a.threads.at(-1)?.items.length === 3, 'initial history page did not load');
+  assert.deepEqual(a.threads.at(-1)?.abilities, []);
+  assert.equal(canShow('way-back', a.threads.at(-1)!), true, 'guard (a): way-back shown when abilities is empty');
+  assert.deepEqual(a.threads.at(-1)?.items.map((i) => i.id), ['l5', 'l6', 'l7']);
+  assert.equal(a.threads.at(-1)?.more, true);
+
+  // 2. Paginate older history
+  assert.equal(a.m.loadEarlier(), true);
+  await until(() => a.threads.at(-1)?.items.length === 6, 'second history page did not load');
+  assert.deepEqual(a.threads.at(-1)?.items.map((i) => i.id), ['l2', 'l3', 'l4', 'l5', 'l6', 'l7']);
+
+  // 3. Always-shown way-back hits POST /companion/way-back
+  const wb = await a.m.wayBack();
+  assert.equal(wb.status, 'ok');
+  assert.equal((await needOf()).wayBacks, 1);
+
+  // 4. Standalone typed turn + spoken turn appear together in the thread
+  assert.equal(a.m.send('typed question'), true);
+  await until(() => a.threads.at(-1)!.items.some((i) => i.who === 'her' && i.origin === 'typed' && i.pending === false), 'typed turn did not finish');
+
+  await a.m.talk();
+  await until(() => a.views.at(-1)?.state === 'listening', 'voice turn did not listen');
+  a.snd.emit({ type: 'frame', pcm: new ArrayBuffer(640) });
+  a.m.talk(); // Done -> sends { type: 'end' }
+  await until(() => a.threads.at(-1)!.items.some((i) => i.who === 'her' && i.origin === 'spoken' && i.pending === false), 'spoken turn did not finish');
+  a.m.end();
+
+  const tail = a.threads.at(-1)!.items.slice(-4);
+  assert.deepEqual(tail.map((i) => [i.who, i.origin, i.text]), [
+    ['his', 'typed', 'typed question'],
+    ['her', 'typed', `${S1} ${S2}`],
+    ['his', 'spoken', H1],
+    ['her', 'spoken', `${S1} ${S2}`],
+  ]);
+
+  // 5. Live wipe drops l6 immediately and marks dropped on server
+  await get('/wipe?lines=l6');
+  await until(async () => (await needOf()).wipes[0]?.dropped === true, 'live wipe was not acknowledged');
+  assert.equal(a.threads.at(-1)!.items.some((i) => i.id === 'l6'), false);
+
+  // 6. Close client, run offline wipe=all, reconnect -> wiped immediately and dropped acknowledged
+  a.m.close();
+  await get('/wipe?lines=all');
+  assert.equal((await needOf()).wipes[1]?.dropped, false);
+
+  b = openClient();
+  await until(async () => (await needOf()).wipes[1]?.dropped === true, 'offline wipe was not acknowledged on reconnect');
+  await until(() => b!.threads.at(-1)?.loadingHistory === false && b!.threads.at(-1)?.abilities !== null, 'reconnect history did not settle');
+  assert.deepEqual(b.threads.at(-1)?.items, []);
+});

@@ -26,3 +26,11 @@ export type NeedFromHer =
   | { type: 'record'; id: string; held: boolean; why?: Why }                               // 10: her record of his yes
   | { type: 'history'; lines: HistoryLine[]; more: boolean }                               // 12: oldest first
   | { type: 'wipe'; id: string; lines: string[] | 'all' };                                 // 13
+
+const NEED_TYPES: readonly string[] = ['hello', 'ask', 'record', 'history', 'wipe'];
+export function parseNeed(data: string): NeedFromHer | null {
+  let j: unknown;
+  try { j = JSON.parse(data); } catch { return null; }
+  const type = typeof j === 'object' && j !== null ? (j as { type?: unknown }).type : null;
+  return typeof type === 'string' && NEED_TYPES.includes(type) ? (j as NeedFromHer) : null;
+}

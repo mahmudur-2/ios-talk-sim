@@ -14,6 +14,8 @@
 // - every wait runs on the clock given in the options (a test moves it); the phone's own clock when none is given.
 import { MAX_FRAME, PAUSE_MS, PROTOCOL, parseLine } from './lines.ts';
 import type { FromHer, Out, Mode, ToHer, Voice, Word } from './lines.ts';
+import { parseNeed } from './needs.ts';
+import type { NeedFromHer, NeedToHer } from './needs.ts';
 
 export const FIRST_WAIT_MS = 500, MAX_WAIT_MS = 30_000;   // opening again: 0.5 s, 1 s, 2 s, ... at most 30 s
 export const DEAD_MS = 5_000;                             // T11 a: a start with no line of hers for 5 s: the line is dead
@@ -39,6 +41,7 @@ type Wire = { send(data: string | ArrayBuffer): void };
 export type Piece = { turn: number; id: number; seq: number; sampleRate: number; pcm: ArrayBuffer };
 export type TalkEvent =
   | Exclude<FromHer, { type: 'audio' }>
+  | NeedFromHer
   | { type: 'open' }
   | { type: 'closed'; opened: boolean; retryMs: number | null }   // retryMs null: closed by the app, no new open
   | ({ type: 'sound' } & Piece)
@@ -63,7 +66,7 @@ export function makeTalkLine(o: TalkLineOptions) {
   const key = (p: { id: number; seq: number }) => `${p.id}/${p.seq}`;
   const forget = () => { unplayed = new Set(); last = 0; told = new Set(); };
 
-  const put = (j: ToHer) => {
+  const put = (j: ToHer | NeedToHer) => {
     if (!ws || !open) return false;
     const s = JSON.stringify(j);
     if (new TextEncoder().encode(s).length > MAX_FRAME) { o.on({ type: 'too-big' }); return false; }
@@ -77,8 +80,8 @@ export function makeTalkLine(o: TalkLineOptions) {
   };
 
   function message(data: unknown) {
-    dead?.(); dead = undefined;                                 // a line of hers came: the line lives
     if (typeof data !== 'string') {                             // a binary frame: her sound, after its header line
+      dead?.(); dead = undefined;                               // a line of hers came: the line lives
       const h = head;
       head = null;
       if (!h || stopped || !(data instanceof ArrayBuffer)) return;
@@ -87,7 +90,12 @@ export function makeTalkLine(o: TalkLineOptions) {
       return;
     }
     const j = parseLine(data);
-    if (!j) return;
+    if (!j) {
+      const n = parseNeed(data);
+      if (n) o.on(n);
+      return;
+    }
+    dead?.(); dead = undefined;                                 // a line of hers came: the line lives
     if (j.type === 'audio') { head = { id: j.id, seq: j.seq, sampleRate: j.sampleRate }; return; }
     if (j.type === 'sentence' && stopped) return;               // after his stop no sentence of that turn reaches him
     if (j.type === 'state' && j.state === 'listening') { if (ears === 'wait') ears = 'on'; }
@@ -162,6 +170,8 @@ export function makeTalkLine(o: TalkLineOptions) {
     },
     // the player has played this piece to its end; its sentence's `played` goes out when the rule above holds (see tell)
     played(p: Piece) { if (p.turn === turn && unplayed.delete(key(p))) tell(p.id); },
+    // rows 10, 12, 13: send a needs-protocol message (yes/no/history/dropped) on the same /companion/voice socket
+    need: (j: NeedToHer) => put(j),
   };
 }
 export type TalkLine = ReturnType<typeof makeTalkLine>;

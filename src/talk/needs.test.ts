@@ -33,6 +33,10 @@ async function stubOn(t: TestContext, needs = true) {
     const r = await fetch(`http://127.0.0.1:${port}/companion/push`, { method, headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body) });
     return { status: r.status, json: await r.json() };
   };
+  const wayBack = async (headers: Record<string, string> = HEADERS) => {
+    const r = await fetch(`http://127.0.0.1:${port}/companion/way-back`, { method: 'POST', headers });
+    return { status: r.status, json: await r.json() };
+  };
   async function phone() {
     const got: NeedFromHer[] = [], s = new RAW(`ws://127.0.0.1:${port}/companion/voice`, { protocols: [PROTOCOL], headers: HEADERS });
     s.addEventListener('message', (e) => { if (typeof e.data === 'string') got.push(JSON.parse(e.data)); });
@@ -48,7 +52,7 @@ async function stubOn(t: TestContext, needs = true) {
     };
     return { got, next, send: (j: NeedToHer) => s.send(JSON.stringify(j)), close: () => { s.close(); return closed; } };
   }
-  return { get, needOf, toss, push, phone };
+  return { get, needOf, toss, push, wayBack, phone };
 }
 
 test('guard (a): the way back shows always, announced or not; any other control only when her list names it', () => {
@@ -173,8 +177,16 @@ test('14 push registration: token headers, idempotent POST, DELETE removes it, b
   assert.deepEqual((await needOf()).pushTokens, []);
 });
 
+test('9 way-back endpoint: requires CF-Access headers and works even when abilities list is empty', async (t) => {
+  const { get, needOf, wayBack } = await stubOn(t);
+  await get('/abilities?list=');
+  assert.deepEqual(await wayBack({ 'CF-Access-Client-Id': ID, 'CF-Access-Client-Secret': 'wrong' }), { status: 403, json: { error: 'refused' } });
+  assert.deepEqual(await wayBack(), { status: 200, json: { ok: true, rolledBack: true } });
+  assert.equal((await needOf()).wayBacks, 1);
+});
+
 test('without needs the stub is as before: no list on a line, no needs in /counts, no new routes', async (t) => {
-  const { get, toss, push, phone } = await stubOn(t, false);
+  const { get, toss, push, wayBack, phone } = await stubOn(t, false);
   const p = await phone();
   await sleep(100);
   assert.deepEqual(p.got, []);
@@ -182,4 +194,5 @@ test('without needs the stub is as before: no list on a line, no needs in /count
   for (const r of ['/abilities?list=x', '/ask?action=x&target=y', '/wipe?lines=all']) assert.equal((await get(r)).status, 404, r);
   assert.equal((await toss({ key: 'k', kind: 'text', from: '', words: '', body: 'x' })).status, 404);
   assert.equal((await push('POST', { platform: 'ios', token: 'a1b2c3d4'.repeat(8) })).status, 404);
+  assert.equal((await wayBack()).status, 404);
 });
