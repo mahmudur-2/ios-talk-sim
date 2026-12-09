@@ -32,9 +32,13 @@ public final class PhoneGlassView: ExpoView {
   required public init(appContext: AppContext? = nil) {
     super.init(appContext: appContext)
     isUserInteractionEnabled = false
+    isAccessibilityElement = false
+    accessibilityElementsHidden = true
     clipsToBounds = true
     backgroundColor = .clear
     effectView.isUserInteractionEnabled = false
+    effectView.isAccessibilityElement = false
+    effectView.accessibilityElementsHidden = true
     addSubview(effectView)
     transparencyObserver = NotificationCenter.default.addObserver(
       forName: UIAccessibility.reduceTransparencyStatusDidChangeNotification,

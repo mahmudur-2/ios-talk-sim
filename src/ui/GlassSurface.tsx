@@ -34,6 +34,9 @@ export function GlassSurface({ role, theme, colors, mode, style, testID, childre
           blur={spec.blur}
           mode={mode}
           pointerEvents="none"
+          accessible={false}
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
           style={StyleSheet.absoluteFill}
         />
       ) : null}
