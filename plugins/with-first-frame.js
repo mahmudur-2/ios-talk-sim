@@ -17,7 +17,25 @@ const entry = (hex, dark) => {
 };
 const BACK = '<color key="backgroundColor" systemColor="systemBackgroundColor"/>';
 const HOOK = '// Extension point for config-plugins';
-const SWIFT = `\n  override func customize(_ rootView: UIView) {\n    super.customize(rootView)\n    rootView.backgroundColor = UIColor(named: "${NAME}")\n  }\n`;
+const SWIFT = [
+  '',
+  '  override func customize(_ rootView: UIView) {',
+  '    super.customize(rootView)',
+  '    rootView.backgroundColor = UIColor(named: "FirstFrame")',
+  '    if let l = UserDefaults.standard.string(forKey: "phone-theme-light"),',
+  '       let d = UserDefaults.standard.string(forKey: "phone-theme-dark"),',
+  '       l.count == 7, d.count == 7 {',
+  '      let parse: (String) -> UIColor? = { s in',
+  '        guard s.hasPrefix("#"), let v = UInt32(s.dropFirst(), radix: 16) else { return nil }',
+  '        return UIColor(red: CGFloat((v >> 16) & 255) / 255, green: CGFloat((v >> 8) & 255) / 255, blue: CGFloat(v & 255) / 255, alpha: 1)',
+  '      }',
+  '      if let lc = parse(l), let dc = parse(d) {',
+  '        rootView.backgroundColor = UIColor { $0.userInterfaceStyle == .dark ? dc : lc }',
+  '      }',
+  '    }',
+  '  }',
+  '',
+].join('\n');
 const must = (ok, what) => { if (!ok) throw new Error(`with-first-frame: ${what}`); };
 
 module.exports = (config, { light, dark } = {}) => {

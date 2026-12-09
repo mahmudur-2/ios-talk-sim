@@ -52,4 +52,6 @@ test('on Expo\'s iOS template: the launch screen, a colour set (light and dark) 
   assert.equal(board.split('<namedColor name="FirstFrame">').length, 2);
   assert.equal(swift.split('rootView.backgroundColor = UIColor(named: "FirstFrame")').length, 2, 'React\'s root view, once');
   assert.match(swift, /class ReactNativeDelegate: ExpoReactNativeFactoryDelegate \{[\s\S]*override func customize\(_ rootView: UIView\) \{\n {4}super\.customize\(rootView\)/);
+  assert.ok(swift.includes('UserDefaults.standard.string(forKey: "phone-theme-light")'), 'reads stored theme light colour before first JS frame');
+  assert.ok(swift.includes('UserDefaults.standard.string(forKey: "phone-theme-dark")'), 'reads stored theme dark colour before first JS frame');
 });
