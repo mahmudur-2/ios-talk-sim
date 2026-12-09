@@ -9,11 +9,15 @@ import { File, Paths } from 'expo-file-system';
 import * as SecureStore from 'expo-secure-store';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef, useState } from 'react';
-import { AppState, Modal, Pressable, StyleSheet, Text, TextInput, View, useColorScheme } from 'react-native';
+import { AppState, Modal, Pressable, StyleSheet, Switch, Text, TextInput, View, useColorScheme } from 'react-native';
 import PhoneOutside from './modules/outside/index.ts';
+import PhonePush from './modules/push/index.ts';
 import PhoneSound from './modules/sound/index.ts';
 import { FIRST_THEME, colorsOf } from './src/look/themes.ts';
 import { makePhoneOutside } from './src/outside/phone.ts';
+import { makePhonePush } from './src/push/phone.ts';
+import { PUSH_OFF, makePush } from './src/push/push.ts';
+import type { PushController, PushView } from './src/push/push.ts';
 import { keychain } from './src/shell/keychain.ts';
 import { addressOk } from './src/shell/shell.ts';
 import type { Door } from './src/shell/shell.ts';
@@ -31,6 +35,7 @@ const RNSocket = WebSocket as unknown as new (url: string, protocols: string[], 
 const connect: Connect = (url, protocols, headers) => new RNSocket(url, protocols, { headers });
 const sound = makePhoneSound(PhoneSound);
 const outside = makePhoneOutside(PhoneOutside);
+const pushPort = makePhonePush(PhonePush);
 
 export default function App() {
   const [door, setDoor] = useState<Door | null>(null);
@@ -39,7 +44,10 @@ export default function App() {
   const [form, setForm] = useState<Door | null>(null);   // the settings sheet is open while form is set
   const [bad, setBad] = useState('');   // why Save did not keep the door ('' while nothing is wrong)
   const [lost, setLost] = useState('');   // why the door was not read back from the Keychain at the start ('' while nothing is wrong)
+  const [pushView, setPushView] = useState<PushView>(PUSH_OFF);
+  const [pushNotice, setPushNotice] = useState('');
   const talk = useRef<Talk | null>(null);
+  const push = useRef<PushController | null>(null);
   // the first frame already has the theme's page colour, light or dark as the phone is (the launch screen has it too: with-first-frame.js)
   const c = colorsOf(FIRST_THEME, useColorScheme());
   const page = [styles.page, { backgroundColor: c.page }], ink = { color: c.ink };
@@ -57,11 +65,29 @@ export default function App() {
     const app = AppState.addEventListener('change', (s) => t.front(s === 'active'));   // T10, T14
     talk.current = t;
     return () => { talk.current = null; app.remove(); t.close(); setView(FIRST_VIEW); };
-  }, [door]);
+  }, [door?.address, door?.clientId, door?.clientSecret]);
+
+  useEffect(() => {
+    if (!door) return;
+    const p = makePush({
+      door,
+      port: pushPort,
+      enabled: Boolean(door.push),
+      show: setPushView,
+      onNotice: (n) => setPushNotice([n.title, n.body].filter(Boolean).join(': ')),
+    });
+    push.current = p;
+    return () => { push.current = null; p.close(); setPushView(PUSH_OFF); };
+  }, [door?.address, door?.clientId, door?.clientSecret]);
+
+  useEffect(() => {
+    if (!door || !push.current) return;
+    void push.current.setEnabled(Boolean(door.push));
+  }, [Boolean(door?.push)]);
 
   const save = async () => {
     if (!form) return;
-    const d = { address: form.address.trim(), clientId: form.clientId.trim(), clientSecret: form.clientSecret.trim() };
+    const d: Door = { address: form.address.trim(), clientId: form.clientId.trim(), clientSecret: form.clientSecret.trim(), ...(form.push ? { push: true } : {}) };
     if (!addressOk(d.address) || !d.clientId || !d.clientSecret) return setBad('Her address starts with https:// (plain http only for 127.0.0.1 or localhost), and both parts of the token are needed.');
     try { await kept.save(d); } catch (e) { return setBad(`The Keychain did not keep it: ${e instanceof Error ? e.message : String(e)}`); }
     setDoor(d);
@@ -87,6 +113,7 @@ export default function App() {
       </View>
       <Text style={ink} testID="voice.said">{view.his}</Text>
       <Text style={ink} testID="voice.words">{view.her.join(' ')}</Text>
+      {pushNotice !== '' && <Text style={ink} testID="push.notice">{pushNotice}</Text>}
       <Modal visible={form !== null} presentationStyle="pageSheet" animationType="slide" onRequestClose={() => setForm(null)}>
         <View testID="sheet" style={page}>
           <TextInput testID="settings.address" style={[styles.field, ink]} value={form?.address} onChangeText={(address) => form && setForm({ ...form, address })}
@@ -95,6 +122,11 @@ export default function App() {
             placeholder="client id" autoCapitalize="none" autoCorrect={false} />
           <TextInput testID="settings.clientSecret" style={[styles.field, ink]} value={form?.clientSecret} onChangeText={(clientSecret) => form && setForm({ ...form, clientSecret })}
             placeholder="client secret" autoCapitalize="none" autoCorrect={false} secureTextEntry />
+          <View style={styles.row}>
+            <Text style={ink}>Push notifications</Text>
+            <Switch testID="settings.push" value={Boolean(form?.push)} onValueChange={(pushOn) => { if (form) setForm({ ...form, push: pushOn }); }} />
+          </View>
+          {pushView.status !== 'off' && <Text style={ink} testID="settings.push.status">{pushView.detail || pushView.status}</Text>}
           {bad !== '' && <Text style={ink} testID="settings.error">{bad}</Text>}
           <Pressable testID="settings.save" style={styles.button} onPress={save}><Text style={ink}>Save</Text></Pressable>
           <Text style={ink} testID="settings.build">{BUILD}</Text>

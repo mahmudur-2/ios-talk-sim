@@ -8,7 +8,7 @@ import type { HerState } from '../talk/lines.ts';
 import { makeTalkLine } from '../talk/talk-line.ts';
 import type { Connect, Piece, TalkEvent } from '../talk/talk-line.ts';
 
-export type Door = { address: string; clientId: string; clientSecret: string };
+export type Door = { address: string; clientId: string; clientSecret: string; push?: boolean };
 export type Screen = { line: 'open' | 'closed'; state: HerState; his: string; her: string[] };
 export type Player = { start: (p: Piece) => void; halt: () => void };   // start: play this piece now; halt: stop at once
 export const FIRST: Screen = { line: 'closed', state: 'idle', his: '', her: [] };

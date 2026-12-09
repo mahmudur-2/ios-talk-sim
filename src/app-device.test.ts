@@ -46,6 +46,10 @@ test('entitlements: the profile\'s own, with the keychain group narrowed to the 
   assert.ok(!e.includes(`${TEAM}.*`), 'no wildcard left');
   assert.ok(e.includes(`<key>application-identifier</key><string>${TEAM}.${ID}</string>`) && e.includes('<key>get-task-allow</key><true/>'), 'the rest kept');
   assert.ok(e.endsWith('</dict>\n</plist>\n'));
+  const pushEnt = entitlements(profile({
+    ent: `<dict><key>application-identifier</key><string>${TEAM}.${ID}</string><key>aps-environment</key><string>development</string><key>keychain-access-groups</key><array><string>${TEAM}.*</string></array></dict>`,
+  }), ID);
+  assert.ok(pushEnt.includes('<key>aps-environment</key><string>development</string>'), 'aps-environment kept from regenerated profile');
   assert.throws(() => entitlements(profile(), 'com.example.other'), /not for the bundle id/);
   assert.throws(() => entitlements(profile({ ends: '2001-01-01T00:00:00Z' }), ID), /the profile ended on 2001-01-01/);
   assert.throws(() => entitlements(profile({ team: '' }), ID), /lacks its team/);

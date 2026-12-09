@@ -8,6 +8,7 @@ export const shown = (ability: string, live: readonly string[] | null) => (ALWAY
 
 export type TossKind = 'link' | 'picture' | 'ramble' | 'text';
 export type Toss = { key: string; kind: TossKind; from: string; words: string; body: string };   // POST /companion/toss; picture: base64
+export type PushDevice = { platform: 'ios'; token: string };                                      // 14: POST/DELETE /companion/push
 export type HistoryLine = { id: string; who: 'his' | 'her'; text: string; at: number; model?: string };
 export type Why = 'changed' | 'used' | 'late' | 'unknown';
 

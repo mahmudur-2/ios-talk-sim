@@ -76,6 +76,7 @@ export type NeedCounts = {
   yes: { id: string; held: boolean; why?: Why }[];
   tosses: { id: string; kind: TossKind; from: string; words: string; bytes: number }[];
   wipes: { id: string; lines: string[] | 'all'; sent: number; dropped: boolean }[];   // sent: the open lines it went to at once
+  pushTokens: string[];
 };
 
 export function makeStub({ clientId, clientSecret, step = false, needs = false, waitMs = WAIT_MS, log = () => {} }: { clientId: string; clientSecret: string; step?: boolean; needs?: boolean; waitMs?: number; log?: (l: string) => void }) {
@@ -85,7 +86,7 @@ export function makeStub({ clientId, clientSecret, step = false, needs = false, 
   let holder: Turn | null = null, waits: Step[] = [];   // holder: the turn that holds her (busy); waits: in step mode, its steps that wait for GET /go
   let deaf = 0, refuse = false, busyOn = false, holdDone = false, marked = false;
   // with `needs`: what each open line is told through; her asks; the lines that a wipe took; one counter for the ids it makes
-  const fresh = (): NeedCounts => ({ abilities: ['talk'], noes: 0, yes: [], tosses: [], wipes: [] });
+  const fresh = (): NeedCounts => ({ abilities: ['talk'], noes: 0, yes: [], tosses: [], wipes: [], pushTokens: [] });
   const tell = new Map<Duplex, (j: NeedFromHer) => void>(), asks = new Map<string, { action: string; target: string; until: number; over: boolean }>();
   const wiped = new Set<string>(), keys = new Map<string, string>();   // keys: the key of each toss and its id
   let need = fresh(), made = 0;
@@ -178,8 +179,31 @@ export function makeStub({ clientId, clientSecret, step = false, needs = false, 
       answer(200, { ok: true, id });
     });
   }
+  // POST/DELETE /companion/push (with `needs`): the token headers as on the line; JSON { platform: 'ios', token: '<hex>' }
+  function pushToken(req: http.IncomingMessage, res: http.ServerResponse) {
+    const answer = (code: number, j: object) => { log(`push: ${req.method} ${code} ${JSON.stringify(j)}`); res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(j)); };
+    if (req.headers['cf-access-client-id'] !== clientId || req.headers['cf-access-client-secret'] !== clientSecret) { req.resume(); return answer(403, { error: 'refused' }); }
+    const parts: Buffer[] = [];
+    let size = 0;
+    req.on('data', (d: Buffer) => { size += d.length; if (size <= 4096) parts.push(d); });
+    req.on('end', () => {
+      if (size > 4096) return answer(413, { error: 'too big' });
+      let j: { platform?: unknown; token?: unknown } = {};
+      try { j = JSON.parse(Buffer.concat(parts).toString()) ?? {}; } catch {}
+      if (j.platform !== 'ios' || typeof j.token !== 'string' || !/^[0-9a-f]{32,512}$/i.test(j.token)) return answer(400, { error: 'platform and hex token' });
+      const tok = j.token.toLowerCase();
+      if (req.method === 'POST') {
+        if (!need.pushTokens.includes(tok)) need.pushTokens.push(tok);
+      } else {
+        const i = need.pushTokens.indexOf(tok);
+        if (i >= 0) need.pushTokens.splice(i, 1);
+      }
+      answer(200, { ok: true });
+    });
+  }
   const server = http.createServer((req, res) => {
     if (needs && req.method === 'POST' && req.url === '/companion/toss') return toss(req, res);
+    if (needs && (req.method === 'POST' || req.method === 'DELETE') && req.url === '/companion/push') return pushToken(req, res);
     const url = new URL(req.url ?? '/', 'http://stub'), route = req.method === 'GET' ? routes[url.pathname] : undefined;
     const reply = ([code, j]: Reply) => {
       if (url.pathname !== '/counts') log(`${url.pathname}${url.search}: ${code} ${JSON.stringify(j)}`);
