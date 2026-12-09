@@ -185,13 +185,35 @@ test('9 way-back endpoint: requires CF-Access headers and works even when abilit
   assert.equal((await needOf()).wayBacks, 1);
 });
 
+test('15 job results: /job emits job line for an accepted toss, adds to history, and refuses unknown or duplicate completion', async (t) => {
+  const { get, needOf, toss, phone } = await stubOn(t);
+  const p = await phone();
+  const accepted = await toss({ key: 'job-k1', kind: 'picture', from: 'iphone-screenshot', words: 'check this', body: 'aGVsbG8=' });
+  assert.deepEqual(accepted, { status: 200, json: { ok: true, id: 't1' } });
+  assert.equal((await get('/job?id=t99&status=done')).status, 409);
+
+  const res = await get('/job?id=t1&status=done&summary=All%20done');
+  assert.equal(res.status, 200);
+  const jobLine = await p.next('job');
+  assert.equal(jobLine.id, 't1');
+  assert.equal(jobLine.status, 'done');
+  assert.equal(jobLine.summary, 'All done');
+  assert.equal((await get('/job?id=t1&status=done')).status, 409, 'cannot finish the same job twice');
+  assert.equal((await needOf()).jobs.length, 1);
+
+  const from = p.got.length;
+  p.send({ type: 'history', limit: 50 });
+  const hist = await p.next('history', from);
+  assert.equal(hist.lines.at(-1)?.text, 'All done');
+});
+
 test('without needs the stub is as before: no list on a line, no needs in /counts, no new routes', async (t) => {
   const { get, toss, push, wayBack, phone } = await stubOn(t, false);
   const p = await phone();
   await sleep(100);
   assert.deepEqual(p.got, []);
   assert.deepEqual(await get('/counts'), { status: 200, json: { lines: 1, refused: 0, unanswered: 0, busy: 0, turns: [] } });
-  for (const r of ['/abilities?list=x', '/ask?action=x&target=y', '/wipe?lines=all']) assert.equal((await get(r)).status, 404, r);
+  for (const r of ['/abilities?list=x', '/ask?action=x&target=y', '/wipe?lines=all', '/job?id=t1&status=done']) assert.equal((await get(r)).status, 404, r);
   assert.equal((await toss({ key: 'k', kind: 'text', from: '', words: '', body: 'x' })).status, 404);
   assert.equal((await push('POST', { platform: 'ios', token: 'a1b2c3d4'.repeat(8) })).status, 404);
   assert.equal((await wayBack()).status, 404);

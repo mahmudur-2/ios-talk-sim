@@ -1,10 +1,12 @@
-// One screen for her unified thread + 8 themes & smooth feel (slices 1 & 2):
-// - Scrollable thread of typed and spoken turns with history (row 12), wipe (row 13), always-shown way-back hold (row 9),
+// One screen for her unified thread + 8 themes & smooth feel + job handoff & approval card (slices 1, 2, 3):
+// - Scrollable thread of typed, spoken, and job turns with history (row 12), wipe (row 13), always-shown way-back hold (row 9),
 //   and 12-hour US Eastern timestamps (src/time/eastern.ts).
 // - 8-theme switcher (exact order & names from src/look/themes.ts) persisted synchronously via UserDefaults + file fallback
 //   so both native rootView (with-first-frame.js) and first JS paint start in the chosen theme with no flash.
 // - Palette, glass blur (GlassSurface), voice light (VoiceLight), and motion tokens applied across thread, voice light,
-//   composer, and settings sheet using ONLY tokens from src/look/themes.ts, respecting reduce-motion.
+//   composer, approval card, and settings sheet using ONLY tokens from src/look/themes.ts, respecting reduce-motion.
+// - Screenshot picker (modules/media PHPickerViewController) & in-memory voice-note capture (src/jobs/voice-note.ts) posting
+//   to POST /companion/toss (row 11) with idempotent retry, approval card (row 10), and job results back in the thread (row 15).
 // Existing Maestro testIDs (F1-F8) remain intact.
 import { File, Paths } from 'expo-file-system';
 import * as SecureStore from 'expo-secure-store';
@@ -12,9 +14,17 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef, useState } from 'react';
 import { AppState, FlatList, Modal, ScrollView, StyleSheet, Switch, Text, TextInput, View, useColorScheme } from 'react-native';
 import { PhoneLook } from './modules/look/index.ts';
+import PhoneMedia from './modules/media/index.ts';
 import PhoneOutside from './modules/outside/index.ts';
 import PhonePush from './modules/push/index.ts';
 import PhoneSound from './modules/sound/index.ts';
+import { FIRST_APPROVAL, makeApproval } from './src/jobs/approval.ts';
+import type { ApprovalController, ApprovalView } from './src/jobs/approval.ts';
+import { makeMediaPicker } from './src/jobs/media.ts';
+import { makeTossQueue } from './src/jobs/toss.ts';
+import type { JobRecord, TossQueue } from './src/jobs/toss.ts';
+import { FIRST_VOICE_NOTE, makeVoiceNote } from './src/jobs/voice-note.ts';
+import type { VoiceNoteRecorder, VoiceNoteState } from './src/jobs/voice-note.ts';
 import { makeThemeStore, resolveMode } from './src/look/store.ts';
 import { THEMES, colorsOf } from './src/look/themes.ts';
 import type { ThemeId } from './src/look/themes.ts';
@@ -31,6 +41,7 @@ import { FIRST_THREAD, canShow, formatStamp } from './src/shell/thread.ts';
 import type { ThreadItem, ThreadView } from './src/shell/thread.ts';
 import { makePhoneSound } from './src/sound/phone.ts';
 import type { Connect, LineSocket } from './src/talk/talk-line.ts';
+import { ApprovalCard } from './src/ui/ApprovalCard.tsx';
 import { GlassSurface } from './src/ui/GlassSurface.tsx';
 import { MotionButton } from './src/ui/MotionButton.tsx';
 import { ThemeSwitcher } from './src/ui/ThemeSwitcher.tsx';
@@ -47,6 +58,12 @@ const connect: Connect = (url, protocols, headers) => new RNSocket(url, protocol
 const sound = makePhoneSound(PhoneSound);
 const outside = makePhoneOutside(PhoneOutside);
 const pushPort = makePhonePush(PhonePush);
+const mediaPicker = makeMediaPicker(PhoneMedia, async () => {
+  const picked = await File.pickFileAsync({ mimeTypes: 'image/*' });
+  if (picked.canceled || !picked.result) return { ok: false, canceled: true };
+  const base64 = await picked.result.base64();
+  return { ok: true, base64, bytes: picked.result.size, name: picked.result.name };
+});
 
 const themeStore = makeThemeStore(PhoneLook, {
   readSync: () => {
@@ -66,6 +83,10 @@ export default function App() {
   const [door, setDoor] = useState<Door | null>(null);
   const [view, setView] = useState<TalkView>(FIRST_VIEW);
   const [thread, setThread] = useState<ThreadView>(FIRST_THREAD);
+  const [approval, setApproval] = useState<ApprovalView>(FIRST_APPROVAL);
+  const [jobs, setJobs] = useState<JobRecord[]>([]);
+  const [voiceNote, setVoiceNote] = useState<VoiceNoteState>(FIRST_VOICE_NOTE);
+  const [jobHint, setJobHint] = useState('');
   const [text, setText] = useState('');
   const [focusedField, setFocusedField] = useState(false);
   const [form, setForm] = useState<Door | null>(null);   // the settings sheet is open while form is set
@@ -76,6 +97,9 @@ export default function App() {
   const [wayBackHint, setWayBackHint] = useState('');
   const talk = useRef<Talk | null>(null);
   const push = useRef<PushController | null>(null);
+  const toss = useRef<TossQueue | null>(null);
+  const approvalCtrl = useRef<ApprovalController | null>(null);
+  const recorder = useRef<VoiceNoteRecorder | null>(null);
   const listRef = useRef<FlatList<ThreadItem> | null>(null);
   const prevLen = useRef(0);
 
@@ -98,7 +122,42 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    const rec = makeVoiceNote({
+      sound,
+      canStart: () => !talk.current?.isVoiceOpen(),
+      show: setVoiceNote,
+    });
+    recorder.current = rec;
+    return () => { recorder.current = null; rec.close(); setVoiceNote(FIRST_VOICE_NOTE); };
+  }, []);
+
+  useEffect(() => {
     if (!door) return;
+    let talkRef: Talk | null = null;
+    const queue = makeTossQueue({
+      door,
+      onChange: (nextJobs) => {
+        setJobs(nextJobs);
+        for (const job of nextJobs) {
+          if (job.status === 'sending' || job.status === 'retry-wait' || job.status === 'accepted' || job.status === 'done' || job.status === 'failed') {
+            const label = job.kind === 'picture' ? 'Screenshot' : job.kind === 'ramble' ? 'Voice note' : 'Job';
+            talkRef?.appendItem({
+              id: `job-${job.key}`,
+              who: 'his',
+              text: job.words ? `${label}: ${job.words}` : `${label} handed to her`,
+              at: job.createdAt,
+              origin: 'job',
+              ...(job.id ? { jobId: job.id } : {}),
+              jobStatus: job.status,
+            });
+          }
+        }
+      },
+    });
+    const appApproval = makeApproval({
+      send: (j) => talkRef?.sendNeed(j) ?? false,
+      onChange: setApproval,
+    });
     const t = makeTalk({
       door,
       connect,
@@ -106,11 +165,31 @@ export default function App() {
       outside,
       show: setView,
       onThread: setThread,
+      onNeed: (e) => {
+        appApproval.receive(e);
+        if (e.type === 'job') queue.applyJobResult(e);
+        else if (e.type === 'wipe') queue.applyWipe(e.lines);
+      },
       front: AppState.currentState === 'active',
     });
+    talkRef = t;
     const app = AppState.addEventListener('change', (s) => t.front(s === 'active'));   // T10, T14
     talk.current = t;
-    return () => { talk.current = null; app.remove(); t.close(); setView(FIRST_VIEW); setThread(FIRST_THREAD); };
+    toss.current = queue;
+    approvalCtrl.current = appApproval;
+    return () => {
+      talk.current = null;
+      toss.current = null;
+      approvalCtrl.current = null;
+      app.remove();
+      queue.close();
+      appApproval.reset();
+      t.close();
+      setView(FIRST_VIEW);
+      setThread(FIRST_THREAD);
+      setJobs([]);
+      setApproval(FIRST_APPROVAL);
+    };
   }, [door?.address, door?.clientId, door?.clientSecret]);
 
   useEffect(() => {
@@ -157,8 +236,40 @@ export default function App() {
     void talk.current.wayBack();
   };
 
+  const pickScreenshot = async () => {
+    setJobHint('');
+    if (!toss.current) return setJobHint('Save her address in Settings first.');
+    const picked = await mediaPicker.pickScreenshot(true);
+    if (!picked.ok) {
+      if (!picked.canceled) setJobHint(picked.detail);
+      return;
+    }
+    const words = text.trim();
+    toss.current.submit({ kind: 'picture', from: 'iphone-screenshot', words, body: picked.base64 });
+    if (words) setText('');
+  };
+
+  const toggleVoiceNote = async () => {
+    setJobHint('');
+    if (!toss.current) return setJobHint('Save her address in Settings first.');
+    if (!recorder.current) return;
+    if (voiceNote.status === 'recording') {
+      const captured = recorder.current.stop();
+      if (!captured.ok) {
+        setJobHint(captured.detail);
+        return;
+      }
+      const words = text.trim();
+      toss.current.submit({ kind: 'ramble', from: 'iphone-voice-note', words, body: captured.base64 });
+      if (words) setText('');
+      return;
+    }
+    await recorder.current.start();
+  };
+
   const renderItem = ({ item }: { item: ThreadItem }) => {
     const his = item.who === 'his';
+    const jobBadgeColor = item.jobStatus === 'done' ? c.okInk : item.jobStatus === 'failed' ? c.badInk : c.signalInk;
     return (
       <View
         testID={`thread.item.${item.id}`}
@@ -171,18 +282,25 @@ export default function App() {
       >
         <View style={styles.metaRow}>
           <Text style={[styles.meta, { color: his ? c.onHis : c.sub }]}>
-            {his ? 'You' : 'Her'} · {item.origin}
+            {his ? 'You' : 'Her'} · {item.origin}{item.jobStatus ? ` · ${item.jobStatus}` : ''}
           </Text>
           <Text testID={`thread.time.${item.id}`} style={[styles.meta, { color: his ? c.onHis : c.sub }]}>
             {formatStamp(item.at)}
           </Text>
         </View>
         <Text style={[styles.body, { color: his ? c.onHis : c.onHer }]}>{item.text}</Text>
+        {item.origin === 'job' && item.jobStatus && (
+          <Text style={[styles.meta, { color: jobBadgeColor }]}>
+            {item.jobId ? `Job ${item.jobId}` : 'Job'} · {item.jobStatus}
+          </Text>
+        )}
       </View>
     );
   };
 
   const wayBackNote = thread.wayBack.detail || wayBackHint;
+  const retryableJob = jobs.find((j) => j.status === 'retry-wait' || j.status === 'error');
+  const activeJobNote = voiceNote.detail || jobHint || (retryableJob ? retryableJob.detail : '');
 
   return (
     <View style={page} testID="app.root">
@@ -254,6 +372,17 @@ export default function App() {
         <Text style={[styles.small, ink]} testID="voice.words">{view.her.join(' ')}</Text>
       </GlassSurface>
 
+      <ApprovalCard
+        approval={approval}
+        theme={theme}
+        colors={c}
+        mode={mode}
+        reduceMotion={reduceMotion}
+        onApprove={(id, how) => { approvalCtrl.current?.approve(id, how); }}
+        onDecline={(id) => { approvalCtrl.current?.decline(id); }}
+        onDismissOutcome={() => { approvalCtrl.current?.clearOutcome(); }}
+      />
+
       {pushNotice !== '' && (
         <GlassSurface role="notif" theme={theme} colors={c} mode={mode} style={styles.banner}>
           <Text style={[styles.small, ink]} testID="push.notice">{pushNotice}</Text>
@@ -283,7 +412,64 @@ export default function App() {
         ListEmptyComponent={<Text style={[styles.empty, sub]} testID="thread.empty">Talk or type — both stay in one thread.</Text>}
       />
 
+      {activeJobNote !== '' && (
+        <GlassSurface role="notif" theme={theme} colors={c} mode={mode} style={styles.jobBanner}>
+          <Text testID="job.status" style={[styles.small, { color: retryableJob?.status === 'error' ? c.badInk : c.signalInk, flex: 1 }]}>
+            {activeJobNote}
+          </Text>
+          {retryableJob && (
+            <MotionButton
+              testID="job.retry"
+              theme={theme}
+              reduceMotion={reduceMotion}
+              style={[styles.smallBtn, { backgroundColor: c.accent, borderColor: c.accent }]}
+              onPress={() => { toss.current?.retry(retryableJob.key); }}
+            >
+              <Text style={[styles.meta, { color: c.onAccent }]}>Retry</Text>
+            </MotionButton>
+          )}
+        </GlassSurface>
+      )}
+
       <GlassSurface role="bar" theme={theme} colors={c} mode={mode} style={styles.composer}>
+        <View style={styles.jobRow}>
+          <MotionButton
+            testID="job.screenshot"
+            theme={theme}
+            reduceMotion={reduceMotion}
+            style={[styles.smallBtn, { borderColor: c.line, backgroundColor: c.soft }]}
+            onPress={() => void pickScreenshot()}
+          >
+            <Text style={[styles.small, ink]}>Screenshot</Text>
+          </MotionButton>
+          <MotionButton
+            testID="job.voicenote"
+            theme={theme}
+            reduceMotion={reduceMotion}
+            style={[
+              styles.smallBtn,
+              voiceNote.status === 'recording'
+                ? { borderColor: c.signal, backgroundColor: c.signalSoft }
+                : { borderColor: c.line, backgroundColor: c.soft },
+            ]}
+            onPress={() => void toggleVoiceNote()}
+          >
+            <Text style={[styles.small, { color: voiceNote.status === 'recording' ? c.signalInk : c.ink }]}>
+              {voiceNote.status === 'recording' ? `Send note (${Math.ceil(voiceNote.durationMs / 1000)}s)` : 'Voice note'}
+            </Text>
+          </MotionButton>
+          {voiceNote.status === 'recording' && (
+            <MotionButton
+              testID="job.voicenote.cancel"
+              theme={theme}
+              reduceMotion={reduceMotion}
+              style={[styles.smallBtn, { borderColor: c.line, backgroundColor: c.surface }]}
+              onPress={() => recorder.current?.cancel()}
+            >
+              <Text style={[styles.small, { color: c.badInk }]}>Cancel</Text>
+            </MotionButton>
+          )}
+        </View>
         <View style={styles.row}>
           <TextInput
             testID="composer.field"
@@ -361,18 +547,21 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
-  page: { flex: 1, paddingTop: 52, paddingBottom: 20, paddingHorizontal: 14, gap: 10 },
+  page: { flex: 1, paddingTop: 52, paddingBottom: 20, paddingHorizontal: 14, gap: 8 },
   topBar: { padding: 10, borderRadius: 14, borderWidth: 1 },
   statusGroup: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 },
   statusDot: { width: 8, height: 8, borderRadius: 4 },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+  jobRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 },
   actions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   voiceCard: { padding: 12, borderRadius: 14, borderWidth: 1, gap: 4 },
   voiceLeft: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   banner: { paddingVertical: 8, paddingHorizontal: 12, borderRadius: 12, borderWidth: 1 },
+  jobBanner: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 8, paddingHorizontal: 12, borderRadius: 12, borderWidth: 1 },
   state: { fontSize: 20, fontWeight: '600' },
   small: { fontSize: 13 },
   button: { paddingVertical: 8, paddingHorizontal: 14, borderWidth: 1, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  smallBtn: { paddingVertical: 6, paddingHorizontal: 10, borderWidth: 1, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
   saveBtn: { paddingVertical: 11 },
   grow: { flex: 1 },
   field: { minHeight: 44, borderWidth: 1, borderRadius: 10, paddingHorizontal: 12 },

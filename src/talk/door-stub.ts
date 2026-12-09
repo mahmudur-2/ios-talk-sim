@@ -36,7 +36,7 @@ import http from 'node:http';
 import type { Duplex } from 'node:stream';
 import { MAX_FRAME, PROTOCOL } from './lines.ts';
 import type { ErrorCode, FromHer, ToHer } from './lines.ts';
-import type { HistoryLine, NeedFromHer, NeedToHer, TossKind, Why } from './needs.ts';
+import type { HistoryLine, JobStatus, NeedFromHer, NeedToHer, TossKind, Why } from './needs.ts';
 
 // the made-up words: his line on the sound road, the name of her ear, her sentences (her own tests' S1 and S2; S2 is 20 words)
 export const H1 = 'how is the kiln', EAR = 'made-up-ear';
@@ -78,6 +78,7 @@ export type NeedCounts = {
   wipes: { id: string; lines: string[] | 'all'; sent: number; dropped: boolean }[];   // sent: the open lines it went to at once
   pushTokens: string[];
   wayBacks: number;
+  jobs: { id: string; status: JobStatus; lineId: string; summary: string; at: number }[];
 };
 
 export function makeStub({ clientId, clientSecret, step = false, needs = false, waitMs = WAIT_MS, log = () => {} }: { clientId: string; clientSecret: string; step?: boolean; needs?: boolean; waitMs?: number; log?: (l: string) => void }) {
@@ -87,11 +88,23 @@ export function makeStub({ clientId, clientSecret, step = false, needs = false, 
   let holder: Turn | null = null, waits: Step[] = [];   // holder: the turn that holds her (busy); waits: in step mode, its steps that wait for GET /go
   let deaf = 0, refuse = false, busyOn = false, holdDone = false, marked = false;
   // with `needs`: what each open line is told through; her asks; the lines that a wipe took; one counter for the ids it makes
-  const fresh = (): NeedCounts => ({ abilities: ['talk'], noes: 0, yes: [], tosses: [], wipes: [], pushTokens: [], wayBacks: 0 });
+  const fresh = (): NeedCounts => ({ abilities: ['talk'], noes: 0, yes: [], tosses: [], wipes: [], pushTokens: [], wayBacks: 0, jobs: [] });
   const tell = new Map<Duplex, (j: NeedFromHer) => void>(), asks = new Map<string, { action: string; target: string; until: number; over: boolean }>();
   const wiped = new Set<string>(), keys = new Map<string, string>();   // keys: the key of each toss and its id
+  const jobTimers = new Set<ReturnType<typeof setTimeout>>();
   let threadLines: HistoryLine[] = [...HISTORY], nextLine = HISTORY.length;
   let need = fresh(), made = 0;
+
+  const finishJob = (id: string, status: JobStatus, summary: string): Reply => {
+    if (!need.tosses.some((x) => x.id === id)) return no('unknown toss id');
+    if (need.jobs.some((x) => x.id === id)) return no('job already finished');
+    const at = Date.now(), lineId = `l${++nextLine}`;
+    const entry = { id, status, lineId, summary, at };
+    need.jobs.push(entry);
+    threadLines.push({ id: lineId, who: 'her', text: summary, at, model: 'made-up-model' });
+    for (const say of tell.values()) say({ type: 'job', id, status, lineId, summary, at });
+    return [200, entry];
+  };
 
   const no = (error: string): Reply => [409, { error }];
   const flag = (v: string | null) => (v === '1' ? true : v === '0' ? false : null);
@@ -103,6 +116,8 @@ export function makeStub({ clientId, clientSecret, step = false, needs = false, 
       holder = null; waits = []; deaf = 0; refuse = busyOn = holdDone = marked = false;
       for (const close of open.values()) close();
       turns.length = 0; asked.length = 0; Object.assign(c, { lines: 0, refused: 0, unanswered: 0, busy: 0 });
+      for (const timer of jobTimers) clearTimeout(timer);
+      jobTimers.clear();
       need = fresh(); asks.clear(); wiped.clear(); keys.clear();
       threadLines = [...HISTORY]; nextLine = HISTORY.length;
       return [200, {}];
@@ -160,6 +175,15 @@ export function makeStub({ clientId, clientSecret, step = false, needs = false, 
       for (const say of tell.values()) say({ type: 'wipe', id: w.id, lines });
       return [200, { id: w.id, sent: w.sent }];
     };
+    routes['/job'] = (q) => {
+      const id = q.get('id');
+      const status = (q.get('status') ?? 'done') as JobStatus;
+      if (!id || (status !== 'done' && status !== 'failed')) return no('id=<toss id>, status=done|failed, summary=<text>');
+      const tossItem = need.tosses.find((x) => x.id === id);
+      if (!tossItem) return no('unknown toss id');
+      const summary = q.get('summary')?.trim() || `Done with ${tossItem.kind}${tossItem.words ? `: ${tossItem.words}` : ''}`;
+      return finishJob(id, status, summary);
+    };
   }
   // POST /companion/toss (with `needs`): the token headers as on the line; JSON of needs.ts Toss; a key seen before is the same toss
   function toss(req: http.IncomingMessage, res: http.ServerResponse) {
@@ -178,7 +202,17 @@ export function makeStub({ clientId, clientSecret, step = false, needs = false, 
       if (had) return answer(200, { ok: true, id: had });
       const id = `t${++made}`;
       keys.set(key, id);
-      need.tosses.push({ id, kind: kind as TossKind, from: String(j.from ?? ''), words: String(j.words ?? ''), bytes: body.length });
+      const words = String(j.words ?? '');
+      need.tosses.push({ id, kind: kind as TossKind, from: String(j.from ?? ''), words, bytes: body.length });
+      if (!step) {
+        const timer = setTimeout(() => {
+          jobTimers.delete(timer);
+          if (!need.jobs.some((x) => x.id === id)) {
+            finishJob(id, 'done', `Done with ${kind as TossKind}${words ? `: ${words}` : ''}`);
+          }
+        }, 250);
+        jobTimers.add(timer);
+      }
       answer(200, { ok: true, id });
     });
   }
@@ -269,7 +303,7 @@ export function makeStub({ clientId, clientSecret, step = false, needs = false, 
         if (op === 1) message(data.toString());
         else if (op === 2) (turn ?? last)?.frame(n);
         else if (op === 9) frame(10, data);
-        else if (op === 8) { frame(8, Buffer.alloc(0)); socket.end(); }
+        else if (op === 8) { tell.delete(socket); open.delete(socket); frame(8, Buffer.alloc(0)); socket.end(); }
       }
     });
 
@@ -412,7 +446,7 @@ export function makeStub({ clientId, clientSecret, step = false, needs = false, 
 
   return {
     server, turns, asked,
-    close: () => { for (const s of open.keys()) s.destroy(); for (const stop of waiting) stop(); return new Promise<void>((ok) => server.close(() => ok())); },
+    close: () => { for (const timer of jobTimers) clearTimeout(timer); jobTimers.clear(); for (const s of open.keys()) s.destroy(); for (const stop of waiting) stop(); return new Promise<void>((ok) => server.close(() => ok())); },
   };
 }
 

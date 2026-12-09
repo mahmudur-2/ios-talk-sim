@@ -171,12 +171,30 @@ export function makeTalk(o: {
       }
       line.need({ type: 'dropped', id: e.id });
       drawThread();
+    } else if (e.type === 'job') {
+      const resultId = e.lineId ?? `job-result-${e.id}`;
+      items = items.map((item) => (item.jobId === e.id && item.who === 'his' ? { ...item, jobStatus: e.status } : item));
+      if (!wipedIds.has(resultId) && !items.some((item) => item.id === resultId)) {
+        items = [
+          ...items,
+          {
+            id: resultId,
+            who: 'her',
+            text: e.summary,
+            at: e.at ?? now(),
+            origin: 'job',
+            jobId: e.id,
+            jobStatus: e.status,
+          },
+        ];
+      }
+      drawThread();
     }
     o.onNeed?.(e);
   }
 
   const line = makeTalkLine({ ...o.door, connect: o.connect, clock, on: (e) => {
-    if (e.type === 'hello' || e.type === 'ask' || e.type === 'record' || e.type === 'history' || e.type === 'wipe') {
+    if (e.type === 'hello' || e.type === 'ask' || e.type === 'record' || e.type === 'history' || e.type === 'wipe' || e.type === 'job') {
       handleNeed(e);
       if (e.type === 'wipe') settle();
       return;

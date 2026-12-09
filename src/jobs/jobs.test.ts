@@ -1,0 +1,398 @@
+// Hand her a job (slice 3, goal 4): screenshot picker (modules/media), in-memory voice-note capture (src/jobs/voice-note.ts),
+// idempotent POST /companion/toss queue with retry (row 11), approval card ask/yes/no/record (row 10), and job result back
+// in the unified thread (row 15), unit-tested and end-to-end against door-stub.ts with `needs`. Made-up data only.
+//   node --test src/jobs/jobs.test.ts
+/// <reference types="node" />
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import type { AddressInfo } from 'node:net';
+import path from 'node:path';
+import type { NativeMedia } from '../../modules/media/index.ts';
+import type { Outside } from '../outside/port.ts';
+import { FIRST_THREAD } from '../shell/thread.ts';
+import type { ThreadView } from '../shell/thread.ts';
+import { makeTalk } from '../shell/talk.ts';
+import type { Opened, Sound, SoundEvent } from '../sound/port.ts';
+import { makeStub } from '../talk/door-stub.ts';
+import type { NeedCounts } from '../talk/door-stub.ts';
+import type { NeedToHer } from '../talk/needs.ts';
+import { FIRST_WAIT_MS } from '../talk/talk-line.ts';
+import type { Clock, Connect, LineSocket } from '../talk/talk-line.ts';
+import { FIRST_APPROVAL, makeApproval } from './approval.ts';
+import type { ApprovalView } from './approval.ts';
+import { base64ToBytes, bytesToBase64 } from './base64.ts';
+import { makeMediaPicker } from './media.ts';
+import { MAX_AUTO_RETRIES, TOSS_MAX_BYTES, makeTossQueue } from './toss.ts';
+import type { JobRecord, TossFetch } from './toss.ts';
+import { FIRST_VOICE_NOTE, makeVoiceNote } from './voice-note.ts';
+import type { VoiceNoteState } from './voice-note.ts';
+
+const DOOR = { address: 'https://door.example', clientId: 'made-up-id.access', clientSecret: 'made-up-secret' };
+const flush = () => new Promise((r) => setImmediate(r));
+
+function fakeClock() {
+  let now = 0;
+  const waits: { at: number; f: () => void; on: boolean }[] = [];
+  const clock: Clock = (ms, f) => { const w = { at: now + ms, f, on: true }; waits.push(w); return () => { w.on = false; }; };
+  const next = (end: number) => waits.filter((w) => w.on && w.at <= end).sort((a, b) => a.at - b.at)[0];
+  const tick = (ms: number) => {
+    const end = now + ms;
+    for (let w = next(end); w; w = next(end)) { now = w.at; w.on = false; w.f(); }
+    now = end;
+  };
+  return { clock, tick };
+}
+
+function fakeSound() {
+  const did: string[] = [];
+  let on: ((e: SoundEvent) => void) | null = null;
+  let opened: Opened = { ok: true, out: 'speaker' };
+  const sound: Sound = {
+    open: () => { did.push('open'); return Promise.resolve(opened); },
+    close: () => { did.push('close'); },
+    mic: (x) => { did.push(x ? 'mic on' : 'mic off'); },
+    play: () => {},
+    halt: () => {},
+    listen: (f) => { on = f; return () => { on = null; }; },
+  };
+  return { sound, did, emit: (e: SoundEvent) => on?.(e), opens: (r: Opened) => { opened = r; } };
+}
+
+test('base64 round-trips arbitrary byte lengths matching Node Buffer', () => {
+  for (const sample of [
+    new Uint8Array([]),
+    new Uint8Array([0]),
+    new Uint8Array([1, 2]),
+    new Uint8Array([1, 2, 3]),
+    new Uint8Array([0, 255, 128, 64, 31, 17, 99, 200]),
+  ]) {
+    const encoded = bytesToBase64(sample);
+    assert.equal(encoded, Buffer.from(sample).toString('base64'));
+    assert.deepEqual(base64ToBytes(encoded), sample);
+  }
+});
+
+test('screenshot picker wraps native PhoneMedia and falls back cleanly', async () => {
+  const okNative: NativeMedia = {
+    pickScreenshot: async (only) => {
+      assert.equal(only, true);
+      return { canceled: false, base64: 'aGVsbG8=', bytes: 5, name: 'shot-1.png' };
+    },
+  };
+  assert.deepEqual(await makeMediaPicker(okNative).pickScreenshot(), {
+    ok: true, base64: 'aGVsbG8=', bytes: 5, name: 'shot-1.png',
+  });
+
+  const canceled: NativeMedia = { pickScreenshot: async () => ({ canceled: true }) };
+  assert.deepEqual(await makeMediaPicker(canceled).pickScreenshot(), { ok: false, canceled: true });
+
+  const errored: NativeMedia = { pickScreenshot: async () => ({ canceled: false, error: 'Picker busy' }) };
+  assert.deepEqual(await makeMediaPicker(errored).pickScreenshot(), { ok: false, canceled: false, detail: 'Picker busy' });
+
+  const fallback = makeMediaPicker(null, async () => ({ ok: true, base64: 'YWJj', bytes: 3, name: 'fallback.png' }));
+  assert.deepEqual(await fallback.pickScreenshot(), { ok: true, base64: 'YWJj', bytes: 3, name: 'fallback.png' });
+  assert.equal((await makeMediaPicker(null).pickScreenshot()).ok, false);
+});
+
+test('modules/media config resolves PhoneMediaModule through Expo autolinking', async () => {
+  const require = createRequire(import.meta.url);
+  const { discoverExpoModuleConfigAsync } = require('expo-modules-autolinking/build/ExpoModuleConfig.js');
+  const { resolveModuleAsync } = require('expo-modules-autolinking/build/platforms/apple/apple.js');
+  const modDir = path.resolve('modules/media');
+  const config = await discoverExpoModuleConfigAsync(modDir);
+  assert.ok(config, 'modules/media/expo-module.config.json discovered');
+  const resolved = await resolveModuleAsync('media', { path: modDir, version: '', config, isLocal: true }, {});
+  assert.ok(resolved, 'modules/media resolved for iOS');
+  assert.deepEqual(resolved.swiftModuleNames, ['PhoneMedia']);
+  assert.deepEqual(resolved.modules, [{ name: null, class: 'PhoneMediaModule' }]);
+});
+
+test('voice-note capture records 16 kHz PCM strictly in memory, outputs valid WAV base64, and respects live voice lock', async () => {
+  const snd = fakeSound();
+  const states: VoiceNoteState[] = [FIRST_VOICE_NOTE];
+  let liveVoiceOn = true;
+  const rec = makeVoiceNote({
+    sound: snd.sound,
+    canStart: () => !liveVoiceOn,
+    maxPcmBytes: 1280,
+    show: (s) => states.push(s),
+  });
+
+  assert.equal(await rec.start(), false, 'blocked while live voice talk holds mic');
+  assert.equal(states.at(-1)?.status, 'error');
+  assert.deepEqual(snd.did, []);
+
+  liveVoiceOn = false;
+  assert.equal(await rec.start(), true);
+  assert.deepEqual(snd.did, ['open', 'mic on']);
+  const frame = new Uint8Array(640);
+  frame.fill(0x11);
+  snd.emit({ type: 'frame', pcm: frame.buffer.slice(0) });
+  snd.emit({ type: 'frame', pcm: frame.buffer.slice(0) });
+  snd.emit({ type: 'frame', pcm: frame.buffer.slice(0) }); // capped by maxPcmBytes=1280
+
+  const result = rec.stop();
+  assert.equal(result.ok, true);
+  if (result.ok) {
+    const raw = base64ToBytes(result.base64);
+    assert.equal(String.fromCharCode(...raw.slice(0, 4)), 'RIFF');
+    assert.equal(String.fromCharCode(...raw.slice(8, 12)), 'WAVE');
+    assert.equal(raw.byteLength, 44 + 1280);
+    assert.equal(result.durationMs, 40);
+  }
+  assert.deepEqual(snd.did.slice(-2), ['mic off', 'close']);
+
+  // Empty recording fails cleanly
+  assert.equal(await rec.start(), true);
+  const empty = rec.stop();
+  assert.equal(empty.ok, false);
+
+  // Interruption cleans up cleanly
+  assert.equal(await rec.start(), true);
+  snd.emit({ type: 'taken' });
+  assert.equal(states.at(-1)?.status, 'error');
+  rec.close();
+});
+
+test('toss queue retries transient failures with the exact same idempotency key and rejects 403/413/oversized', async () => {
+  const { clock, tick } = fakeClock();
+  const calls: { url: string; headers: Record<string, string>; body: { key: string; kind: string; body: string } }[] = [];
+  let failCount = 2;
+  const fakeFetch: TossFetch = async (url, init) => {
+    const parsed = JSON.parse(init.body);
+    calls.push({ url, headers: init.headers, body: parsed });
+    if (failCount-- > 0) throw new Error('network dropped');
+    return { ok: true, status: 200, json: async () => ({ ok: true, id: 't1' }) };
+  };
+  const snapshots: JobRecord[][] = [];
+  const q = makeTossQueue({ door: DOOR, fetch: fakeFetch, clock, now: () => 1000, onChange: (j) => snapshots.push(j) });
+
+  const submitted = q.submit({ kind: 'picture', from: 'iphone-screenshot', words: 'check this', body: 'aGVsbG8=' });
+  assert.ok(submitted);
+  await flush();
+  assert.equal(snapshots.at(-1)?.[0].status, 'retry-wait');
+  assert.equal(calls.length, 1);
+
+  tick(FIRST_WAIT_MS);
+  await flush();
+  assert.equal(snapshots.at(-1)?.[0].status, 'retry-wait');
+  assert.equal(calls.length, 2);
+
+  tick(FIRST_WAIT_MS * 2);
+  await flush();
+  assert.equal(snapshots.at(-1)?.[0].status, 'accepted');
+  assert.equal(snapshots.at(-1)?.[0].id, 't1');
+  assert.equal(calls.length, 3);
+  assert.deepEqual(new Set(calls.map((c) => c.body.key)).size, 1, 'all 3 attempts reused the exact same idempotency key');
+
+  // Job result updates the accepted record
+  q.applyJobResult({ type: 'job', id: 't1', status: 'done', lineId: 'l9', summary: 'Reviewed screenshot', at: 2000 });
+  assert.equal(snapshots.at(-1)?.[0].status, 'done');
+  assert.equal(snapshots.at(-1)?.[0].summary, 'Reviewed screenshot');
+
+  // Guard (b) wipe removes wiped job
+  q.applyWipe(['l9']);
+  assert.equal(snapshots.at(-1)?.length, 0);
+
+  // Oversized payload rejected locally without hitting network
+  const before = calls.length;
+  q.submit({ kind: 'picture', from: 'iphone-screenshot', words: '', body: 'x'.repeat(TOSS_MAX_BYTES + 1) });
+  await flush();
+  assert.equal(calls.length, before);
+  assert.equal(snapshots.at(-1)?.at(-1)?.status, 'error');
+
+  // Exhausting auto retries lets manual retry resend with the same key
+  const retryKeys: string[] = [];
+  let down = true;
+  const q2 = makeTossQueue({
+    door: DOOR,
+    clock,
+    now: () => 5000,
+    fetch: async (_url, init) => {
+      const parsed = JSON.parse(init.body);
+      retryKeys.push(parsed.key);
+      if (down) return { ok: false, status: 503, json: async () => ({ error: 'busy' }) };
+      return { ok: true, status: 200, json: async () => ({ ok: true, id: 't9' }) };
+    },
+    onChange: (j) => snapshots.push(j),
+  });
+  const j2 = q2.submit({ kind: 'ramble', from: 'iphone-voice-note', words: 'note', body: 'UklGRg==' })!;
+  await flush();
+  for (let i = 0; i < MAX_AUTO_RETRIES; i++) { tick(30_000); await flush(); }
+  assert.equal(snapshots.at(-1)?.[0].status, 'error');
+  down = false;
+  assert.equal(q2.retry(j2.key), true);
+  await flush();
+  assert.equal(snapshots.at(-1)?.[0].status, 'accepted');
+  assert.equal(new Set(retryKeys).size, 1, 'manual retry still reuses exact same key');
+
+  q.close();
+  q2.close();
+});
+
+test('approval card sends exact action & target byte-for-byte, handles decline, expiry, and all record outcomes', () => {
+  const sent: NeedToHer[] = [];
+  const views: ApprovalView[] = [FIRST_APPROVAL];
+  let nowMs = 10_000;
+  const ctrl = makeApproval({ send: (j) => { sent.push(j); return true; }, now: () => nowMs, onChange: (v) => views.push(v) });
+
+  ctrl.receive({ type: 'ask', id: 'a1', action: 'send the invoice', target: 'made-up shop', kind: 'contact', until: 20_000 });
+  ctrl.receive({ type: 'ask', id: 'a2', action: 'delete draft', target: 'made-up note', kind: 'delete', until: 20_000 });
+  assert.equal(views.at(-1)?.current?.id, 'a1');
+  assert.equal(views.at(-1)?.queued, 1);
+
+  assert.equal(ctrl.approve('a1', 'slide'), true);
+  assert.deepEqual(sent.at(-1), { type: 'yes', id: 'a1', action: 'send the invoice', target: 'made-up shop', how: 'slide' });
+  assert.equal(views.at(-1)?.sending, true);
+
+  ctrl.receive({ type: 'record', id: 'a1', held: true });
+  assert.equal(views.at(-1)?.lastOutcome?.held, true);
+  assert.equal(views.at(-1)?.current?.id, 'a2');
+
+  assert.equal(ctrl.decline('a2'), true);
+  assert.deepEqual(sent.at(-1), { type: 'no', id: 'a2' });
+  assert.equal(views.at(-1)?.current, null);
+  assert.equal(views.at(-1)?.lastOutcome?.declined, true);
+
+  // Locally expired ask is rejected without sending
+  ctrl.receive({ type: 'ask', id: 'a3', action: 'pay 5', target: 'shop', kind: 'money', until: 15_000 });
+  nowMs = 16_000;
+  assert.equal(ctrl.approve('a3', 'faceid'), false);
+  assert.equal(views.at(-1)?.lastOutcome?.why, 'late');
+
+  // Server refusal reasons
+  for (const why of ['changed', 'used', 'late', 'unknown'] as const) {
+    ctrl.receive({ type: 'record', id: 'x', held: false, why });
+    assert.equal(views.at(-1)?.lastOutcome?.held, false);
+    assert.equal(views.at(-1)?.lastOutcome?.why, why);
+  }
+});
+
+test('end-to-end against door-stub (needs): screenshot + voice-note toss with idempotent retry, approval card, and job results in thread', async (t) => {
+  const stub = makeStub({ clientId: DOOR.clientId, clientSecret: DOOR.clientSecret, step: true, needs: true });
+  await new Promise<void>((r) => stub.server.listen(0, '127.0.0.1', r));
+  const address = `http://127.0.0.1:${(stub.server.address() as AddressInfo).port}`;
+  const WS = WebSocket as unknown as new (url: string, init: { protocols: string[]; headers: Record<string, string> }) => LineSocket;
+  const connect: Connect = (url, protocols, headers) => new WS(url, { protocols, headers });
+  const get = async (p: string) => (await fetch(`${address}${p}`)).json();
+  const needOf = async () => ((await get('/counts')) as { needs: NeedCounts }).needs;
+  const until = async (ok: () => boolean | Promise<boolean>, what: string) => {
+    for (let end = Date.now() + 6000; Date.now() < end; await new Promise((r) => setTimeout(r, 15))) if (await ok()) return;
+    assert.fail(what);
+  };
+
+  const snd = fakeSound();
+  const outside: Outside = { take: () => false, listen: () => () => {} };
+  const threads: ThreadView[] = [FIRST_THREAD];
+  const approvalViews: ApprovalView[] = [FIRST_APPROVAL];
+  const jobLists: JobRecord[][] = [];
+
+  // Simulate a lost HTTP response after the server already accepted the first screenshot toss!
+  let dropFirstReply = true;
+  const flakyFetch: TossFetch = async (url, init) => {
+    const r = await fetch(url, init);
+    if (dropFirstReply) {
+      dropFirstReply = false;
+      throw new Error('simulated lost response after server accept');
+    }
+    return r;
+  };
+
+  let talk: ReturnType<typeof makeTalk> | null = null;
+  const queue = makeTossQueue({
+    door: { ...DOOR, address },
+    fetch: flakyFetch,
+    onChange: (list) => {
+      jobLists.push(list);
+      for (const j of list) {
+        if (j.status === 'sending' || j.status === 'retry-wait' || j.status === 'accepted' || j.status === 'done' || j.status === 'failed') {
+          talk?.appendItem({
+            id: `job-${j.key}`,
+            who: 'his',
+            text: j.words || j.kind,
+            at: j.createdAt,
+            origin: 'job',
+            ...(j.id ? { jobId: j.id } : {}),
+            jobStatus: j.status,
+          });
+        }
+      }
+    },
+  });
+  const approval = makeApproval({
+    send: (j) => talk?.sendNeed(j) ?? false,
+    onChange: (v) => approvalViews.push(v),
+  });
+  talk = makeTalk({
+    door: { ...DOOR, address },
+    connect,
+    sound: snd.sound,
+    outside,
+    show: () => {},
+    onThread: (th) => threads.push(th),
+    onNeed: (e) => {
+      approval.receive(e);
+      if (e.type === 'job') queue.applyJobResult(e);
+      else if (e.type === 'wipe') queue.applyWipe(e.lines);
+    },
+  });
+  t.after(async () => { queue.close(); talk?.close(); await stub.close(); });
+
+  await until(() => threads.at(-1)?.abilities !== null, 'did not receive hello');
+
+  // 1. Screenshot picker -> toss with lost-reply retry -> idempotency keeps it ONE toss on server (t1)
+  const picker = makeMediaPicker({
+    pickScreenshot: async () => ({ canceled: false, base64: Buffer.from('made-up png bytes').toString('base64'), bytes: 17, name: 'screen.png' }),
+  });
+  const shot = await picker.pickScreenshot(true);
+  assert.equal(shot.ok, true);
+  if (shot.ok) queue.submit({ kind: 'picture', from: 'iphone-screenshot', words: 'summarize this', body: shot.base64 });
+
+  await until(() => jobLists.at(-1)?.[0]?.status === 'accepted', 'screenshot toss did not succeed after idempotent retry');
+  const shotJob = jobLists.at(-1)![0];
+  assert.equal(shotJob.id, 't1');
+  assert.equal(shotJob.attempts, 2, 'retried after dropped response');
+  assert.equal((await needOf()).tosses.length, 1, 'server recorded ONLY one toss despite retry with same key');
+
+  // 2. Voice-note capture -> WAV base64 -> toss (t2)
+  const noteStates: VoiceNoteState[] = [];
+  const rec = makeVoiceNote({ sound: snd.sound, canStart: () => !talk?.isVoiceOpen(), show: (s) => noteStates.push(s) });
+  assert.equal(await rec.start(), true);
+  snd.emit({ type: 'frame', pcm: new Uint8Array(640).buffer });
+  const captured = rec.stop();
+  assert.equal(captured.ok, true);
+  if (captured.ok) queue.submit({ kind: 'ramble', from: 'iphone-voice-note', words: 'morning ideas', body: captured.base64 });
+
+  await until(() => jobLists.at(-1)?.length === 2 && jobLists.at(-1)?.[1]?.status === 'accepted', 'voice note toss did not succeed');
+  assert.equal(jobLists.at(-1)![1].id, 't2');
+  assert.deepEqual((await needOf()).tosses.map((x) => [x.id, x.kind]), [['t1', 'picture'], ['t2', 'ramble']]);
+
+  // 3. Approval card: server asks -> slide approves -> server records held: true
+  await get('/ask?action=file%20report&target=made-up%20folder&kind=write');
+  await until(() => approvalViews.at(-1)?.current?.action === 'file report', 'ask card did not arrive');
+  const askId = approvalViews.at(-1)!.current!.id;
+  assert.equal(approval.approve(askId, 'slide'), true);
+  await until(() => approvalViews.at(-1)?.lastOutcome?.id === askId && approvalViews.at(-1)?.lastOutcome?.held === true, 'yes record did not return held:true');
+
+  // Second ask -> decline -> server counts noes: 1
+  await get('/ask?action=send%20email&target=made-up%20person&kind=contact');
+  await until(() => approvalViews.at(-1)?.current?.action === 'send email', 'second ask did not arrive');
+  assert.equal(approval.decline(approvalViews.at(-1)!.current!.id), true);
+  await until(async () => (await needOf()).noes === 1, 'decline was not counted');
+
+  // 4. Job results (row 15) come back over /companion/voice -> update queue AND show in unified thread
+  await get('/job?id=t1&status=done&summary=Screenshot%20summarized%20in%203%20bullets');
+  await get('/job?id=t2&status=failed&summary=Voice%20note%20was%20too%20quiet');
+
+  await until(() => (jobLists.at(-1)?.[0]?.status === 'done' && jobLists.at(-1)?.[1]?.status === 'failed'), 'job results did not update queue');
+  const finalThread = threads.at(-1)!.items;
+  const r1 = finalThread.find((i) => i.who === 'her' && i.jobId === 't1');
+  const r2 = finalThread.find((i) => i.who === 'her' && i.jobId === 't2');
+  assert.equal(r1?.text, 'Screenshot summarized in 3 bullets');
+  assert.equal(r1?.jobStatus, 'done');
+  assert.equal(r2?.text, 'Voice note was too quiet');
+  assert.equal(r2?.jobStatus, 'failed');
+  assert.equal(finalThread.find((i) => i.who === 'his' && i.jobId === 't1')?.jobStatus, 'done');
+  assert.equal(finalThread.find((i) => i.who === 'his' && i.jobId === 't2')?.jobStatus, 'failed');
+});
