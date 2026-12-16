@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { glassSpec, motionConfig, pressTransform, voiceLightSpec } from './motion.ts';
-import { isThemeId, makeThemeStore, resolveMode } from './store.ts';
+import { isThemeId, makeThemeStore, parseLook } from './store.ts';
 import type { TextBacking, ThemeBacking } from './store.ts';
 import { FIRST_THEME, THEMES, THEME_IDS, colorsOf } from './themes.ts';
 
@@ -20,7 +20,7 @@ test('all 8 themes keep exact order and names', () => {
   );
 });
 
-test('synchronous theme store reads/saves before first render, passes light/dark hexes to native backing, and falls back safely', () => {
+test('synchronous theme store reads/saves before first render, passes the page colour of the chosen mode to native backing, and falls back safely', () => {
   const saved: { id: string; lightHex: string; darkHex: string; home?: string }[] = [];
   let nativeId: string | null = null;
   let fileText: string | null = null;
@@ -38,25 +38,21 @@ test('synchronous theme store reads/saves before first render, passes light/dark
   };
 
   const store = makeThemeStore(primary, secondary);
-  assert.equal(store.read(), FIRST_THEME, 'defaults to Night Blue when unset');
+  assert.deepEqual(store.read(), { id: 'nightblue', mode: 'dark' }, 'defaults to Night Blue, dark, when unset');
 
-  for (const id of THEME_IDS) {
-    assert.equal(store.save(id), id);
-    assert.equal(store.read(), id);
-    assert.deepEqual(saved.at(-1), {
-      id,
-      lightHex: THEMES[id].color.light.page,
-      darkHex: THEMES[id].color.dark.page,
-      home: THEMES[id].home,
-    });
+  for (const id of THEME_IDS) for (const mode of ['dark', 'light'] as const) {
+    store.save({ id, mode });
+    assert.deepEqual(store.read(), { id, mode });
+    const page = THEMES[id].color[mode].page;
+    assert.deepEqual(saved.at(-1), { id: mode === 'light' ? `${id}:light` : id, lightHex: page, darkHex: page, home: mode });
   }
 
   // Corrupt or unknown values fall back safely
   nativeId = 'not-a-theme';
   fileText = 'dusk';
-  assert.equal(store.read(), 'dusk', 'falls back to secondary when primary holds unknown value');
+  assert.deepEqual(store.read(), { id: 'dusk', mode: 'dark' }, 'falls back to secondary when primary holds unknown value');
   fileText = 'also-bad';
-  assert.equal(store.read(), FIRST_THEME, 'falls back to FIRST_THEME when both are invalid');
+  assert.deepEqual(store.read(), { id: FIRST_THEME, mode: 'dark' }, 'falls back to FIRST_THEME when both are invalid');
 
   // Native error falls back to secondary
   const throwingPrimary: ThemeBacking = {
@@ -64,18 +60,17 @@ test('synchronous theme store reads/saves before first render, passes light/dark
     setTheme: () => { throw new Error('unavailable'); },
   };
   const fallbackStore = makeThemeStore(throwingPrimary, secondary);
-  fallbackStore.save('bloom');
-  assert.equal(fallbackStore.read(), 'bloom');
+  fallbackStore.save({ id: 'bloom', mode: 'light' });
+  assert.deepEqual(fallbackStore.read(), { id: 'bloom', mode: 'light' });
   assert.equal(isThemeId('bloom'), true);
   assert.equal(isThemeId('unknown'), false);
 });
 
-test('resolveMode honours phone colour scheme and falls back to theme home', () => {
-  assert.equal(resolveMode('nightblue', 'light'), 'light');
-  assert.equal(resolveMode('nightblue', 'dark'), 'dark');
-  assert.equal(resolveMode('nightblue', null), 'dark');
-  assert.equal(resolveMode('clean', undefined), 'light');
-  assert.equal(resolveMode('bloom', 'unspecified'), 'light');
+test('dark until he chooses light: an id kept by an older build is dark, and the screen does not ask for the phone\'s mode', () => {
+  for (const id of THEME_IDS) assert.deepEqual(parseLook(id), { id, mode: 'dark' });
+  assert.deepEqual(parseLook('clean:light'), { id: 'clean', mode: 'light' });
+  for (const bad of ['', 'clean:', 'clean:dim', 'clean:light:x', null]) assert.equal(parseLook(bad), null);
+  assert.doesNotMatch(fs.readFileSync('App.tsx', 'utf8'), /useColorScheme/);
 });
 
 test('motion tokens honour reduce-motion across all 8 themes (instant timings, no scale press, static voice light)', () => {

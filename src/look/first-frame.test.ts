@@ -1,5 +1,5 @@
-// The start with no flash (plugins/with-first-frame.js, App.tsx): light and dark follow the phone; the two colours of the first
-// frame equal the first theme's page; and Expo's own mod engine, run with the plugin on Expo's iOS template (expo/template.tgz,
+// The start with no flash (plugins/with-first-frame.js, App.tsx): the app is dark whatever the phone's mode; both colours of the
+// first frame equal the first theme's dark page; and Expo's own mod engine, run with the plugin on Expo's iOS template (expo/template.tgz,
 // in a temp folder), gives the launch screen, the colour set and React's root view that colour, once also when run twice.
 // What only the phone can show (no flash seen on a real start, in light and in dark) is not proved here.
 //   node --test src/look/first-frame.test.ts
@@ -17,9 +17,9 @@ const require = createRequire(import.meta.url);
 const app = JSON.parse(fs.readFileSync('app.json', 'utf8')).expo;
 const entry = app.plugins.find((p: unknown) => Array.isArray(p) && p[0] === './plugins/with-first-frame.js');
 
-test('light and dark follow the phone, and the first frame has the first theme\'s page colour in each', () => {
-  assert.equal(app.userInterfaceStyle, 'automatic');
-  assert.deepEqual(entry?.[1], { light: THEMES[FIRST_THEME].color.light.page, dark: THEMES[FIRST_THEME].color.dark.page });
+test('the app is dark whatever the phone\'s mode, and the first frame has the first theme\'s dark page colour in each', () => {
+  assert.equal(app.userInterfaceStyle, 'dark');
+  assert.deepEqual(entry?.[1], { light: THEMES[FIRST_THEME].color.dark.page, dark: THEMES[FIRST_THEME].color.dark.page });
 });
 
 test('the plugin refuses a colour that is not #rrggbb', () => {

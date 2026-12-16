@@ -1,8 +1,8 @@
 // The config plugin of the first frame (no flash at the start):
 // - Platform limit: iOS renders SplashScreen.storyboard statically out-of-process before app code runs and cannot read
-//   UserDefaults at launch, so the storyboard stays on the static light/dark FirstFrame asset color set (Night Blue).
+//   UserDefaults at launch, so the storyboard stays on the static FirstFrame asset color set (Night Blue, dark in both).
 // - First native frame (customize(_ rootView:)): before JS starts, reads the stored theme's light/dark page colors and
-//   home mode from UserDefaults and applies a dynamic UIColor resolving .light, .dark, and .unspecified to match JS resolveMode.
+//   home mode from UserDefaults and applies a dynamic UIColor resolving .light, .dark, and .unspecified; the app stores the page colour of the mode he chose for both.
 const fs = require('fs');
 const path = require('path');
 const { IOSConfig, withAppDelegate, withDangerousMod } = require('expo/config-plugins');

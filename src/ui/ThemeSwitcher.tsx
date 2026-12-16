@@ -11,11 +11,27 @@ type Props = {
   colors: Colors;
   reduceMotion: boolean;
   onSelect: (id: ThemeId) => void;
+  onMode: (mode: Mode) => void;
 };
 
-export function ThemeSwitcher({ selected, mode, theme, colors, reduceMotion, onSelect }: Props) {
+export function ThemeSwitcher({ selected, mode, theme, colors, reduceMotion, onSelect, onMode }: Props) {
   return (
     <View style={styles.wrap} testID="settings.themes">
+      <Text style={[styles.heading, { color: colors.sub }]}>Dark or light</Text>
+      <View style={styles.grid}>
+        {(['dark', 'light'] as const).map((m) => (
+          <MotionButton
+            key={m}
+            testID={`settings.mode.${m}`}
+            theme={theme}
+            reduceMotion={reduceMotion}
+            onPress={() => onMode(m)}
+            style={[styles.modeChip, { backgroundColor: m === mode ? colors.tint : colors.surface, borderColor: m === mode ? colors.accent : colors.line }]}
+          >
+            <Text style={[styles.label, { flex: 0, color: m === mode ? colors.accentInk : colors.ink }]}>{m === 'dark' ? 'Dark' : 'Light'}</Text>
+          </MotionButton>
+        ))}
+      </View>
       <Text style={[styles.heading, { color: colors.sub }]}>Theme</Text>
       <View style={styles.grid}>
         {THEME_IDS.map((id) => {
@@ -23,8 +39,8 @@ export function ThemeSwitcher({ selected, mode, theme, colors, reduceMotion, onS
           const preview = colorsOf(id, mode);
           const active = id === selected;
           return (
+            <View key={id} style={styles.cell}>
             <MotionButton
-              key={id}
               testID={`settings.theme.${id}`}
               theme={theme}
               reduceMotion={reduceMotion}
@@ -47,6 +63,7 @@ export function ThemeSwitcher({ selected, mode, theme, colors, reduceMotion, onS
                 {item.name}
               </Text>
             </MotionButton>
+            </View>
           );
         })}
       </View>
@@ -58,8 +75,8 @@ const styles = StyleSheet.create({
   wrap: { gap: 8 },
   heading: { fontSize: 12, fontWeight: '600', textTransform: 'uppercase', letterSpacing: 0.5 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  cell: { width: '48%' },   // on the cell: in the button a percent would count from the button's own width
   chip: {
-    width: '48%',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
@@ -68,6 +85,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     borderWidth: 1,
   },
+  modeChip: { paddingVertical: 10, paddingHorizontal: 20, borderRadius: 12, borderWidth: 1 },
   swatches: { flexDirection: 'row', gap: 3 },
   dot: { width: 10, height: 10, borderRadius: 5, borderWidth: 1 },
   label: { fontSize: 13, fontWeight: '500', flex: 1 },

@@ -8,8 +8,13 @@ export function isThemeId(value: unknown): value is ThemeId {
   return typeof value === 'string' && (THEME_IDS as readonly string[]).includes(value);
 }
 
-export function resolveMode(id: ThemeId, scheme: string | null | undefined): Mode {
-  return scheme === 'light' || scheme === 'dark' ? scheme : THEMES[id].home;
+// what he chose: a theme, dark until he chooses light himself (the phone's own light mode does not change it: app.json's
+// userInterfaceStyle is dark). Kept as "<id>" (dark) or "<id>:light"
+export type Look = { id: ThemeId; mode: Mode };
+const FIRST_LOOK: Look = { id: FIRST_THEME, mode: 'dark' };
+export function parseLook(value: unknown): Look | null {
+  const [id, mode, more] = typeof value === 'string' ? value.trim().split(':') : [];
+  return isThemeId(id) && more === undefined && (mode === undefined || mode === 'light') ? { id, mode: mode ?? 'dark' } : null;
 }
 
 export type ThemeBacking = {
@@ -23,28 +28,28 @@ export type TextBacking = {
 };
 
 export function makeThemeStore(primary?: ThemeBacking | null, secondary?: TextBacking | null) {
-  function read(): ThemeId {
+  function read(): Look {
     try {
-      const fromPrimary = primary?.getTheme()?.trim();
-      if (isThemeId(fromPrimary)) return fromPrimary;
-    } catch { /* fall through to secondary or FIRST_THEME */ }
+      const fromPrimary = parseLook(primary?.getTheme());
+      if (fromPrimary) return fromPrimary;
+    } catch { /* fall through to secondary or FIRST_LOOK */ }
     try {
-      const fromSecondary = secondary?.readSync()?.trim();
-      if (isThemeId(fromSecondary)) return fromSecondary;
-    } catch { /* fall through to FIRST_THEME */ }
-    return FIRST_THEME;
+      const fromSecondary = parseLook(secondary?.readSync());
+      if (fromSecondary) return fromSecondary;
+    } catch { /* fall through to FIRST_LOOK */ }
+    return FIRST_LOOK;
   }
 
-  function save(id: ThemeId): ThemeId {
-    const valid = isThemeId(id) ? id : FIRST_THEME;
-    const theme = THEMES[valid];
+  function save(look: Look): Look {
+    const { id, mode } = look, value = mode === 'light' ? `${id}:light` : id;
+    const page = THEMES[id].color[mode].page;   // one colour for both of the phone's modes: the first frame is the mode he chose
     try {
-      primary?.setTheme(valid, theme.color.light.page, theme.color.dark.page, theme.home);
+      primary?.setTheme(value, page, page, mode);
     } catch { /* ignore native storage error if unavailable */ }
     try {
-      secondary?.writeSync(valid);
+      secondary?.writeSync(value);
     } catch { /* ignore file fallback error */ }
-    return valid;
+    return look;
   }
 
   return { read, save };

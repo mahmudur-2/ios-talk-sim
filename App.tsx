@@ -12,7 +12,7 @@ import { File, Paths } from 'expo-file-system';
 import * as SecureStore from 'expo-secure-store';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef, useState } from 'react';
-import { AppState, FlatList, Keyboard, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Switch, Text, TextInput, View, useColorScheme } from 'react-native';
+import { AppState, FlatList, Keyboard, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { PhoneLook } from './modules/look/index.ts';
 import PhoneMedia from './modules/media/index.ts';
 import PhoneOutside from './modules/outside/index.ts';
@@ -25,9 +25,9 @@ import { makeTossQueue, pickJobBanner } from './src/jobs/toss.ts';
 import type { JobRecord, TossQueue } from './src/jobs/toss.ts';
 import { FIRST_VOICE_NOTE, makeVoiceNote } from './src/jobs/voice-note.ts';
 import type { VoiceNoteRecorder, VoiceNoteState } from './src/jobs/voice-note.ts';
-import { makeThemeStore, resolveMode } from './src/look/store.ts';
+import { makeThemeStore } from './src/look/store.ts';
+import type { Look } from './src/look/store.ts';
 import { THEMES, colorsOf } from './src/look/themes.ts';
-import type { ThemeId } from './src/look/themes.ts';
 import { makePhoneOutside } from './src/outside/phone.ts';
 import { makePhonePush } from './src/push/phone.ts';
 import { PUSH_OFF, makePush } from './src/push/push.ts';
@@ -86,7 +86,7 @@ const themeStore = makeThemeStore(PhoneLook, {
 
 export default function App() {
   // Synchronous read before first paint: app starts in the stored theme with zero flash.
-  const [themeId, setThemeId] = useState<ThemeId>(() => themeStore.read());
+  const [look, setLook] = useState<Look>(() => themeStore.read());
   const [door, setDoor] = useState<Door | null>(null);
   const [view, setView] = useState<TalkView>(FIRST_VIEW);
   const [thread, setThread] = useState<ThreadView>(FIRST_THREAD);
@@ -112,8 +112,7 @@ export default function App() {
   const listRef = useRef<FlatList<ThreadItem> | null>(null);
   const prevItems = useRef<readonly ThreadItem[]>([]);
 
-  const scheme = useColorScheme();
-  const mode = resolveMode(themeId, scheme);
+  const { id: themeId, mode } = look;
   const theme = THEMES[themeId];
   const c = colorsOf(themeId, mode);
   const reduceMotion = useReduceMotion();
@@ -252,9 +251,7 @@ export default function App() {
     prevItems.current = thread.items;
   }, [thread.items, reduceMotion]);
 
-  const chooseTheme = (id: ThemeId) => {
-    setThemeId(themeStore.save(id));
-  };
+  const chooseLook = (next: Look) => setLook(themeStore.save(next));
 
   const save = async () => {
     if (!form) return;
@@ -585,7 +582,8 @@ export default function App() {
               theme={theme}
               colors={c}
               reduceMotion={reduceMotion}
-              onSelect={chooseTheme}
+              onSelect={(id) => chooseLook({ id, mode })}
+              onMode={(m) => chooseLook({ id: themeId, mode: m })}
             />
           </ScrollView>
         </GlassSurface>
