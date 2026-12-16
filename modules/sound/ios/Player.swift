@@ -69,7 +69,13 @@ final class Player {
       guard let self else { return }
       self.queue.async { self.finished(key, generation) }
     }
-    if !node.isPlaying { node.play() }
+    if !node.isPlaying {
+      guard engine.isRunning else {   // the engine stopped since the check above: play() would stop the whole app
+        waiting.removeAll { $0 == key }
+        return dropped(key, "the sound engine is not running")
+      }
+      node.play()
+    }
   }
 
   // Silent at once; the pieces that wait are forgotten and get nothing.

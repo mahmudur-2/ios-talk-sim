@@ -204,10 +204,18 @@ public class PhoneSoundModule: Module {
 
   // Apple stopped the engine (the phone's input or output changed its rate or channels): her pieces that wait are dropped, his
   // sound is tapped again in the new format, and the engine runs on. If it cannot, the sound is gone: taken.
-  private func restart() {
-    guard let engine, let player, !engine.isRunning else { return }
+  // While earbuds change over, the input can have no format for a moment: then it is tried again, 5 times 0.2 s apart.
+  private func restart(_ tries: Int = 5) {
+    guard let engine, let player, !gone, !engine.isRunning else { return }
     player.dropAll("the phone's sound changed its way")
     engine.inputNode.removeTap(onBus: 0)
+    if tries > 0, engine.inputNode.outputFormat(forBus: 0).sampleRate == 0 {
+      queue.asyncAfter(deadline: .now() + 0.2) { [weak self] in
+        guard let self, self.engine === engine else { return }   // the talk closed, or a new one is open
+        self.restart(tries - 1)
+      }
+      return
+    }
     do {
       guard tap(engine) else { throw NSError(domain: "phone-sound", code: 1) }
       engine.prepare()
@@ -247,7 +255,7 @@ public class PhoneSoundModule: Module {
 
   // The way out, as her line names it; never a guess.
   static func out(_ route: AVAudioSessionRouteDescription) -> String {
-    let ears: [AVAudioSession.Port] = [.headphones, .bluetoothHFP, .bluetoothA2DP, .bluetoothLE]
+    let ears: [AVAudioSession.Port] = [.headphones, .usbAudio, .bluetoothHFP, .bluetoothA2DP, .bluetoothLE]
     let ports = route.outputs.map { $0.portType }
     if ports.contains(where: { ears.contains($0) }) { return "earbuds" }
     return ports.contains(.builtInSpeaker) ? "speaker" : "unknown"
