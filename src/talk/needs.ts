@@ -25,6 +25,7 @@ export type NeedFromHer =
   | { type: 'hello'; abilities: string[] }                                                 // 9
   | { type: 'ask'; id: string; action: string; target: string; kind: string; until: number }   // 10: until: ms since 1970
   | { type: 'record'; id: string; held: boolean; why?: Why }                               // 10: her record of his yes
+  | { type: 'late'; id: string; text: string }                                             // her answer that comes after its turn has ended
   | { type: 'history'; lines: HistoryLine[]; more: boolean }                               // 12: oldest first
   | { type: 'wipe'; id: string; lines: string[] | 'all' }                                  // 13
   | { type: 'job'; id: string; key?: string; status: JobStatus; lineId?: string; summary: string; at?: number };   // 15: job result back to the phone
@@ -69,6 +70,11 @@ export function parseNeed(data: string): NeedFromHer | null {
       if (!isNonEmpty(j.id) || typeof j.held !== 'boolean') return null;
       if (j.why !== undefined && (typeof j.why !== 'string' || !(WHYS as readonly string[]).includes(j.why))) return null;
       return { type: 'record', id: j.id, held: j.held, ...(j.why !== undefined ? { why: j.why as Why } : {}) };
+    }
+    case 'late': {
+      const id = typeof j.id === 'number' ? String(j.id) : j.id;
+      const text = isNonEmpty(j.text) ? j.text : Array.isArray(j.sentences) ? j.sentences.filter(isNonEmpty).join(' ') : '';
+      return isNonEmpty(id) && text.trim() ? { type: 'late', id, text } : null;
     }
     case 'history': {
       if (!Array.isArray(j.lines) || typeof j.more !== 'boolean') return null;

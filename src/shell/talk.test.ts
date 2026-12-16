@@ -16,7 +16,7 @@ import type { ToHer } from '../talk/lines.ts';
 import { FIRST_WAIT_MS } from '../talk/talk-line.ts';
 import type { Clock, Connect, LineSocket, Piece } from '../talk/talk-line.ts';
 import { makeTalkGate } from './boot.ts';
-import { FIRST_VIEW, N1, N10, N11, N12, N13, N14, N15, N16, N2, N3, N4, N5, N6, N7, N8, N9, makeTalk, oldSound } from './talk.ts';
+import { FIRST_VIEW, N1, N10, N11, N12, N13, N14, N15, N16, N17, N18, N2, N3, N4, N5, N6, N7, N8, N9, makeTalk, oldSound } from './talk.ts';
 import type { View } from './talk.ts';
 
 const DOOR = { address: 'https://door.example', clientId: 'made-up-id.access', clientSecret: 'made-up-secret' };
@@ -54,7 +54,7 @@ function fakeSound() {
 }
 
 type Sock = LineSocket & { sent: ToHer[]; bins: ArrayBuffer[]; closed: boolean; up: boolean };
-function rig(o: { pressed?: boolean; front?: boolean; restore?: (text: string) => void } = {}) {
+function rig(o: { pressed?: boolean; front?: boolean; restore?: (text: string) => void; down?: boolean; thread?: (texts: string[]) => void } = {}) {
   const { clock, tick } = fakeClock(), snd = fakeSound(), sockets: Sock[] = [], views: View[] = [];
   const connect: Connect = () => {
     const s: Sock = { binaryType: '', onopen: null, onmessage: null, onerror: null, onclose: null, sent: [], bins: [], closed: false, up: false,
@@ -65,10 +65,10 @@ function rig(o: { pressed?: boolean; front?: boolean; restore?: (text: string) =
   };
   let pressed = o.pressed ?? false, press: (() => void) | null = null;
   const outside: Outside = { take: () => { const p = pressed; pressed = false; return p; }, listen: (f) => { press = f; return () => { press = null; }; } };
-  const m = makeTalk({ door: DOOR, connect, sound: snd.sound, outside, show: (v) => views.push(v), clock, front: o.front, onRestoreText: o.restore });
+  const m = makeTalk({ door: DOOR, connect, sound: snd.sound, outside, show: (v) => views.push(v), clock, front: o.front, onRestoreText: o.restore, onThread: (th) => o.thread?.(th.items.map((i) => i.text)) });
   const last = () => { const s = sockets.at(-1); assert.ok(s, 'no line'); return s; };
   const up = () => { last().up = true; last().onopen?.(); };
-  up();
+  if (!o.down) up();
   const her = (j: object) => last().onmessage?.({ data: JSON.stringify(j) });
   const piece = (id: number, seq = 1) => {
     her({ type: 'audio', id, seq, sampleRate: 24_000 }); last().onmessage?.({ data: new ArrayBuffer(480) });
@@ -590,6 +590,55 @@ test('Send that cannot go out says why and keeps his text; a line that closes be
   r.her({ type: 'heard', text: 'third' });
   r.drop();
   assert.deepEqual(back, ['first'], 'she has it');
+});
+
+test('her door does not open: after the second try the note says so in plain words; a refused token at once; it goes when the door opens', () => {
+  const r = rig({ down: true });
+  r.drop();
+  assert.equal(r.view().note, '', 'one failed try is nothing yet');
+  r.tick(FIRST_WAIT_MS); r.drop();
+  assert.equal(r.view().note, N17);
+  r.tick(2 * FIRST_WAIT_MS); r.last().onclose?.({ reason: 'Received bad response code from server: 403.' });
+  assert.equal(r.view().note, N18);
+  r.tick(4 * FIRST_WAIT_MS); r.up();
+  assert.deepEqual([r.view().note, r.view().line], ['', 'open']);
+  r.drop();
+  r.m.front(true);
+  assert.equal(r.sockets.length, 5, 'back in front: a new line at once');
+});
+
+test('he stops her and her end of that turn never comes: after 30 s the line is cut, so the next Talk is taken', async () => {
+  const r = rig();
+  await begin(r);
+  answer(r, S1);
+  r.m.talk();
+  r.tick(30_000);
+  assert.deepEqual([r.view().note, r.last().closed], [N2, true]);
+  r.tick(FIRST_WAIT_MS); r.up();
+  const n = r.starts();
+  await r.m.talk();
+  assert.equal(r.starts(), n + 1);
+});
+
+test('late: an answer that comes after its turn is hers in the thread, in its place, and a fresh history does not lose or double it; a wait line is no part of an answer', () => {
+  let items: string[] = [];
+  const r = rig({ thread: (x) => { items = x; } });
+  r.her({ type: 'hello', abilities: ['talk', 'history'] });
+  r.her({ type: 'history', lines: [], more: false });
+  r.m.send('think about the kiln'); r.listen();
+  r.her({ type: 'heard', text: 'think about the kiln' });
+  r.her({ type: 'sentence', id: 1, text: 'One moment.', filler: true });
+  r.her({ type: 'sentence', id: 2, text: 'I will look.', filler: false });
+  r.her({ type: 'done', deepPending: true });
+  r.her({ type: 'late', id: 7, replyTo: 7, text: 'It needs a new door.', sentences: ['It needs a new door.'], chat: 'voice:1', spoken: true });
+  const all = ['think about the kiln', 'I will look.', 'It needs a new door.'];
+  assert.deepEqual(items, all);
+  const sync = (lines: object[]) => { r.drop(); r.tick(FIRST_WAIT_MS); r.up(); r.her({ type: 'hello', abilities: ['talk', 'history'] }); r.her({ type: 'history', lines, more: false }); };
+  const at = Date.now() + 1000, first = [{ id: '1', who: 'his', text: all[0], at }, { id: '1a', who: 'her', text: all[1], at }];
+  sync(first);
+  assert.deepEqual([...items].sort(), [...all].sort(), 'not in her history: it stays');
+  sync([...first, { id: '2a', who: 'her', text: all[2], at: at + 1 }]);
+  assert.deepEqual(items, all, 'in her history: it stands once');
 });
 
 test('one mind end-to-end against door stub: standalone typed, spoken, and in-talk typed turns share ONE /companion/voice socket and server conversation', async (t) => {

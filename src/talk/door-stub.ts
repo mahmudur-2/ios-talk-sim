@@ -338,6 +338,7 @@ export function makeStub({ clientId, clientSecret, step = false, needs = false, 
         need.yes.push(r);
         say({ type: 'record', ...r });
       } else if (j.type === 'history') {
+        if (j.before !== undefined && !/^l\d+$/.test(String(j.before))) return send({ type: 'error', code: 'bad_history' as ErrorCode });   // as her server refuses an id that is none
         const limit = Math.min(50, Math.max(1, Math.trunc(Number(j.limit)) || 20));
         const num = (id: string) => Number(String(id).slice(1)), before = j.before === undefined ? Infinity : num(j.before);
         const all = threadLines.filter((l) => !wiped.has(l.id) && num(l.id) < before);

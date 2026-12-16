@@ -39,6 +39,8 @@ export const N13 = 'Your earbuds went away. Tap Talk to go on.';
 export const N14 = 'She did not get the end of that. Say or type the rest again.';
 export const N15 = 'This is too long to send inside a talk. Press End, then Send.';
 export const N16 = 'The line to her is closed. Your text is still here: press Send again in a moment.';
+export const N17 = 'Her door did not open. Check your internet, then her address in Settings.';
+export const N18 = 'Her door refused this phone. Check the two parts of the key in Settings.';
 const ERRORS: Partial<Record<ErrorCode, string>> = { empty: N1, ears: N3, voice: N4, plan_limit: N5 };   // any other code: N6
 
 export type View = Screen & { note: string };
@@ -71,6 +73,7 @@ export function makeTalk(o: {
   let talk: 'off' | 'opening' | 'on' = 'off', opening = false, front = o.front ?? true, kept = false, shut = false, mic = false;
   // the turn as the talk sees it: none; asked (a start went out); on (she listened); stopped (he stopped it, her done is awaited)
   let turn: 'none' | 'asked' | 'on' | 'stopped' = 'none', turns = 0, busy = 0;
+  let shutOut: number | null = 0, doorNote = '';   // the tries so far in which her door did not open (null: it has opened once, so the address is right), and what to tell him about it
   let unheard: string | null = null;   // a typed line that went out and that she has not said back yet
   let pending: string | null = null;   // a typed line waiting for her listening when sent with no voice talk open
   let retry: (() => void) | undefined, patience: (() => void) | undefined;
@@ -156,17 +159,19 @@ export function makeTalk(o: {
       patience = clock(PATIENCE_MS, () => {
         patience = undefined;
         if (talk === 'on') {
-          close(note === N2 ? N2 : N11);
+          const stuck = turn === 'stopped';
+          close(note === N2 ? N2 : doorNote || N11);
+          if (stuck) line.cut();   // her end of the turn he stopped never came: only a new line takes a start again
           return;
         }
         retry?.(); retry = undefined;
         restorePending();
         if (turn === 'stopped' || turn === 'asked') {
-          note = note === N2 ? N2 : N11;
+          note = note === N2 ? N2 : doorNote || N11;
           line.cut();
           return;
         }
-        note = note === N2 ? N2 : N11;
+        note = note === N2 ? N2 : doorNote || N11;
         draw();
       });
     }
@@ -247,7 +252,7 @@ export function makeTalk(o: {
         return;
       }
       restorePending();
-      note = e.code === 'busy' ? N2 : ERRORS[e.code] ?? N6;
+      note = e.code === 'busy' ? N2 : e.code === 'voice' ? '' : ERRORS[e.code] ?? N6;   // voice: a typed turn is silent anyway
       return;
     }
     pending = null;
@@ -313,6 +318,9 @@ export function makeTalk(o: {
       }
       line.need({ type: 'dropped', id: e.id });
       drawThread();
+    } else if (e.type === 'late') {
+      items = [...items, { id: `late-${++liveSeq}`, who: 'her', text: e.text, at: now(), origin: 'late' }];
+      drawThread();
     } else if (e.type === 'job') {
       const resultId = e.lineId ?? `job-result-${e.id}`;
       items = items.map((item) => (
@@ -340,7 +348,7 @@ export function makeTalk(o: {
   }
 
   const line = makeTalkLine({ ...o.door, connect: o.connect, clock, on: (e) => {
-    if (e.type === 'hello' || e.type === 'ask' || e.type === 'record' || e.type === 'history' || e.type === 'wipe' || e.type === 'job') {
+    if (e.type === 'hello' || e.type === 'ask' || e.type === 'record' || e.type === 'late' || e.type === 'history' || e.type === 'wipe' || e.type === 'job') {
       handleNeed(e);
       if (e.type === 'wipe') settle();
       return;
@@ -349,7 +357,11 @@ export function makeTalk(o: {
       if (talk === 'on') { playing.push(e); o.sound.play(e); }
       else if (mine()) line.played(e);   // a typed turn is silent: he reads her words, and her brain must not think that they never reached him
     }
-    else if (e.type === 'open') screen = step(screen, e);
+    else if (e.type === 'open') {
+      screen = step(screen, e);
+      shutOut = null; doorNote = '';
+      if (note === N16 || note === N17 || note === N18) note = '';
+    }
     else if (e.type === 'closed') {   // T11 b: nothing of the cut turn is reported (the core); the start goes out again when it opens
       screen = step(screen, e);
       const was = mine();
@@ -362,9 +374,12 @@ export function makeTalk(o: {
       historySync = 'none';
       retry?.(); retry = undefined;
       if (loadingHistory) { loadingHistory = false; drawThread(); }
-      if (talk === 'on') { halt(); note = N7; }
-      else if (pending !== null) note = N7;
+      if (shutOut !== null) shutOut++;
+      doorNote = e.refused ? N18 : (shutOut ?? 0) > 1 || (e.retryMs === null && !shut && !e.opened) ? N17 : '';
+      if (talk === 'on') { halt(); note = doorNote || N7; }
+      else if (pending !== null) note = doorNote || N7;
       else if (was) note = N11;
+      else if (doorNote) note = doorNote;
     }
     else if (e.type === 'done' || e.type === 'error') ended(e);
     else if (e.type !== 'too-big' && mine()) {
@@ -404,7 +419,7 @@ export function makeTalk(o: {
           }
           drawThread();
         }
-      } else if (e.type === 'sentence') {
+      } else if (e.type === 'sentence' && !e.filler) {   // a wait line (filler) is heard and shown on the voice card, and is no part of her answer
         const serverId = typeof e.lineId === 'string' && e.lineId ? e.lineId : null;
         if (!turnHerId) {
           const id = serverId ?? `live-${++liveSeq}`;
@@ -534,6 +549,7 @@ export function makeTalk(o: {
     // T10: the app came to the front or left it; an open talk goes on either way
     front(on: boolean) {
       front = on;
+      if (on) line.wake();
       if (on && kept) { kept = false; void press(); }
     },
     // the app goes: the talk and the line close, nothing more is drawn

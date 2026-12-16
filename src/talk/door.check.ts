@@ -174,6 +174,23 @@ test('a start while a turn runs: busy; the turn that runs goes on to its done', 
   a.line.close(); b.line.close();
 });
 
+test('the question to a quiet line: her side answers it at once, so the line stays; a line of hers that comes after its turn reaches the app', async () => {
+  const p = phone();
+  await p.find('open');
+  if (live) assert.ok((await p.find('hello')).abilities.includes('history'));
+  const from = p.raw.length;
+  p.line.wake();
+  if (!live) return p.line.close();                          // a door that names no history is asked nothing
+  await until(() => p.raw.slice(from).find((m) => m.type === 'error' && (m as { code?: string }).code === 'bad_history'));
+  p.line.start({ ...START, tap: true });
+  p.line.final('later');
+  const done = await p.find('done'), late = await p.find('late');
+  assert.ok(p.events.indexOf(late) > p.events.indexOf(done));
+  assert.equal(late.text, 'A made-up late line.');
+  assert.equal(p.events.some((e) => e.type === 'closed' || e.type === 'error'), false);
+  p.line.close();
+});
+
 test('a wrong token: refused, the line never opens, and it tries again with a growing wait', async () => {
   const wrong = phone(CLIENT, 'not-the-secret'), other = phone(OTHER, OTHER_SECRET);   // other: a real token of a client her gate does not list
   const first = await wrong.find('closed'), second = await wrong.find('closed', wrong.events.indexOf(first) + 1, () => true, 3000);

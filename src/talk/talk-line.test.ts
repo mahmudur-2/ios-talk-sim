@@ -6,7 +6,7 @@ import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { MAX_FRAME, PAUSE_MS } from './lines.ts';
 import type { ToHer, Word } from './lines.ts';
-import { FIRST_WAIT_MS, MAX_WAIT_MS, lineUrl, makeTalkLine } from './talk-line.ts';
+import { FIRST_WAIT_MS, MAX_WAIT_MS, OPEN_MS, lineUrl, makeTalkLine } from './talk-line.ts';
 import type { Connect, LineSocket, Piece, StartOptions, TalkEvent } from './talk-line.ts';
 
 const START: StartOptions = { mode: 'here', timeZone: 'Europe/Lisbon', out: 'earbuds', ear: 'phone-ear' };
@@ -17,10 +17,11 @@ type Fake = LineSocket & {
   up(): void; line(j: object): void; text(s: string): void; frame(bytes: number): void; drop(): void;
 };
 // the scripted fake line: every socket the core opens, what it sent, and her side's lines on demand
-function fakeLine(t: TestContext) {
+function fakeLine(t: TestContext, address = 'https://door.example') {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const sockets: Fake[] = [], events: TalkEvent[] = [];
   const connect: Connect = (url, protocols, headers) => {
+    if (address.endsWith(':bad')) throw new Error('no such address');
     const s: Fake = { url, protocols, headers, binaryType: 'blob', onopen: null, onmessage: null, onerror: null, onclose: null, sent: [], bins: [], closed: false,
       send(d: string | ArrayBuffer) { if (typeof d === 'string') s.sent.push(JSON.parse(d)); else s.bins.push(d); },
       close() { s.closed = true; s.onclose?.(); },
@@ -32,7 +33,7 @@ function fakeLine(t: TestContext) {
     sockets.push(s);
     return s;
   };
-  const line = makeTalkLine({ address: 'https://door.example', clientId: 'made-up-id.access', clientSecret: 'made-up-secret', connect, on: (e) => events.push(e) });
+  const line = makeTalkLine({ address, clientId: 'made-up-id.access', clientSecret: 'made-up-secret', connect, on: (e) => events.push(e) });
   const last = () => { const s = sockets.at(-1); assert.ok(s, 'no socket was opened'); return s; };
   const of = <K extends TalkEvent['type']>(type: K) => events.filter((e): e is Extract<TalkEvent, { type: K }> => e.type === type);
   const sentOf = <K extends ToHer['type']>(type: K) => last().sent.filter((j): j is Extract<ToHer, { type: K }> => j.type === type);
@@ -301,6 +302,60 @@ test('a closed line: the turn ends with it; it opens again with a growing wait, 
   assert.equal(f.line.start(START), true, 'the line is open again');
   f.last().drop();
   assert.deepEqual(f.events.at(-1), { type: 'closed', opened: true, retryMs: FIRST_WAIT_MS }, 'an open line brings the first wait back');
+});
+
+test('a turn with no line of hers for 8 s: the core asks if the line is alive; no answer in 8 s: it cuts the line and opens it again; an answer keeps it', (t) => {
+  const f = fakeLine(t), s = f.begin();
+  s.line({ type: 'hello', abilities: ['talk', 'history'] });
+  s.line({ type: 'state', state: 'listening' });
+  f.line.final('how is the kiln');
+  f.tick(7_900);
+  assert.equal(s.sent.at(-1)?.type, 'heard');
+  f.tick(200);
+  assert.deepEqual(s.sent.at(-1), { type: 'history', before: '', limit: 1 });
+  const before = f.events.length;
+  s.line({ type: 'error', code: 'bad_history' });         // her server's answer to it
+  f.tick(7_000);
+  assert.deepEqual([f.events.length, s.closed, f.line.start(START)], [before, false, false], 'the answer ends no turn and is not passed on');
+  f.tick(1_100); f.tick(7_900);
+  assert.equal(s.closed, false);
+  f.tick(200);
+  assert.deepEqual([s.closed, f.events.at(-1)], [true, { type: 'closed', opened: true, retryMs: FIRST_WAIT_MS }]);
+  f.tick(FIRST_WAIT_MS);
+  f.last().up(); f.last().line({ type: 'hello', abilities: ['talk', 'history'] });
+  f.tick(60_000);
+  assert.deepEqual([f.sockets.length, f.last().sent], [2, []], 'outside a turn it asks nothing');
+});
+
+test('wake: a closed line opens at once, with the first wait again; an open one must answer in 8 s', (t) => {
+  const f = fakeLine(t);
+  f.line.open();
+  for (let i = 0; i < 5; i++) { f.last().drop(); if (i < 4) f.tick(FIRST_WAIT_MS * 2 ** i); }
+  const n = f.sockets.length;
+  f.line.wake();
+  assert.equal(f.sockets.length, n + 1, 'it does not sit out its wait of 8 s');
+  f.tick(OPEN_MS); f.tick(FIRST_WAIT_MS);
+  assert.equal(f.sockets.length, n + 2, 'a try that hangs is given up, and the first wait is short again');
+  f.last().up(); f.last().line({ type: 'hello', abilities: ['talk', 'history'] });
+  f.line.wake();
+  f.tick(7_900);
+  assert.equal(f.last().closed, false);
+  f.tick(200);
+  assert.equal(f.last().closed, true, 'no answer: the phone slept through the end of this line');
+});
+
+test('an address that no socket takes: closed, no try follows, nothing is thrown; the gate that refuses the token is named', (t) => {
+  const f = fakeLine(t, 'https://door.example:bad');
+  f.line.open();
+  f.tick(60_000);
+  f.line.wake();
+  assert.deepEqual(f.events, [{ type: 'closed', opened: false, retryMs: null }]);
+  const g = makeTalkLine({ address: 'https://door.example', clientId: 'a', clientSecret: 'b', on: (e) => f.events.push(e), connect: () => (sock = { binaryType: '', onopen: null, onmessage: null, onerror: null, onclose: null, send() {}, close() {} }) });
+  let sock!: LineSocket;
+  g.open();
+  sock.onclose?.({ reason: 'Received bad response code from server: 403.' });
+  assert.deepEqual(f.events.at(-1), { type: 'closed', opened: false, retryMs: FIRST_WAIT_MS, refused: true });
+  g.close();
 });
 
 test('close() by the app: the line closes and opens nothing again, also while a new open waits', (t) => {

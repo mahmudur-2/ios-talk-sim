@@ -9,7 +9,7 @@ import type { Door } from './shell.ts';
 
 export const HISTORY_PAGE = 20;
 
-export type TurnOrigin = 'history' | 'typed' | 'spoken' | 'job';
+export type TurnOrigin = 'history' | 'typed' | 'spoken' | 'job' | 'late';
 export type ThreadJobStatus = 'sending' | 'retry-wait' | 'accepted' | 'done' | 'failed';
 export type ThreadItem = {
   id: string;
@@ -59,7 +59,7 @@ export function formatDayHeading(at: number): string {
 // Guard (a): way-back is always shown, announced or not; every other ability requires her hello list.
 export const canShow = (ability: string, thread: Pick<ThreadView, 'abilities'>): boolean => shown(ability, thread.abilities);
 
-export const isProvisionalLiveId = (id: string): boolean => /^live-\d+$/.test(id);
+export const isProvisionalLiveId = (id: string): boolean => /^(live|late)-\d+$/.test(id);
 
 export function oldestHistoryId(items: readonly ThreadItem[]): string | undefined {
   return items.find((item) => !isProvisionalLiveId(item.id) && !item.id.startsWith('job-'))?.id;
@@ -68,7 +68,7 @@ export function oldestHistoryId(items: readonly ThreadItem[]): string | undefine
 // Merge server history lines (oldest first) into the in-memory thread without duplicates or wiped lines.
 // - Live turns that already adopted server IDs merge cleanly by ID (preserving their origin).
 // - Provisional `live-*` items are reconciled against incoming server history. On a fresh sync (`replaceProvisional`) they are
-//   dropped once her history has reached their time; a turn still running, or one she has not written down yet, stays.
+//   dropped once her history has reached their time (a late line of hers: only once it stands there, word for word); a turn still running, or one she has not written down yet, stays.
 export function mergeHistory(
   current: readonly ThreadItem[],
   incoming: readonly HistoryLine[],
@@ -124,7 +124,7 @@ export function mergeHistory(
   if (opts.replaceProvisional) {
     const newest = Math.max(-Infinity, ...incoming.map((line) => line.at));
     const told = (item: ThreadItem) => freshLines.some((line) => line.who === item.who && line.text.trim() === item.text.trim());
-    keptProvisional = provisional.filter((item) => item.pending === true || (item.at > newest && !told(item)));
+    keptProvisional = provisional.filter((item) => item.pending === true || (item.origin === 'late' && !told(item)) || (item.at > newest && !told(item)));
   } else {
     const usedIncoming = new Set<number>();
     keptProvisional = provisional.filter((item) => {
@@ -140,7 +140,9 @@ export function mergeHistory(
     });
   }
 
-  const orderedServer = [...serverMap.values()].sort((a, b) => {
+  const late = keptProvisional.filter((item) => item.origin === 'late');   // in its place by its time, not behind what came after it
+  keptProvisional = keptProvisional.filter((item) => item.origin !== 'late');
+  const orderedServer = [...serverMap.values(), ...late].sort((a, b) => {
     if (a.at !== b.at) return a.at - b.at;
     return a.id.localeCompare(b.id, undefined, { numeric: true });
   });
