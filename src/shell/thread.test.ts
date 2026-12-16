@@ -84,6 +84,17 @@ test('mergeHistory and applyWipe keep oldest-first order, deduplicate, and never
   assert.deepEqual(applyWipe(afterSome, 'all'), []);
 });
 
+test('a fresh history: a live turn that she has not written down yet stays, one that her history has reached goes, and nothing shows twice', () => {
+  const live = (id: string, who: 'his' | 'her', text: string, at: number) => ({ id, who, text, at, origin: 'spoken' as const });
+  const items = [live('live-1', 'his', 'made-up old', 100), live('live-2', 'her', 'a cut answer', 110), live('live-3', 'his', 'made-up new', 300)];
+  const line = (id: string, who: 'his' | 'her', text: string, at: number) => ({ id, who, text, at });
+  const opts = { replaceProvisional: true, resetOnGap: true };
+  const one = mergeHistory(items, [line('1', 'his', 'made-up old', 200), line('1a', 'her', 'a cut answer, whole', 200)], new Set(), opts);
+  assert.deepEqual(one.map((i) => i.text), ['made-up old', 'a cut answer, whole', 'made-up new']);
+  const two = mergeHistory(one, [line('1a', 'her', 'a cut answer, whole', 200), line('2', 'his', 'made-up new', 299)], new Set(), opts);
+  assert.deepEqual(two.map((i) => i.id), ['1', '1a', '2'], 'the same words count as the same line, also when the clocks differ a little');
+});
+
 test('callWayBack sends POST /companion/way-back with CF-Access headers and handles errors cleanly', async () => {
   const calls: { url: string; method: string; headers: Record<string, string> }[] = [];
   const okFetch: WayBackFetch = async (url, init) => {

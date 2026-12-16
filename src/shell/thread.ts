@@ -67,8 +67,8 @@ export function oldestHistoryId(items: readonly ThreadItem[]): string | undefine
 
 // Merge server history lines (oldest first) into the in-memory thread without duplicates or wiped lines.
 // - Live turns that already adopted server IDs merge cleanly by ID (preserving their origin).
-// - Provisional `live-*` items are reconciled against incoming server history (or dropped when
-//   `replaceProvisional` is set on a fresh reconnect history sync, keeping only still-pending streaming turns).
+// - Provisional `live-*` items are reconciled against incoming server history. On a fresh sync (`replaceProvisional`) they are
+//   dropped once her history has reached their time; a turn still running, or one she has not written down yet, stays.
 export function mergeHistory(
   current: readonly ThreadItem[],
   incoming: readonly HistoryLine[],
@@ -122,7 +122,9 @@ export function mergeHistory(
 
   let keptProvisional: ThreadItem[];
   if (opts.replaceProvisional) {
-    keptProvisional = provisional.filter((item) => item.pending === true);
+    const newest = Math.max(-Infinity, ...incoming.map((line) => line.at));
+    const told = (item: ThreadItem) => freshLines.some((line) => line.who === item.who && line.text.trim() === item.text.trim());
+    keptProvisional = provisional.filter((item) => item.pending === true || (item.at > newest && !told(item)));
   } else {
     const usedIncoming = new Set<number>();
     keptProvisional = provisional.filter((item) => {

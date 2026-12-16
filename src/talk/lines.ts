@@ -3,6 +3,8 @@
 
 export const PROTOCOL = 'ae-voice';
 export const MAX_FRAME = 64 * 1024;   // a frame of 64 KiB at most (a bigger one closes the socket, code 1009)
+export const MAX_TEXT = 500;          // his words in one turn: she cuts the rest off ...
+export const TAP_TEXT = 10_000;       // ... and in a turn that started with tap: true, here
 export const PAUSE_MS = 320;          // a partial text only after 0.32 s with no new word
 
 export type Mode = 'here' | 'tv';
@@ -15,7 +17,8 @@ export type Counts = { made: number; sent: number; played: number };
 
 // phone -> her
 export type ToHer =
-  | { type: 'start'; mode: Mode; timeZone: string; out: Out; rate?: number }   // rate: the sample rate of his sound frames (16000)
+  | { type: 'start'; mode: Mode; timeZone: string; out: Out; rate?: number; tap?: boolean }   // rate: the sample rate of his sound frames (16000);
+                                                                               // tap: he ends this turn with his own hand, so she takes up to TAP_TEXT characters
   | { type: 'heard'; text: string; final: boolean; ear: string; words?: Word[]; voice?: Voice }
   | { type: 'end' }                                                            // he is done; his sound frames stop
   | { type: 'stop'; played: number }                                           // his stop; played: her last sentence that his phone played (0: none).
@@ -25,7 +28,7 @@ export type ToHer =
 // her -> phone (each 'audio' line is followed by one binary frame of 16-bit mono PCM)
 export type FromHer =
   | { type: 'state'; state: HerState; keep?: boolean }
-  | { type: 'heard'; text: string; lineId?: string }
+  | { type: 'heard'; text: string; lineId?: string; cut?: { min?: number; words?: number } }   // cut: the end of his words that she did not get
   | { type: 'sentence'; id: number; text: string; filler: boolean; lineId?: string }
   | { type: 'audio'; id: number; seq: number; sampleRate: number }
   | ({ type: 'done'; costUsd?: number; model?: string; engine?: string; lineId?: string; hisLineId?: string; herLineId?: string } & Partial<Counts>)

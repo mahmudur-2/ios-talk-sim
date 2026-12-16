@@ -16,7 +16,7 @@ import type { ToHer } from '../talk/lines.ts';
 import { FIRST_WAIT_MS } from '../talk/talk-line.ts';
 import type { Clock, Connect, LineSocket, Piece } from '../talk/talk-line.ts';
 import { makeTalkGate } from './boot.ts';
-import { FIRST_VIEW, N1, N10, N11, N12, N13, N2, N3, N4, N5, N6, N7, N8, N9, makeTalk, oldSound } from './talk.ts';
+import { FIRST_VIEW, N1, N10, N11, N12, N13, N14, N15, N16, N2, N3, N4, N5, N6, N7, N8, N9, makeTalk, oldSound } from './talk.ts';
 import type { View } from './talk.ts';
 
 const DOOR = { address: 'https://door.example', clientId: 'made-up-id.access', clientSecret: 'made-up-secret' };
@@ -54,7 +54,7 @@ function fakeSound() {
 }
 
 type Sock = LineSocket & { sent: ToHer[]; bins: ArrayBuffer[]; closed: boolean; up: boolean };
-function rig(o: { pressed?: boolean; front?: boolean } = {}) {
+function rig(o: { pressed?: boolean; front?: boolean; restore?: (text: string) => void } = {}) {
   const { clock, tick } = fakeClock(), snd = fakeSound(), sockets: Sock[] = [], views: View[] = [];
   const connect: Connect = () => {
     const s: Sock = { binaryType: '', onopen: null, onmessage: null, onerror: null, onclose: null, sent: [], bins: [], closed: false, up: false,
@@ -65,7 +65,7 @@ function rig(o: { pressed?: boolean; front?: boolean } = {}) {
   };
   let pressed = o.pressed ?? false, press: (() => void) | null = null;
   const outside: Outside = { take: () => { const p = pressed; pressed = false; return p; }, listen: (f) => { press = f; return () => { press = null; }; } };
-  const m = makeTalk({ door: DOOR, connect, sound: snd.sound, outside, show: (v) => views.push(v), clock, front: o.front });
+  const m = makeTalk({ door: DOOR, connect, sound: snd.sound, outside, show: (v) => views.push(v), clock, front: o.front, onRestoreText: o.restore });
   const last = () => { const s = sockets.at(-1); assert.ok(s, 'no line'); return s; };
   const up = () => { last().up = true; last().onopen?.(); };
   up();
@@ -516,7 +516,7 @@ test('one mind: standalone Send (no voice talk open) uses the same /companion/vo
   assert.equal(r.m.send('is the glaze dry'), true);
   assert.equal(r.m.send('second line'), false, 'one turn at a time');
   assert.deepEqual(r.snd.did, [], 'sound never opened for standalone typing');
-  assert.deepEqual(r.sent(), [{ type: 'start', mode: 'here', timeZone: ZONE, out: 'unknown' }]);
+  assert.deepEqual(r.sent(), [{ type: 'start', mode: 'here', timeZone: ZONE, out: 'unknown', tap: true }]);
 
   r.listen();
   assert.deepEqual(r.sent().at(-1), { type: 'heard', text: 'is the glaze dry', final: true, ear: 'keyboard' });
@@ -546,6 +546,50 @@ test('one mind: standalone Send (no voice talk open) uses the same /companion/vo
 
   r.drop();
   assert.equal(r.m.send('offline'), false, 'refused while line is closed');
+});
+
+test('a typed turn: its start says tap (his whole text, not its first 500 characters); the part she cut off is said; a long text never goes into a talk', async () => {
+  const r = rig(), long = 'kiln '.repeat(120).trim();
+  assert.equal(r.m.send(long), true);
+  assert.deepEqual(r.sent(), [{ type: 'start', mode: 'here', timeZone: ZONE, out: 'unknown', tap: true }]);
+  r.listen();
+  r.her({ type: 'heard', text: long.slice(0, 500), cut: { words: 20 } });
+  assert.equal(r.view().note, N14);
+  r.her({ type: 'done' });
+  await begin(r);
+  assert.equal('tap' in r.sent().findLast((j) => j.type === 'start')!, false, 'a spoken turn still ends by itself at his pause');
+  assert.equal(r.m.send(long), false);
+  assert.deepEqual([r.view().note, r.view().state, r.sent().at(-1)?.type], [N15, 'listening', 'start']);
+});
+
+test('a typed turn reports each of her sentences as played: he reads them, and nothing of hers plays', () => {
+  const r = rig();
+  r.m.send('how is the kiln');
+  r.listen();
+  r.her({ type: 'heard', text: 'how is the kiln' });
+  for (const [id, text] of [[1, S1], [2, S2]] as const) {
+    r.her({ type: 'sentence', id, text, filler: false });
+    r.her({ type: 'audio', id, seq: 1, sampleRate: 24_000 });
+    r.last().onmessage?.({ data: new ArrayBuffer(480) });
+  }
+  r.her({ type: 'done' });
+  assert.deepEqual([r.played(), r.snd.plays.length], [[1, 2], 0]);
+});
+
+test('Send that cannot go out says why and keeps his text; a line that closes before she has said his text back gives it back', () => {
+  const back: string[] = [], r = rig({ restore: (x) => back.push(x) });
+  r.m.send('first');
+  assert.deepEqual([r.m.send('second'), r.view().note], [false, N2]);
+  r.listen();
+  r.drop();
+  assert.deepEqual(back, ['first'], 'it went out, and no word of hers came');
+  assert.deepEqual([r.m.send('second'), r.view().note], [false, N16]);
+  r.tick(FIRST_WAIT_MS); r.up();
+  r.m.send('third');
+  r.listen();
+  r.her({ type: 'heard', text: 'third' });
+  r.drop();
+  assert.deepEqual(back, ['first'], 'she has it');
 });
 
 test('one mind end-to-end against door stub: standalone typed, spoken, and in-talk typed turns share ONE /companion/voice socket and server conversation', async (t) => {

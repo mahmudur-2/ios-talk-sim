@@ -47,7 +47,7 @@ export type TalkEvent =
   | ({ type: 'sound' } & Piece)
   | { type: 'too-big' };                                          // a line over MAX_FRAME was not sent
 
-export type StartOptions = { mode: Mode; timeZone: string; out: Out; ear: string; rate?: number };   // rate: of his sound frames
+export type StartOptions = { mode: Mode; timeZone: string; out: Out; ear: string; rate?: number; tap?: boolean };   // rate: of his sound frames; tap: he ends the turn himself (a typed turn)
 export type TalkLineOptions = { address: string; clientId: string; clientSecret: string; connect: Connect; on: (e: TalkEvent) => void; clock?: Clock };
 
 // https://<host> -> wss://<host>/companion/voice
@@ -128,7 +128,7 @@ export function makeTalkLine(o: TalkLineOptions) {
     close() { wanted = false; retry?.(); retry = undefined; ws?.close(); },
     // false: the line is not open, or a turn of this line runs (her contract: one turn at a time)
     start(s: StartOptions) {
-      if (live || !put({ type: 'start', mode: s.mode, timeZone: s.timeZone, out: s.out, rate: s.rate })) return false;
+      if (live || !put({ type: 'start', mode: s.mode, timeZone: s.timeZone, out: s.out, rate: s.rate, tap: s.tap })) return false;
       turn++; live = true; final = false; stopped = false; ears = 'wait'; ear = s.ear; said = ''; partial = ''; head = null; forget();
       dead = clock(DEAD_MS, cut);
       return true;
