@@ -82,7 +82,7 @@ test('played: none for her start cue (and the cue is no speaking); none after hi
   f.her({ type: 'state', state: 'speaking' });
   f.piece(1); f.piece(1, 2);
   assert.equal(f.shell.stop(), true);
-  assert.deepEqual([f.halts(), f.sent.at(-1)], [1, { type: 'stop' }]);
+  assert.deepEqual([f.halts(), f.sent.at(-1)], [1, { type: 'stop', played: 0 }]);
   f.her({ type: 'state', state: 'idle' });                 // her idle at once
   assert.equal(f.shown(), 'idle');
   f.shell.ended(f.starts[1]);                              // a late end of the halted piece

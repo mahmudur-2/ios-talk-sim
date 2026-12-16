@@ -72,7 +72,7 @@ test('the sound road and /counts: her cue on the first turn of a line only; end 
   await p.state('listening', two);
   assert.deepEqual(p.got.slice(two).map(name), ['state listening'], 'no cue on the second turn of a line');
   p.frames(1);
-  p.send({ type: 'stop' });                                  // he stops her listening: done at once
+  p.send({ type: 'stop', played: 0 });                                  // he stops her listening: done at once
   p.frames(1);                                               // late: after his stop, before his next start
   assert.deepEqual((await get('/wait?frames=2&turn=2')).status, 200);
   const c = await counts();
@@ -223,7 +223,7 @@ test('/hold-done: after a stop in her answer her done waits for /go, and a start
   await get('/go');
   await p.state('speaking');
   const at = p.got.length;
-  p.send({ type: 'stop' });
+  p.send({ type: 'stop', played: 0 });
   p.start();                                                 // her brain still ends the old answer
   await p.next((l) => l.type === 'error', at);
   await sleep(100);
@@ -238,7 +238,7 @@ test('/hold-done: after a stop in her answer her done waits for /go, and a start
   await get('/go');
   await p.state('speaking', two);
   const at2 = p.got.length;
-  p.send({ type: 'stop' });
+  p.send({ type: 'stop', played: 0 });
   await p.next((l) => l.type === 'done', at2);
   assert.deepEqual(words(p.got, at2), ['state idle', 'done', 'state idle'], 'off: her done at once');
   assert.equal((await get('/go')).status, 409);
@@ -298,6 +298,6 @@ test('/reset: the counts and the switches back to zero; every line closed', asyn
   await get('/go');
   await q.state('speaking');
   const at = q.got.length;
-  q.send({ type: 'stop' });
+  q.send({ type: 'stop', played: 0 });
   await q.next((l) => l.type === 'done', at);                // hold-done is off
 });

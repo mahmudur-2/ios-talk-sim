@@ -240,7 +240,7 @@ test('T7 End: stop goes out, her sound halts, idle in the same step before any l
   await begin(r);
   answer(r, S1);
   r.m.end();
-  assert.deepEqual([r.view(), r.sent().at(-1), r.snd.did.at(-1)], [{ line: 'open', state: 'idle', his: 'how is the kiln', her: [S1], note: '' }, { type: 'stop' }, 'close']);
+  assert.deepEqual([r.view(), r.sent().at(-1), r.snd.did.at(-1)], [{ line: 'open', state: 'idle', his: 'how is the kiln', her: [S1], note: '' }, { type: 'stop', played: 0 }, 'close']);
   const n = r.views.length;
   r.her({ type: 'sentence', id: 2, text: S2, filler: false });   // already on the way
   r.her({ type: 'audio', id: 2, seq: 1, sampleRate: 24_000 }); r.last().onmessage?.({ data: new ArrayBuffer(480) });
@@ -273,7 +273,7 @@ test('T8 Talk while she speaks: her sound halts, stop goes out, idle in the same
   await begin(r);
   answer(r, S1);
   r.m.talk();
-  assert.deepEqual([r.view(), r.sent().at(-1), r.snd.did.at(-1)], [{ line: 'open', state: 'idle', his: 'how is the kiln', her: [S1], note: N2 }, { type: 'stop' }, 'halt']);
+  assert.deepEqual([r.view(), r.sent().at(-1), r.snd.did.at(-1)], [{ line: 'open', state: 'idle', his: 'how is the kiln', her: [S1], note: N2 }, { type: 'stop', played: 0 }, 'halt']);
   r.her({ type: 'state', state: 'idle' });
   r.tick(10_000);
   assert.deepEqual([r.starts(), r.view().note], [1, N2], 'her done of the stopped turn has not come');
@@ -283,20 +283,20 @@ test('T8 Talk while she speaks: her sound halts, stop goes out, idle in the same
   assert.deepEqual([r.view().state, r.view().note, r.snd.did.includes('close')], ['listening', '', false], 'the talk stayed open');
 });
 
-test('T8 Talk while she thinks: the same; Talk over her sound after her done: no stop, the next start at once', async () => {
+test('T8 Talk while she thinks: the same; Talk over her sound after her done: the stop says how far it got, the next start at once', async () => {
   const r = rig();
   await begin(r);
   r.m.send('how is the kiln');
   r.her({ type: 'state', state: 'thinking' });
   r.m.talk();
-  assert.deepEqual([r.view().state, r.view().note, r.sent().at(-1)], ['idle', N2, { type: 'stop' }]);
+  assert.deepEqual([r.view().state, r.view().note, r.sent().at(-1)], ['idle', N2, { type: 'stop', played: 0 }]);
   r.her({ type: 'done' });
   r.listen();
   answer(r, S1);
   r.her({ type: 'done' });
   assert.equal(r.view().state, 'speaking');
   r.m.talk();
-  assert.deepEqual([r.view().note, r.sent().filter((j) => j.type === 'stop').length, r.starts(), r.snd.did.at(-1)], ['', 1, 3, 'halt']);
+  assert.deepEqual([r.view().note, r.sent().slice(-2).map((j) => j.type), r.starts(), r.snd.did.at(-1)], ['', ['stop', 'start'], 3, 'halt']);
 });
 
 test('T8 End in her answer, then Talk before her done: N2 while her old answer still ends; the start goes out at her done; 30 s with no done leaves N2, not N11', async () => {
@@ -483,7 +483,7 @@ test('T14 a press from outside: one that came before the app was ready acts once
   assert.deepEqual(r.sent().at(-1), { type: 'end' }, 'T3');
   r.her({ type: 'heard', text: 'how is the kiln' }); r.her({ type: 'state', state: 'thinking' });
   r.press();
-  assert.deepEqual([r.sent().at(-1), r.view().note], [{ type: 'stop' }, N2], 'T8');
+  assert.deepEqual([r.sent().at(-1), r.view().note], [{ type: 'stop', played: 0 }, N2], 'T8');
   r.m.end();
   r.her({ type: 'done' });
   r.press();
@@ -541,7 +541,7 @@ test('one mind: standalone Send (no voice talk open) uses the same /companion/vo
 
   assert.equal(r.m.send('cancel me'), true);
   r.m.end();
-  assert.deepEqual([r.sent().at(-1), r.view().state], [{ type: 'stop' }, 'idle']);
+  assert.deepEqual([r.sent().at(-1), r.view().state], [{ type: 'stop', played: 0 }, 'idle']);
   r.her({ type: 'done' });
 
   r.drop();
@@ -653,8 +653,8 @@ test('MAJOR typed text never lost on busy or disconnect, and standalone End with
   r4.listen();
   r4.her({ type: 'heard', text: 'stuck stop' });
   r4.her({ type: 'state', state: 'thinking' });
-  r4.m.end(); // sets turn = 'stopped', sends { type: 'stop' }
-  assert.deepEqual(r4.sent().at(-1), { type: 'stop' });
+  r4.m.end(); // sets turn = 'stopped', sends { type: 'stop', played: 0 }
+  assert.deepEqual(r4.sent().at(-1), { type: 'stop', played: 0 });
   // done never arrives -> 30 s patience cuts wedged socket and reconnects
   r4.tick(30_000);
   r4.tick(FIRST_WAIT_MS);

@@ -18,7 +18,8 @@ export type ToHer =
   | { type: 'start'; mode: Mode; timeZone: string; out: Out; rate?: number }   // rate: the sample rate of his sound frames (16000)
   | { type: 'heard'; text: string; final: boolean; ear: string; words?: Word[]; voice?: Voice }
   | { type: 'end' }                                                            // he is done; his sound frames stop
-  | { type: 'stop' }
+  | { type: 'stop'; played: number }                                           // his stop; played: her last sentence that his phone played (0: none).
+                                                                               // A stop with no `played` is a line that dropped, to her: no done follows it
   | { type: 'played'; id: number };
 
 // her -> phone (each 'audio' line is followed by one binary frame of 16-bit mono PCM)

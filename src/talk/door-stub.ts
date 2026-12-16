@@ -22,6 +22,7 @@
 // - GET /counts: {"lines","refused","unanswered","busy","turns":[...]}, for each turn her sentence lines (made), the pieces of sound
 //   it sent (the cue apart), the sentences reported played (her meaning: the ids of its played lines, each counted once), and
 //   whether his stop (or a closed line) ended it; and badPlayed, cue, ended, ear, start, frames, wrongSize, late, afterMark (TurnCount).
+//   A stop with no `played` is a dropped line to her, as her live switch stopCall has it: idle, and no done or error comes.
 //   Her done and error carry made, sent (the sentences whose sound went out whole) and played.
 // - With `needs` (off by default; nothing above changes without it) it also speaks the lines that her contract does not have yet
 //   (needs.ts; docs/NEEDS-FROM-SERVER-new.md 9 to 13): her list of live abilities first on each line (GET /abilities?list=a,b sets
@@ -63,7 +64,7 @@ export type TurnCount = {
 type Start = Extract<ToHer, { type: 'start' }>;
 type Heard = Extract<ToHer, { type: 'heard' }>;
 type Step = { name: string; run: () => void };
-type Turn = { readonly listening: boolean; text(l: Heard): void; end(): void; stop(): void; played(id: number): void; frame(bytes: number): void;
+type Turn = { readonly listening: boolean; text(l: Heard): void; end(): void; stop(dropped?: boolean): void; played(id: number): void; frame(bytes: number): void;
   hear(slow: boolean): void; quiet(): void; fail(code: string): void };
 type Reply = [code: number, body: object];
 const COUNTS = ['frames', 'framesAfterMark', 'played', 'playedAfterMark', 'turns', 'lines'];
@@ -283,7 +284,7 @@ export function makeStub({ clientId, clientSecret, step = false, needs = false, 
     let turn: Turn | null = null, last: Turn | null = null, cued = false, buf = Buffer.alloc(0);   // last: the turn that ended; a late played or frame still counts for it
     open.set(socket, () => { frame(8, Buffer.from([1000 >> 8, 1000 & 255])); socket.end(); });
     socket.on('error', () => {});
-    socket.on('close', () => { clearInterval(ping); open.delete(socket); tell.delete(socket); turn?.stop(); });
+    socket.on('close', () => { clearInterval(ping); open.delete(socket); tell.delete(socket); turn?.stop(true); });
     const say = (j: NeedFromHer) => frame(1, Buffer.from(JSON.stringify(j)));
     if (needs) {                                           // her list first; then each wipe word the phone has not dropped yet
       tell.set(socket, say);
@@ -314,7 +315,7 @@ export function makeStub({ clientId, clientSecret, step = false, needs = false, 
       if (needs && j && ['yes', 'no', 'history', 'dropped'].includes(j.type)) return answerNeed(j as NeedToHer);
       if (j?.type === 'heard') turn?.text(j);
       else if (j?.type === 'end') (turn ?? last)?.end();
-      else if (j?.type === 'stop') (turn ?? last)?.stop();
+      else if (j?.type === 'stop') (turn ?? last)?.stop(!Number.isInteger(j.played));
       else if (j?.type === 'played') (turn ?? last)?.played(j.id);
       else if (j?.type === 'start') {
         if (deaf > 0) { deaf--; c.unanswered++; return log('voice: start not answered (switch deaf)'); }
@@ -352,7 +353,7 @@ export function makeStub({ clientId, clientSecret, step = false, needs = false, 
         start: { rate: s.rate ?? null, out: s.out ?? null, timeZone: s.timeZone ?? null }, frames: 0, wrongSize: 0, late: 0, afterMark: { frames: 0, played: 0 } };
       const played = new Set<number>(), playedAfterMark = new Set<number>();
       const sound = { ear: EAR, words: 'unknown', voice: 'unknown', out: s.out };   // what her own ear knows beside the words
-      let listening = true, stopped = false, over = false, his = false, sent = 0;   // his: the phone's own end, stop or first played came
+      let listening = true, stopped = false, over = false, mute = false, his = false, sent = 0;   // his: the phone's own end, stop or first played came
       let saidHis = '';
       let hisLineId: string | undefined, herLineId: string | undefined;
       const saidHer: string[] = [];
@@ -373,8 +374,10 @@ export function makeStub({ clientId, clientSecret, step = false, needs = false, 
         }
         const counts = { made: count.made, sent, played: count.played };   // sent: each sentence's sound goes out whole, at once
         const lineIds = needs && !code ? { ...(hisLineId ? { hisLineId } : {}), ...(herLineId ? { herLineId } : {}) } : {};
-        send(code ? { type: 'error', code: code as ErrorCode, ...counts } : { type: 'done', ...counts, ...lineIds });
-        send({ type: 'state', state: 'idle' });
+        if (!mute) {
+          send(code ? { type: 'error', code: code as ErrorCode, ...counts } : { type: 'done', ...counts, ...lineIds });
+          send({ type: 'state', state: 'idle' });
+        }
         log(`voice: turn ${code ?? 'done'}${stopped ? ' (stopped)' : ''}, ${count.made} sentences, ${count.pieces} sound pieces`);
       };
       const say = ([text, pieces]: Said) => {
@@ -418,10 +421,10 @@ export function makeStub({ clientId, clientSecret, step = false, needs = false, 
           if (!count.frames) { count.ear = 'sound'; return finish('empty'); }
           answer(H1, 'sound', sound, false);
         },
-        stop() {                                             // idle at once; the turn ends at its done (in step mode at once: the steps that wait are dropped)
+        stop(dropped = false) {                              // idle at once; the turn ends at its done (in step mode at once: the steps that wait are dropped)
           his = true;
           if (over) return;
-          stopped = count.stopped = true;
+          stopped = count.stopped = true; mute = dropped;
           send({ type: 'state', state: 'idle' });
           if (listening) { listening = false; return finish(); }
           if (holder === self && waits.length) { if (holdDone) waits = waits.slice(-1); else { waits = []; finish(); } }

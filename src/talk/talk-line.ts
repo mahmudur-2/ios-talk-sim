@@ -161,12 +161,19 @@ export function makeTalkLine(o: TalkLineOptions) {
       pause?.();
       return true;
     },
-    // he interrupts her: nothing more of this turn is passed on or reported; the turn ends at her done or error
+    // he interrupts her: nothing more of this turn is passed on or reported; the turn ends at her done or error. The line says which
+    // of her sentences he heard last (0: none): a stop without it is a dropped line to her, and no done would come
     stop() {
       if (!live || stopped) return false;
       stopped = true; ears = 'over';
       pause?.();
-      return put({ type: 'stop' });
+      return put({ type: 'stop', played: Math.max(0, ...told) });
+    },
+    // he stops her sound after her done came: she is told how far it got; false: no sound of the last turn was left
+    hush() {
+      if (live || stopped || !unplayed.size) return false;
+      stopped = true;
+      return put({ type: 'stop', played: Math.max(0, ...told) });
     },
     // the player has played this piece to its end; its sentence's `played` goes out when the rule above holds (see tell)
     played(p: Piece) { if (p.turn === turn && unplayed.delete(key(p))) tell(p.id); },

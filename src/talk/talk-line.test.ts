@@ -218,7 +218,7 @@ test('stop: stop goes out; after it no sentence or sound of that turn is passed 
   s.line({ type: 'audio', id: 1, seq: 1, sampleRate: 24_000 }); s.frame(480);
   const [p1] = f.of('sound');
   assert.equal(f.line.stop(), true);
-  assert.deepEqual(s.sent.at(-1), { type: 'stop' });
+  assert.deepEqual(s.sent.at(-1), { type: 'stop', played: 0 });
   assert.equal(f.line.stop(), false, 'one stop a turn');
   const at = f.events.length;
   s.line({ type: 'state', state: 'idle' });               // her idle at once
@@ -231,6 +231,30 @@ test('stop: stop goes out; after it no sentence or sound of that turn is passed 
   s.line({ type: 'state', state: 'idle' });
   assert.deepEqual(f.events.slice(at).map((e) => e.type), ['state', 'done', 'state']);
   assert.equal(f.line.start(START), true);
+});
+
+test('stop names her last sentence that his phone played; after her done too, while her sound is still left; never twice', (t) => {
+  const f = fakeLine(t), s = f.begin();
+  const piece = (id: number) => { s.line({ type: 'audio', id, seq: 1, sampleRate: 24_000 }); s.frame(480); return f.of('sound').at(-1)!; };
+  const a = piece(1), b = piece(2);
+  f.line.played(a); piece(3);
+  f.line.played(b);
+  assert.equal(f.line.stop(), true);
+  assert.deepEqual(s.sent.at(-1), { type: 'stop', played: 2 });
+  assert.equal(f.line.hush(), false);
+  s.line({ type: 'done', made: 3, sent: 3, played: 2 });
+  assert.equal(f.line.start(START), true);
+  const c = piece(1); piece(2);
+  f.line.played(c);
+  assert.equal(f.line.hush(), false, 'while the turn runs it is stop');
+  s.line({ type: 'done', made: 2, sent: 2, played: 1 });
+  assert.equal(f.line.hush(), true);
+  assert.deepEqual(s.sent.at(-1), { type: 'stop', played: 1 });
+  assert.equal(f.line.hush(), false);
+  assert.equal(f.line.start(START), true);
+  f.line.played(piece(1));
+  s.line({ type: 'done', made: 1, sent: 1, played: 1 });
+  assert.equal(f.line.hush(), false, 'all of her sound has played: nothing to stop');
 });
 
 test('done or error ends the turn with what her line carries; her busy ends the start that it answers', (t) => {

@@ -427,7 +427,8 @@ export function makeTalk(o: {
     if (now === 'listening') { line.end(); return settle(); }   // T3
     if (now !== 'thinking' && now !== 'speaking') return;
     halt();   // T8: he talks over her
-    if (mine() && line.stop()) { turn = 'stopped'; note = N2; }
+    if (!mine()) line.hush();   // her done came before: she learns how far her sound got
+    else if (line.stop()) { turn = 'stopped'; note = N2; }
     screen = { ...screen, state: 'idle' };
     settle();
   }
@@ -500,7 +501,7 @@ export function makeTalk(o: {
       if (changed) drawThread();
     },
     end() {
-      if (talk !== 'off') return close('');   // T7: no note
+      if (talk !== 'off') { if (!mine()) line.hush(); return close(''); }   // T7: no note
       retry?.(); retry = undefined;
       restorePending();
       if (mine() && line.stop()) turn = 'stopped';
