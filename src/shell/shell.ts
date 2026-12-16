@@ -14,7 +14,24 @@ export type Player = { start: (p: Piece) => void; halt: () => void };   // start
 export const FIRST: Screen = { line: 'closed', state: 'idle', his: '', her: [] };
 
 // her door is https; plain http only for the phone itself (the stub on the test runner): 127.0.0.1 or localhost
-export const addressOk = (a: string) => /^https:\/\/[^\s/?#]+\/?$/.test(a) || /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/?$/.test(a);
+export function addressOk(a: string): boolean {
+  const m = /^(?:https:\/\/[a-z\d-]+(?:\.[a-z\d-]+)*|http:\/\/(?:127\.0\.0\.1|localhost))(?::(\d{1,5}))?\/?$/i.exec(a);
+  return !!m && (m[1] === undefined || (Number(m[1]) > 0 && Number(m[1]) <= 65_535));
+}
+
+// what he typed or pasted -> a door: no spaces, quotes or invisible signs; https:// when no scheme is there; no path behind the
+// host; the two parts of the key also when they come as whole header lines ("CF-Access-Client-Id: ...")
+export function tidyDoor(d: Partial<Door>): Door {
+  const bare = (s = '') => s.replace(/[\s\u200b-\u200f\u2060\ufeff"'`\u2018\u2019\u201c\u201d]+/g, '');
+  const part = (name: string, own = '') => {
+    const all = [d.clientId, d.clientSecret].join('\n'), line = new RegExp(`CF-Access-Client-${name}["']?\\s*[:=]\\s*["']?([^\\s"',]+)`, 'i').exec(all);
+    return line ? line[1] : bare(own);
+  };
+  let address = bare(d.address);
+  if (address && !/^[a-z]+:\/\//i.test(address)) address = `https://${address}`;
+  address = address.replace(/^(https?:\/\/[^/?#]+).*$/i, (_, host: string) => host.toLowerCase());
+  return { address, clientId: part('Id', d.clientId), clientSecret: part('Secret', d.clientSecret), ...(d.push ? { push: true } : {}) };
+}
 
 // her line -> what the screen shows (her state as her line says it); a new turn (her listening) clears his line and hers
 export function step(s: Screen, e: TalkEvent): Screen {

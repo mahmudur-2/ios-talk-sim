@@ -12,7 +12,7 @@ import { File, Paths } from 'expo-file-system';
 import * as SecureStore from 'expo-secure-store';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef, useState } from 'react';
-import { AppState, FlatList, Keyboard, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { AppState, FlatList, Keyboard, KeyboardAvoidingView, Linking, Modal, Platform, SafeAreaView, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { PhoneLook } from './modules/look/index.ts';
 import PhoneMedia from './modules/media/index.ts';
 import PhoneOutside from './modules/outside/index.ts';
@@ -35,9 +35,9 @@ import type { PushController, PushView } from './src/push/push.ts';
 import { makeTalkGate } from './src/shell/boot.ts';
 import type { TalkGate } from './src/shell/boot.ts';
 import { keychain, pushKeychain } from './src/shell/keychain.ts';
-import { addressOk } from './src/shell/shell.ts';
+import { addressOk, tidyDoor } from './src/shell/shell.ts';
 import type { Door } from './src/shell/shell.ts';
-import { FIRST_VIEW, makeTalk, oldSound } from './src/shell/talk.ts';
+import { FIRST_VIEW, N9, makeTalk, oldSound } from './src/shell/talk.ts';
 import type { Talk, View as TalkView } from './src/shell/talk.ts';
 import { FIRST_THREAD, canShow, formatStamp, shouldScrollToEnd } from './src/shell/thread.ts';
 import type { ThreadItem, ThreadView } from './src/shell/thread.ts';
@@ -88,6 +88,7 @@ export default function App() {
   // Synchronous read before first paint: app starts in the stored theme with zero flash.
   const [look, setLook] = useState<Look>(() => themeStore.read());
   const [door, setDoor] = useState<Door | null>(null);
+  const [ready, setReady] = useState(false);   // the Keychain has answered: with no door now, he has to type it
   const [view, setView] = useState<TalkView>(FIRST_VIEW);
   const [thread, setThread] = useState<ThreadView>(FIRST_THREAD);
   const [approval, setApproval] = useState<ApprovalView>(FIRST_APPROVAL);
@@ -111,6 +112,7 @@ export default function App() {
   const recorder = useRef<VoiceNoteRecorder | null>(null);
   const listRef = useRef<FlatList<ThreadItem> | null>(null);
   const prevItems = useRef<readonly ThreadItem[]>([]);
+  const atEnd = useRef(true), toEnd = useRef(true);   // he sees the last line; the list goes to its end when its size changes, until he drags it
 
   const { id: themeId, mode } = look;
   const theme = THEMES[themeId];
@@ -129,10 +131,12 @@ export default function App() {
       .then((d) => {
         talkGate.current?.doorResolved(Boolean(d));
         if (d) setDoor(d);
+        setReady(true);
       })
       .catch((e) => {
         talkGate.current?.doorResolved(false);
         setLost(e instanceof Error ? e.message : String(e));
+        setReady(true);
       });
   }, []);
 
@@ -245,23 +249,30 @@ export default function App() {
   }, [door?.address, door?.clientId, door?.clientSecret, Boolean(door?.push)]);
 
   useEffect(() => {
-    if (shouldScrollToEnd(prevItems.current, thread.items)) {
-      listRef.current?.scrollToEnd({ animated: !reduceMotion });
-    }
+    // a new line always; a line that grows only while he sees the end. The list scrolls when its new size is known (goToEnd)
+    const prev = prevItems.current, fresh = prev.at(-1)?.id !== thread.items.at(-1)?.id;
+    toEnd.current = shouldScrollToEnd(prev, thread.items) && (fresh || atEnd.current);
     prevItems.current = thread.items;
-  }, [thread.items, reduceMotion]);
+  }, [thread.items]);
+  const goToEnd = () => { if (toEnd.current) listRef.current?.scrollToEnd({ animated: !reduceMotion }); };
 
   const chooseLook = (next: Look) => setLook(themeStore.save(next));
 
+  const setup = ready && !door;   // nothing works yet: every control leads to Settings
+  const openSettings = () => { setBad(''); setForm(door ?? EMPTY); };
+
   const save = async () => {
     if (!form) return;
-    const d: Door = { address: form.address.trim(), clientId: form.clientId.trim(), clientSecret: form.clientSecret.trim(), ...(form.push ? { push: true } : {}) };
-    if (!addressOk(d.address) || !d.clientId || !d.clientSecret) return setBad('Her address starts with https:// (plain http only for 127.0.0.1 or localhost), and both parts of the token are needed.');
+    const d = tidyDoor(form);
+    setForm(d);   // he sees what is kept
+    if (!addressOk(d.address)) return setBad('Her address is not right. It looks like https://name.example, with nothing behind it.');
+    if (!d.clientId || !d.clientSecret) return setBad(`Part ${d.clientId ? 2 : 1} of the key is missing.`);
     try { await kept.save(d); } catch (e) { return setBad(`The Keychain did not keep it: ${e instanceof Error ? e.message : String(e)}`); }
     setDoor(d);
     setForm(null);
   };
   const send = () => {
+    if (setup) return openSettings();
     if (talk.current?.send(text)) {
       setText('');
       Keyboard.dismiss();
@@ -319,7 +330,7 @@ export default function App() {
       >
         <View style={styles.metaRow}>
           <Text style={[styles.meta, { color: his ? c.onHis : c.sub }]}>
-            {his ? 'You' : 'Her'} · {item.origin}{item.jobStatus ? ` · ${item.jobStatus}` : ''}
+            {his ? 'You' : 'Her'}{item.jobStatus ? ` · ${item.jobStatus}` : ''}
           </Text>
           <Text testID={`thread.time.${item.id}`} style={[styles.meta, { color: his ? c.onHis : c.sub }]}>
             {formatStamp(item.at)}
@@ -338,6 +349,8 @@ export default function App() {
   const wayBackNote = thread.wayBack.detail || wayBackHint;
   const jobBanner = pickJobBanner(jobs);
   const retryableJob = jobBanner.retryable;
+  const canToss = canShow('toss', thread);
+  const micOff = view.note === N9;
   const activeJobNote = voiceNote.detail || jobHint || jobBanner.note;
 
   return (
@@ -345,15 +358,16 @@ export default function App() {
       style={[styles.root, { backgroundColor: c.page }]}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
+      <SafeAreaView style={styles.root}>
       <View style={page} testID="app.root">
       <GlassSurface role="bar" theme={theme} colors={c} mode={mode} style={styles.topBar}>
         <View style={styles.row}>
           <View style={styles.statusGroup}>
             <View style={[styles.statusDot, { backgroundColor: door && view.line === 'open' ? c.ok : c.bad }]} />
-            <Text style={ink} testID="thread.status.text">{door ? view.line : lost ? `no address: the Keychain did not give it back (${lost})` : 'no address'}</Text>
+            <Text style={ink} testID="thread.status.text">{door ? (view.line === 'open' ? 'connected' : 'not connected') : !ready ? 'starting' : lost ? `The phone did not give her address back (${lost})` : 'not set up'}</Text>
           </View>
           <View style={styles.actions}>
-            {canShow('way-back', thread) && (
+            {door && canShow('way-back', thread) && (
               <MotionButton
                 testID="wayback.button"
                 theme={theme}
@@ -366,7 +380,7 @@ export default function App() {
                 <Text style={{ color: c.signalInk }}>Way back</Text>
               </MotionButton>
             )}
-            <MotionButton testID="settings.open" theme={theme} reduceMotion={reduceMotion} style={btn} onPress={() => { setBad(''); setForm(door ?? EMPTY); }}>
+            <MotionButton testID="settings.open" theme={theme} reduceMotion={reduceMotion} style={btn} onPress={openSettings}>
               <Text style={ink}>Settings</Text>
             </MotionButton>
           </View>
@@ -398,20 +412,25 @@ export default function App() {
                   ? { backgroundColor: c.accent, borderColor: c.accent }
                   : { backgroundColor: c.raised, borderColor: c.line },
               ]}
-              onPress={() => talkGate.current?.pressTalk()}
+              onPress={() => (setup ? openSettings() : talkGate.current?.pressTalk())}
             >
               <Text style={{ color: view.state === 'listening' ? c.onAccent : c.ink }}>
                 {view.state === 'listening' ? 'Done' : 'Talk'}
               </Text>
             </MotionButton>
-            <MotionButton testID="voice.end" theme={theme} reduceMotion={reduceMotion} style={btn} onPress={() => talkGate.current?.pressEnd()}>
-              <Text style={ink}>End</Text>
+            <MotionButton testID="voice.end" theme={theme} reduceMotion={reduceMotion} style={btn} disabled={setup} onPress={() => talkGate.current?.pressEnd()}>
+              <Text style={setup ? sub : ink}>End</Text>
             </MotionButton>
           </View>
         </View>
         <Text style={[styles.small, sub]} testID="thread.note">{view.note}</Text>
-        <Text style={[styles.small, ink]} testID="voice.said">{view.his}</Text>
-        <Text style={[styles.small, ink]} testID="voice.words">{view.her.join(' ')}</Text>
+        {micOff && (
+          <MotionButton testID="mic.settings" theme={theme} reduceMotion={reduceMotion} style={btn} onPress={() => void Linking.openSettings()}>
+            <Text style={ink}>Open the iPhone's Settings</Text>
+          </MotionButton>
+        )}
+        <Text style={[styles.small, ink]} testID="voice.said" numberOfLines={3}>{view.his}</Text>
+        <Text style={[styles.small, ink]} testID="voice.words" numberOfLines={6}>{view.her.join(' ')}</Text>
       </GlassSurface>
 
       <ApprovalCard
@@ -440,7 +459,15 @@ export default function App() {
         keyExtractor={(item) => item.id}
         renderItem={renderItem}
         keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="interactive"
         maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
+        onContentSizeChange={goToEnd}
+        onLayout={() => { if (atEnd.current) listRef.current?.scrollToEnd({ animated: false }); }}
+        onScrollBeginDrag={() => { toEnd.current = false; }}
+        scrollEventThrottle={50}
+        onScroll={({ nativeEvent: { contentOffset, contentSize, layoutMeasurement } }) => {
+          atEnd.current = contentOffset.y + layoutMeasurement.height > contentSize.height - 60;
+        }}
         ListHeaderComponent={thread.more ? (
           <MotionButton
             testID="thread.earlier"
@@ -453,7 +480,14 @@ export default function App() {
             <Text style={sub}>{thread.loadingHistory ? 'Loading...' : 'Load earlier'}</Text>
           </MotionButton>
         ) : undefined}
-        ListEmptyComponent={<Text style={[styles.empty, sub]} testID="thread.empty">Talk or type — both stay in one thread.</Text>}
+        ListEmptyComponent={setup ? (
+          <View style={styles.setup}>
+            <Text style={[styles.body, ink]} testID="thread.empty">To start, put her address and her key into Settings. You do this once.</Text>
+            <MotionButton testID="setup.open" theme={theme} reduceMotion={reduceMotion} style={[styles.button, styles.saveBtn, { backgroundColor: c.accent, borderColor: c.accent }]} onPress={openSettings}>
+              <Text style={{ color: c.onAccent }}>Open Settings</Text>
+            </MotionButton>
+          </View>
+        ) : <Text style={[styles.empty, sub]} testID="thread.empty">Talk or type. Both stay in one thread.</Text>}
       />
 
       {activeJobNote !== '' && (
@@ -476,7 +510,7 @@ export default function App() {
       )}
 
       <GlassSurface role="bar" theme={theme} colors={c} mode={mode} style={styles.composer}>
-        <View style={styles.jobRow}>
+        {canToss && <View style={styles.jobRow}>
           <MotionButton
             testID="job.screenshot"
             theme={theme}
@@ -513,12 +547,13 @@ export default function App() {
               <Text style={[styles.small, { color: c.badInk }]}>Cancel</Text>
             </MotionButton>
           )}
-        </View>
+        </View>}
         <View style={styles.row}>
           <TextInput
             testID="composer.field"
             style={[
               styles.field,
+              styles.composerField,
               styles.grow,
               ink,
               { borderColor: focusedField ? c.focus : c.line, backgroundColor: c.surface },
@@ -529,6 +564,9 @@ export default function App() {
             onBlur={() => setFocusedField(false)}
             onSubmitEditing={send}
             returnKeyType="send"
+            multiline
+            submitBehavior="submit"
+            keyboardAppearance={mode}
             placeholder="Type to her"
             placeholderTextColor={c.sub}
             autoCorrect={false}
@@ -547,20 +585,24 @@ export default function App() {
 
       <Modal visible={form !== null} presentationStyle="pageSheet" animationType={reduceMotion ? 'none' : 'slide'} onRequestClose={() => setForm(null)}>
         <GlassSurface role="sheet" theme={theme} colors={c} mode={mode} style={styles.sheetWrap}>
-          <ScrollView testID="sheet" contentContainerStyle={styles.sheetContent} keyboardShouldPersistTaps="handled">
+          <ScrollView testID="sheet" automaticallyAdjustKeyboardInsets keyboardDismissMode="interactive" contentContainerStyle={styles.sheetContent} keyboardShouldPersistTaps="handled">
             <View style={styles.row}>
               <Text style={[styles.sheetTitle, ink]}>Settings</Text>
               <MotionButton testID="settings.close" theme={theme} reduceMotion={reduceMotion} style={btn} onPress={() => setForm(null)}>
                 <Text style={ink}>Close</Text>
               </MotionButton>
             </View>
+            <Text style={[styles.small, sub]}>Copy these three from her PC and paste them here. Hold a field, then tap Paste.</Text>
+            <Text style={[styles.small, ink]}>Her address</Text>
             <TextInput testID="settings.address" style={[styles.field, ink, { borderColor: c.line, backgroundColor: c.surface }]} value={form?.address} onChangeText={(address) => form && setForm({ ...form, address })}
-              placeholder="https://her door" placeholderTextColor={c.sub} autoCapitalize="none" autoCorrect={false} keyboardType="url" />
+              placeholder="https://name.example" placeholderTextColor={c.sub} keyboardAppearance={mode} autoCapitalize="none" autoCorrect={false} keyboardType="url" />
+            <Text style={[styles.small, ink]}>Key, part 1 (Client ID)</Text>
             <TextInput testID="settings.clientId" style={[styles.field, ink, { borderColor: c.line, backgroundColor: c.surface }]} value={form?.clientId} onChangeText={(clientId) => form && setForm({ ...form, clientId })}
-              placeholder="client id" placeholderTextColor={c.sub} autoCapitalize="none" autoCorrect={false} />
+              placeholder="ends in .access" placeholderTextColor={c.sub} keyboardAppearance={mode} autoCapitalize="none" autoCorrect={false} />
+            <Text style={[styles.small, ink]}>Key, part 2 (Client Secret)</Text>
             <TextInput testID="settings.clientSecret" style={[styles.field, ink, { borderColor: c.line, backgroundColor: c.surface }]} value={form?.clientSecret} onChangeText={(clientSecret) => form && setForm({ ...form, clientSecret })}
-              placeholder="client secret" placeholderTextColor={c.sub} autoCapitalize="none" autoCorrect={false} secureTextEntry />
-            <View style={styles.row}>
+              placeholder="long letters and numbers" placeholderTextColor={c.sub} keyboardAppearance={mode} autoCapitalize="none" autoCorrect={false} secureTextEntry />
+            {(canShow('push', thread) || door?.push) && <View style={styles.row}>
               <Text style={ink}>Push notifications</Text>
               <Switch
                 testID="settings.push"
@@ -569,7 +611,7 @@ export default function App() {
                 thumbColor={c.raised}
                 onValueChange={(pushOn) => { if (form) setForm({ ...form, push: pushOn }); }}
               />
-            </View>
+            </View>}
             {pushView.status !== 'off' && <Text style={ink} testID="settings.push.status">{pushView.detail || pushView.status}</Text>}
             {bad !== '' && <Text style={{ color: c.badInk }} testID="settings.error">{bad}</Text>}
             <MotionButton testID="settings.save" theme={theme} reduceMotion={reduceMotion} style={[styles.button, styles.saveBtn, { backgroundColor: c.accent, borderColor: c.accent }]} onPress={save}>
@@ -590,13 +632,14 @@ export default function App() {
       </Modal>
       <StatusBar style={mode === 'dark' ? 'light' : 'dark'} />
     </View>
+    </SafeAreaView>
     </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  page: { flex: 1, paddingTop: 52, paddingBottom: 20, paddingHorizontal: 14, gap: 8 },
+  page: { flex: 1, paddingVertical: 8, paddingHorizontal: 14, gap: 8 },
   topBar: { padding: 10, borderRadius: 14, borderWidth: 1 },
   statusGroup: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 },
   statusDot: { width: 8, height: 8, borderRadius: 4 },
@@ -614,6 +657,8 @@ const styles = StyleSheet.create({
   saveBtn: { paddingVertical: 11 },
   grow: { flex: 1 },
   field: { minHeight: 44, borderWidth: 1, borderRadius: 10, paddingHorizontal: 12 },
+  composerField: { maxHeight: 120, paddingTop: 12, paddingBottom: 12 },
+  setup: { padding: 24, gap: 16 },
   thread: { flex: 1 },
   threadContent: { gap: 10, paddingVertical: 4 },
   bubble: { maxWidth: '88%', padding: 10, borderRadius: 12, borderWidth: 1, gap: 4 },

@@ -475,6 +475,10 @@ test('MAJOR Load earlier keeps scroll position (shouldScrollToEnd is false on pr
   const afterNewTurn = [...afterEarlier, { id: 'l8', who: 'his' as const, text: 'new msg', at: Date.UTC(2026, 0, 2, 12, 0), origin: 'typed' as const }];
   assert.equal(shouldScrollToEnd(afterEarlier, afterNewTurn), true, 'scrolls to bottom when a new message is appended');
 
+  const longer = afterNewTurn.map((i) => (i.id === 'l8' ? { ...i, text: 'new msg, and more' } : i));
+  assert.equal(shouldScrollToEnd(afterNewTurn, longer), true, 'goes on while the last line grows');
+  assert.equal(shouldScrollToEnd(longer, longer), false);
+
   const withProv = [...initial, { id: 'live-1', who: 'his' as const, text: 'hello', at: Date.UTC(2026, 0, 2, 12, 0), origin: 'typed' as const }];
   const afterAdopt = [...initial, { id: 'l8', who: 'his' as const, text: 'hello', at: Date.UTC(2026, 0, 2, 12, 0), origin: 'typed' as const }];
   assert.equal(shouldScrollToEnd(withProv, afterAdopt), false, 'does NOT jump when live turn adopts server ID in place');

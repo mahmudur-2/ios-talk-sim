@@ -602,7 +602,8 @@ test('her door does not open: after the second try the note says so in plain wor
   assert.equal(r.view().note, N18);
   r.tick(4 * FIRST_WAIT_MS); r.up();
   assert.deepEqual([r.view().note, r.view().line], ['', 'open']);
-  r.drop();
+  r.last().onclose?.({ reason: 'Received bad response code from server: 403.' });
+  assert.equal(r.view().note, '', 'a door that has opened once has the right address and key');
   r.m.front(true);
   assert.equal(r.sockets.length, 5, 'back in front: a new line at once');
 });

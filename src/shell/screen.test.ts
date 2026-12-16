@@ -159,6 +159,17 @@ test('App.tsx renders every slice-1 Maestro testID including unconditional compo
   assert.match(appSrc, /Keyboard\.dismiss\(\)/, 'App.tsx must dismiss keyboard after send succeeds');
 });
 
+test('a first start on a real phone: safe area, keyboard and setup; no control that her server does not name', () => {
+  const src = fs.readFileSync('App.tsx', 'utf8'), byId = new Map(collectTestIds(parseTsx('App.tsx')).map((o) => [o.testID, o]));
+  for (const id of ['app.root', 'composer.send', 'composer.talk', 'thread.list']) assert.ok(byId.get(id)!.ancestors.includes('SafeAreaView'), `${id} stays clear of the island and the home bar`);
+  for (const id of ['job.screenshot', 'job.voicenote', 'wayback.button', 'settings.push', 'mic.settings']) assert.equal(byId.get(id)?.conditional, true, `${id} shows only when it can do something`);
+  assert.match(src, /<ScrollView testID="sheet"[^>]*automaticallyAdjustKeyboardInsets/, 'the keyboard does not cover Save');
+  assert.match(src, /setup \? \([\s\S]*testID="setup\.open"[\s\S]*onPress=\{openSettings\}/, 'with no address the empty thread leads to Settings');
+  assert.match(src, /canShow\('toss', thread\)/);
+  assert.match(src, /canShow\('push', thread\)/);
+  assert.match(src, /Linking\.openSettings\(\)/);
+});
+
 test('MotionButton forwards testID onto Pressable and GlassSurface/PhoneLookModule hide blur backdrop from accessibility', () => {
   const mbSf = parseTsx('src/ui/MotionButton.tsx');
   let pressableForwardsTestId = false;

@@ -375,7 +375,7 @@ export function makeTalk(o: {
       retry?.(); retry = undefined;
       if (loadingHistory) { loadingHistory = false; drawThread(); }
       if (shutOut !== null) shutOut++;
-      doorNote = e.refused ? N18 : (shutOut ?? 0) > 1 || (e.retryMs === null && !shut && !e.opened) ? N17 : '';
+      doorNote = shutOut !== null && e.refused ? N18 : (shutOut ?? 0) > 1 || (e.retryMs === null && !shut && !e.opened) ? N17 : '';
       if (talk === 'on') { halt(); note = doorNote || N7; }
       else if (pending !== null) note = doorNote || N7;
       else if (was) note = N11;

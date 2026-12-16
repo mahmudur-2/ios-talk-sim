@@ -34,7 +34,7 @@ appId: com.example.appspike
     id: "settings.save"
 - assertVisible:
     id: "thread.status.text"
-    text: "open"
+    text: "connected"
 
 # 1. Tap composer.talk. See listening.
 - tapOn:

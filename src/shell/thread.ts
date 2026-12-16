@@ -169,7 +169,7 @@ export function applyWipe(items: readonly ThreadItem[], lines: readonly string[]
 }
 
 // Auto-scroll to bottom only on initial load or when a new message is appended at the tail,
-// never when "Load earlier" prepends older history, wipes items, or adopts a server ID in place.
+// or when the last one grows (her answer comes sentence by sentence), never when "Load earlier" prepends older history, wipes items, or adopts a server ID in place.
 export function shouldScrollToEnd(
   prevItems: readonly ThreadItem[],
   nextItems: readonly ThreadItem[],
@@ -178,7 +178,7 @@ export function shouldScrollToEnd(
   if (prevItems.length === 0) return true;
   const prevLast = prevItems[prevItems.length - 1];
   const nextLast = nextItems[nextItems.length - 1];
-  if (prevLast.id === nextLast.id) return false;
+  if (prevLast.id === nextLast.id) return nextLast.text.length > prevLast.text.length;   // she still writes
   const prevIds = new Set(prevItems.map((i) => i.id));
   if (prevIds.has(nextLast.id)) return false;
   if (
@@ -213,6 +213,7 @@ export async function callWayBack(door: Door, fetchFn?: WayBackFetch): Promise<W
       },
     });
     if (r.ok) return { status: 'ok', detail: 'Way back sent. Returning to the version before.' };
+    if (r.status === 409) return { status: 'error', detail: 'She is going back already, or there is no version before this one.' };
     if (r.status === 403) return { status: 'error', detail: 'Her door refused the way-back request.' };
     if (r.status === 404 || r.status === 501) return { status: 'error', detail: 'Way back is not ready on her server yet.' };
     return { status: 'error', detail: `Her server answered ${r.status}.` };

@@ -20,7 +20,7 @@ appId: com.example.appspike
 # See open (the door was read back); voice.state = idle; voice.words empty; thread.note empty.
 - assertVisible:
     id: "thread.status.text"
-    text: "open"
+    text: "connected"
 - assertVisible:
     id: "voice.state"
     text: "idle"

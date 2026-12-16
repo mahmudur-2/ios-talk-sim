@@ -11,7 +11,7 @@ import type { ToHer } from '../talk/lines.ts';
 import type { Connect, LineSocket, Piece } from '../talk/talk-line.ts';
 import { S1, S2, makeStub } from '../talk/door-stub.ts';
 import type { TurnCount } from '../talk/door-stub.ts';
-import { addressOk, makeShell, wav } from './shell.ts';
+import { addressOk, makeShell, tidyDoor, wav } from './shell.ts';
 import type { Player, Screen, Shell } from './shell.ts';
 
 const DOOR = { address: 'https://door.example', clientId: 'made-up-id.access', clientSecret: 'made-up-secret' };
@@ -146,8 +146,19 @@ test('wav: a 44-byte header for 16-bit mono PCM at her rate, then her samples', 
 test('the address: https for her door; plain http only for 127.0.0.1 or localhost', () => {
   for (const a of ['https://door.example', 'https://door.example/', 'https://door.example:8443', 'http://127.0.0.1:8787', 'http://localhost:8787/', 'http://127.0.0.1'])
     assert.equal(addressOk(a), true, a);
-  for (const a of ['http://door.example', 'http://127.0.0.1.door.example', 'http://localhost.example:80', 'ws://127.0.0.1:8787', 'door.example', 'https://', 'https://door example', ''])
+  for (const a of ['http://door.example', 'http://127.0.0.1.door.example', 'http://localhost.example:80', 'ws://127.0.0.1:8787', 'door.example', 'https://', 'https://door example', '', 'https://door.example:abc', 'https://door.example:99999', 'https://[bad', 'https://door..example', 'https://door.example%'])
     assert.equal(addressOk(a), false, a);
+});
+
+test('what he pastes becomes a door: signs around it, a missing https://, a path behind it, whole header lines', () => {
+  const want = { address: 'https://door.example', clientId: 'made-up-id', clientSecret: 'made-up-secret' };
+  for (const d of [
+    { address: ' Door.example ', clientId: ' made-up-id\n', clientSecret: '"made-up-secret"' },
+    { address: 'https://door.example/companion?x=1#y', clientId: 'CF-Access-Client-Id: made-up-id', clientSecret: 'cf-access-client-secret: made-up-secret' },
+    { address: '\u200bHttps://door.example/', clientId: 'CF-Access-Client-Id: made-up-id CF-Access-Client-Secret: made-up-secret', clientSecret: '' },
+  ]) assert.deepEqual(tidyDoor(d), want);
+  assert.deepEqual(tidyDoor({}), { address: '', clientId: '', clientSecret: '' });
+  assert.deepEqual(tidyDoor({ address: 'http://127.0.0.1:8787', clientId: 'a', clientSecret: 'b', push: true }), { address: 'http://127.0.0.1:8787', clientId: 'a', clientSecret: 'b', push: true });
 });
 
 // against the stub: the shell on Node's own WebSocket (it takes headers, as React Native's does)
