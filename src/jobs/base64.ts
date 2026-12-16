@@ -1,22 +1,25 @@
 // Pure TypeScript base64 encoder/decoder (works identically on Hermes iOS and Node without Buffer/atob).
 const CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+const CODES = Uint8Array.from(CHARS, (c) => c.charCodeAt(0));
+const STEP = 8190;   // bytes a piece: a string grows by whole pieces, not by one letter (a long note is millions of letters)
 const REV = new Int16Array(128).fill(-1);
 for (let i = 0; i < CHARS.length; i++) REV[CHARS.charCodeAt(i)] = i;
 
 export function bytesToBase64(bytes: Uint8Array): string {
-  let out = '';
-  const n = bytes.length;
-  for (let i = 0; i < n; i += 3) {
-    const a = bytes[i];
-    const b = i + 1 < n ? bytes[i + 1] : 0;
-    const c = i + 2 < n ? bytes[i + 2] : 0;
-    const triple = (a << 16) | (b << 8) | c;
-    out += CHARS[(triple >> 18) & 63];
-    out += CHARS[(triple >> 12) & 63];
-    out += i + 1 < n ? CHARS[(triple >> 6) & 63] : '=';
-    out += i + 2 < n ? CHARS[triple & 63] : '=';
+  const n = bytes.length, out: string[] = [], piece = new Uint8Array((STEP / 3) * 4);
+  for (let from = 0; from < n; from += STEP) {
+    const end = Math.min(n, from + STEP);
+    let at = 0;
+    for (let i = from; i < end; i += 3) {
+      const triple = (bytes[i] << 16) | ((bytes[i + 1] ?? 0) << 8) | (bytes[i + 2] ?? 0);
+      piece[at++] = CODES[triple >> 18];
+      piece[at++] = CODES[(triple >> 12) & 63];
+      piece[at++] = i + 1 < n ? CODES[(triple >> 6) & 63] : 61;   // 61: "="
+      piece[at++] = i + 2 < n ? CODES[triple & 63] : 61;
+    }
+    out.push(String.fromCharCode.apply(null, piece.subarray(0, at) as unknown as number[]));
   }
-  return out;
+  return out.join('');
 }
 
 export function base64ToBytes(b64: string): Uint8Array {

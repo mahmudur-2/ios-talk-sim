@@ -41,9 +41,10 @@ export function makeVoiceNote(o: {
     if (!shut) o.show({ status, bytes: totalBytes, durationMs: durationOf(totalBytes), detail });
   };
   const cleanup = (closeSound: boolean) => {
+    const mine = unlisten !== null;   // the sound of a full note is given back already
     unlisten?.();
     unlisten = null;
-    if (closeSound) {
+    if (closeSound && mine) {
       o.sound.mic(false);
       o.sound.close();
     }
@@ -69,7 +70,7 @@ export function makeVoiceNote(o: {
         draw(
           'error',
           r.why === 'microphone'
-            ? 'The microphone is off for this app. Turn it on in Settings.'
+            ? "The microphone is off for this app. Turn it on in the iPhone's Settings."
             : r.why === 'busy'
               ? 'End the live voice talk before recording a voice note.'
               : 'Could not start the microphone.',
@@ -79,10 +80,14 @@ export function makeVoiceNote(o: {
       unlisten = o.sound.listen((e) => {
         if (status !== 'recording') return;
         if (e.type === 'frame') {
-          if (totalBytes + e.pcm.byteLength > maxBytes) return;
+          if (totalBytes + e.pcm.byteLength > maxBytes) {
+            cleanup(true);                                      // the microphone goes off; what he said is kept for Send
+            return draw('recording', 'The note is full. Press Send note, or Cancel.');
+          }
+          const second = Math.floor(durationOf(totalBytes) / 1000);
           chunks.push(new Uint8Array(e.pcm));
           totalBytes += e.pcm.byteLength;
-          draw('recording');
+          if (Math.floor(durationOf(totalBytes) / 1000) !== second) draw('recording');   // the screen shows seconds: one draw a second, not one a frame
         } else if (e.type === 'taken') {
           cleanup(true);
           chunks = [];

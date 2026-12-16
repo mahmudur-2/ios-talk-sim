@@ -131,7 +131,11 @@ test('voice-note capture records 16 kHz PCM strictly in memory, outputs valid WA
   frame.fill(0x11);
   snd.emit({ type: 'frame', pcm: frame.buffer.slice(0) });
   snd.emit({ type: 'frame', pcm: frame.buffer.slice(0) });
+  const draws = states.length;
   snd.emit({ type: 'frame', pcm: frame.buffer.slice(0) }); // capped by maxPcmBytes=1280
+  assert.deepEqual([states.length, states.at(-1)?.status], [draws + 1, 'recording']);
+  assert.match(states.at(-1)!.detail, /full/, 'at the limit it says so');
+  assert.deepEqual(snd.did, ['open', 'mic on', 'mic off', 'close'], 'and the microphone goes off');
 
   const result = rec.stop();
   assert.equal(result.ok, true);
@@ -143,6 +147,20 @@ test('voice-note capture records 16 kHz PCM strictly in memory, outputs valid WA
     assert.equal(result.durationMs, 40);
   }
   assert.deepEqual(snd.did.slice(-2), ['mic off', 'close']);
+
+  // 3 seconds of frames draw 3 times, not 150 times; base64 is right at every length around its pieces
+  const long = fakeSound();
+  let drawn = 0;
+  const longNote = makeVoiceNote({ sound: long.sound, show: () => { drawn++; } });
+  await longNote.start();
+  drawn = 0;
+  for (let i = 0; i < 150; i++) long.emit({ type: 'frame', pcm: frame.buffer.slice(0) });
+  assert.equal(drawn, 3);
+  longNote.cancel();
+  for (const n of [0, 1, 2, 3, 8189, 8190, 8191, 8192, 16_381]) {
+    const b = Uint8Array.from({ length: n }, (_, i) => (i * 31) & 255);
+    assert.equal(bytesToBase64(b), Buffer.from(b).toString('base64'));
+  }
 
   // Empty recording fails cleanly
   assert.equal(await rec.start(), true);
