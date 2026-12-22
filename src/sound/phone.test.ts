@@ -23,6 +23,9 @@ function fakeNative(opened: Opened | Error = { ok: true, out: 'speaker' }) {
       played.push({ turn, id, seq, sampleRate, bytes: [...pcm] });
     },
     halt() { calls.push('halt'); },
+    volume(v) { calls.push(`volume ${v}`); },
+    pause() { calls.push('pause'); },
+    resume() { calls.push('resume'); },
     addListener(name, listener) { on[name] = listener; return { remove() { delete on[name]; } }; },
   };
   const emit = {
@@ -169,4 +172,15 @@ test('listen: one listener; the function given back removes it, and an old remov
   off();
   f.emit.taken();
   assert.equal(later.length, 1);
+});
+
+test('her voice for his cut-in: volume, pause and resume reach the native player in the order given; a piece given in a pause is given on, and clean comes back from open', async () => {
+  const f = fakeNative({ ok: true, out: 'speaker', clean: true });
+  assert.deepEqual(await f.sound.open(), { ok: true, out: 'speaker', clean: true });
+  f.sound.play(piece(1, 1, 1));
+  f.sound.volume?.(0.3); f.sound.pause?.();
+  f.sound.play(piece(1, 1, 2));
+  f.sound.resume?.(); f.sound.volume?.(1);
+  assert.deepEqual(f.calls, ['open', 'volume 0.3', 'pause', 'resume', 'volume 1']);
+  assert.deepEqual(f.played.map((p) => p.seq), [1, 2]);
 });

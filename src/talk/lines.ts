@@ -15,15 +15,22 @@ export type HerState = 'listening' | 'thinking' | 'speaking' | 'idle';
 export type ErrorCode = 'busy' | 'empty' | 'ears' | 'brain' | 'plan_limit' | 'voice';
 export type Counts = { made: number; sent: number; played: number };
 
+// his cut-in (cut-in.ts), only to a line that gave its numbers. at: the sentence that played when she went silent, and the ms of it
+// that had played; none: she was between two sentences, or had said nothing yet
+export type Where = { id: number; ms: number };
+export type Cut = { voice: true; live: true; at?: Where };
+
 // phone -> her
 export type ToHer =
-  | { type: 'start'; mode: Mode; timeZone: string; out: Out; rate?: number; tap?: boolean }   // rate: the sample rate of his sound frames (16000);
-                                                                               // tap: he ends this turn with his own hand, so she takes up to TAP_TEXT characters
+  | { type: 'start'; mode: Mode; timeZone: string; out: Out; rate?: number; tap?: boolean; voice?: boolean; live?: boolean }   // rate: the sample rate of his sound frames (16000);
+                                                                               // tap: he ends this turn with his own hand, so she takes up to TAP_TEXT characters;
+                                                                               // voice, live: the turn after his cut-in (cut-in.ts)
   | { type: 'heard'; text: string; final: boolean; ear: string; words?: Word[]; voice?: Voice }
   | { type: 'end' }                                                            // he is done; his sound frames stop
-  | { type: 'stop'; played: number }                                           // his stop; played: her last sentence that his phone played (0: none).
+  | ({ type: 'stop'; played: number } & Partial<Cut>)                                           // his stop; played: her last sentence that his phone played (0: none).
                                                                                // A stop with no `played` is a line that dropped, to her: no done follows it
-  | { type: 'played'; id: number };
+  | { type: 'played'; id: number }
+  | { type: 'peek'; n: number; short: boolean; at?: Where };                               // what is this sound of his? One binary frame follows (cut-in.ts)
 
 // her -> phone (each 'audio' line is followed by one binary frame of 16-bit mono PCM)
 export type FromHer =

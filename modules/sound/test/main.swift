@@ -107,4 +107,40 @@ check(firstDiff(again[0..<pieceFrames], want[0..<pieceFrames]) == nil && again[p
 let eventsC = b.settle(3)
 check(eventsC.count == 3 && eventsC[1].hasPrefix("dropped 5: ") && eventsC[2] == "ended 6", "a piece of 3 bytes is dropped, the next one ends: \(eventsC)")
 
+// 4. his cut-in: quieter, then silent where she is (a piece given meanwhile waits too), then on from the very next sample at full
+let c = try Rig()
+for n in 1...2 { c.play(n, pcm(n)) }
+let cut = pieceFrames / 2
+let loudPart = try c.render(cut)
+c.queue.sync { c.player.pause() }
+c.play(3, pcm(3))
+let silent = try c.render(pieceFrames)
+check(silent.allSatisfy { $0 == 0 }, "paused: silence, also with a new piece given (\(silent.count) samples)")
+c.queue.sync { c.player.resume() }
+let rest = try c.render(3 * pieceFrames - cut + tail)
+check(firstDiff(loudPart[...], want[0..<cut]) == nil && firstDiff(rest[0..<(3 * pieceFrames - cut)], want[cut..<(3 * pieceFrames)]) == nil,
+  "after the pause she goes on at the next sample: none lost, none twice")
+let eventsD = c.settle(3)
+check(eventsD == ["ended 1", "ended 2", "ended 3"], "ended once each, in order: \(eventsD)")
+let d = try Rig()
+d.queue.sync { d.player.volume(0.25) }
+d.play(1, pcm(1))
+let soft = try d.render(pieceFrames)
+let top = soft[2000...].map { abs($0) }.max() ?? 0, full = want[2000..<pieceFrames].map { abs($0) }.max() ?? 0
+check(abs(top / full - 0.25) < 0.02, "volume 0.25 gives a quarter of her loudness: \(top / full)")
+d.queue.sync { d.player.pause(); d.player.halt(); d.player.volume(1) }
+d.play(2, pcm(1))
+let anew = try d.render(pieceFrames)
+check(anew.contains { $0 != 0 }, "a halt ends a pause: the next piece sounds")
+
+let e = try Rig()
+e.play(1, pcm(1))
+e.queue.sync { e.player.pause(); e.player.dropAll("test") }
+e.play(2, pcm(1))
+let still = try e.render(pieceFrames)
+check(still.allSatisfy { $0 == 0 }, "the sound changed its way in a pause: the next piece waits too")
+e.queue.sync { e.player.resume() }
+let after = try e.render(pieceFrames)
+check(after.contains { $0 != 0 }, "and it sounds after resume")
+
 print("player-offline: PASS")

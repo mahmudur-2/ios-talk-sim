@@ -4,7 +4,7 @@
 //   other apps;
 // - one AVAudioEngine with Apple's voice processing (if it cannot start, the talk opens without it and the log says so);
 // - his sound: the microphone's buffers made 16 kHz 16-bit mono, sent as `frame` only while mic(true);
-// - her sound: Player.swift (`ended`, `dropped`);
+// - her sound: Player.swift (`ended`, `dropped`; volume, pause and resume for his cut-in);
 // - Apple's notices: an interruption (and on iOS 27 the session's own "inactive") gives `taken`; a route change gives `out`,
 //   with `lost` when the earbuds went away; a change of the engine's input or output starts the engine again.
 // Nothing is written to a file, and nothing leaves the phone from here.
@@ -57,6 +57,9 @@ public class PhoneSoundModule: Module {
       }
     }
     Function("halt") { self.queue.async { self.player?.halt() } }
+    Function("volume") { (v: Double) in self.queue.async { self.player?.volume(Float(v)) } }
+    Function("pause") { self.queue.async { self.player?.pause() } }
+    Function("resume") { self.queue.async { self.player?.resume() } }
     OnDestroy { self.queue.async { self.close() } }
   }
 
@@ -110,7 +113,7 @@ public class PhoneSoundModule: Module {
     gone = false
     told = Self.out(session.currentRoute)
     observe(session, engine)
-    return ["ok": true, "out": told]
+    return ["ok": true, "out": told, "clean": engine.inputNode.isVoiceProcessingEnabled]   // clean: her own voice is taken out of the microphone
   }
 
   private func failed(_ detail: String) -> [String: Any] {

@@ -56,6 +56,15 @@ export function shareSound(base: Sound) {
       halt() {
         if (holder === id) base.halt();
       },
+      volume(v: number) {
+        if (holder === id) base.volume?.(v);
+      },
+      pause() {
+        if (holder === id) base.pause?.();
+      },
+      resume() {
+        if (holder === id) base.resume?.();
+      },
       listen(fn: (e: SoundEvent) => void) {
         listeners.set(id, fn);
         return () => {

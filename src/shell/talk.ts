@@ -5,6 +5,12 @@
 //   runs, no sound of hers waits or plays, the line is open and no wait after her busy runs (T1, T6, T11 b).
 // - Talk while she listens: his end (T3). Talk while she thinks or speaks: he talks over her; the next start waits for her done
 //   of the stopped turn (T8).
+// - His cut-in (cut-in.ts), only when her line gave the numbers and the phone takes her own sound out of the microphone (clean, or
+//   earbuds): the microphone stays on while she thinks and talks; his words stop her as Talk does (T8), she is told where, and his turn
+//   starts with his sound from its first word. A turn of it with no word in it closes nothing: she listens on. If the line drops while he
+//   has the floor, his sound goes into his turn on the next line. From the end of her turn to the start of his the microphone stays on,
+//   so a word on her last word is not lost. After rowMax cut-ins in a row (a television) she finishes one answer. In the background
+//   only his own turn has the microphone, never her talk, unless he said yes to that (behind).
 // - End, her errors, a call, the earbuds gone, 30 s with no start taken: the talk closes, with its note (T7, T9, T11 c, T12).
 // - Her state on the screen comes from her lines of a turn of this talk; idle while her sound still plays shows speaking.
 import type { Outside } from '../outside/port.ts';
@@ -12,6 +18,8 @@ import type { Sound, SoundEvent } from '../sound/port.ts';
 import { MAX_FRAME, MAX_TEXT } from '../talk/lines.ts';
 import type { ErrorCode, Out } from '../talk/lines.ts';
 import type { NeedFromHer, NeedToHer } from '../talk/needs.ts';
+import { loudest, makeCutIn } from '../talk/cut-in.ts';
+import type { CutIn, EarAt } from '../talk/cut-in.ts';
 import { FIRST_WAIT_MS, MAX_WAIT_MS, makeTalkLine, realClock } from '../talk/talk-line.ts';
 import type { Clock, Connect, Piece, TalkEvent } from '../talk/talk-line.ts';
 import { FIRST, step } from './shell.ts';
@@ -65,6 +73,7 @@ export function makeTalk(o: {
   historyLimit?: number;
   fetch?: WayBackFetch;
   front?: boolean;
+  behind?: boolean;   // his own yes to a microphone that stays open for his cut-in while the app is in the background; without it, it closes there
 }) {
   const clock = o.clock ?? realClock;
   const now = o.now ?? Date.now;
@@ -86,14 +95,77 @@ export function makeTalk(o: {
   let lastHisId: string | null = null, lastHerId: string | null = null;
   let unSound: (() => void) | null = null;
 
+  // his cut-in. clean: the phone takes her own sound out of the microphone. cutTurn: the turn now is the one his voice started.
+  // take: the pieces of the sentence that plays (also those that have ended), so that she can say it again; headAt: when the piece that
+  // plays began; heldAt: since when she is silent, where she was (null: she is not); firstAt: when her voice began in this turn
+  // newer: the numbers of a new line that wait until his turn has taken his sound (undefined: none wait)
+  let cutIn: CutIn | null = null, newer: EarAt | null | undefined, clean = false, linked = false, cutTurn = false, spoke = false;   // spoke: her voice came right before this turn of his
+  let take: Piece[] = [], headAt = 0, heldAt: number | null = null, firstAt: number | null = null;
+  const loud = new WeakMap<Piece, number>();
+  const lengthMs = (p: Piece) => (1000 * p.pcm.byteLength) / 2 / p.sampleRate;
+  const hers = () => playing.some((p) => p.id > 0);
+  const watching = () => talk === 'on' && !!cutIn && !!o.sound.pause && (clean || out === 'earbuds') &&
+    (cutIn.has() || ((front || o.behind === true) && (
+      (row < rowMax && (hers() || (turn === 'on' && (screen.state === 'speaking' || (screen.state === 'thinking' && thinkToo))))) ||
+      (turns > 0 && !hers() && (turn === 'asked' || turn === 'none')))));   // between her turn and his
+  let thinkToo = false, row = 0, rowMax = 0;   // row: his cut-ins since she last came to the end of an answer (or his tap)
+  const tune = (at: EarAt | null) => { cutIn?.reset(); cutIn = at ? makeCutIn(at, clock, hands) : null; thinkToo = at?.think === true; rowMax = at?.rowMax ?? 0; newer = undefined; };
+  // where she is: the sentence that plays and the ms of it that have sounded
+  const where = () => {
+    const p = playing[0] ?? take.at(-1);                        // nothing plays: she is at the end of what she said last
+    if (!p || p.id < 1) return undefined;
+    if (!playing.length) return { id: p.id, ms: Math.round(take.filter((x) => x.id === p.id).reduce((ms, x) => ms + lengthMs(x), 0)) };
+    const before = take.filter((x) => x.id === p.id && x.seq < p.seq).reduce((ms, x) => ms + lengthMs(x), 0);
+    return { id: p.id, ms: Math.round(before + Math.min(lengthMs(p), Math.max(0, (heldAt ?? now()) - headAt))) };
+  };
+  const give = (p: Piece) => {
+    if (!playing.length) headAt = heldAt ?? now();              // given while she is silent for him: it begins when she is back
+    if (cutIn) loud.set(p, loudest(p.pcm, p.sampleRate));
+    if (p.id > 0) firstAt ??= now();
+    playing.push(p); take.push(p);
+    o.sound.play(p);
+  };
+  const hands = {
+    volume: (v: number) => o.sound.volume?.(v),
+    pause: () => { heldAt = now(); o.sound.pause?.(); },
+    resume: () => { if (heldAt !== null) headAt += now() - heldAt; heldAt = null; o.sound.resume?.(); },
+    again: () => {
+      const p = playing[0];
+      if (!p || p.id < 1) return hands.resume();
+      const all = [...take.filter((x) => x.id === p.id && x.seq < p.seq), ...playing];
+      heldAt = null; playing = []; take = [];
+      o.sound.halt();
+      all.forEach(give);
+    },
+    ready: () => settle(),
+    ask: (n: number, short: boolean, pcm: ArrayBuffer) => line.peek(n, short, pcm, where()),
+    cut: () => {
+      const at = where(), cut = { voice: true, live: true, ...(at ? { at } : {}) } as const;
+      halt();
+      if (!mine()) line.hush(cut);
+      else if (line.stop(cut)) turn = 'stopped';
+      if ((at?.ms ?? 0) > 0) row++;                           // only over her voice: a pause in the middle of his own thought is no cut-in of that kind
+      linked = true;                                          // his turn follows on this line: her server ties the two together
+      screen = { ...screen, state: 'idle' };
+      settle();
+    },
+  };
+
   const onSound = (e: SoundEvent) => {
     if (talk !== 'on') return;
-    if (e.type === 'frame') { line.frame(e.pcm); return; }
+    if (e.type === 'frame') {
+      if (watching()) { const p = playing[0]; cutIn!.frame(e.pcm, p ? loud.get(p) ?? 0 : 0, firstAt === null ? 0 : now() - firstAt); }
+      else if (line.frame(e.pcm)) cutIn?.past(e.pcm);
+      return;
+    }
     if (e.type === 'taken') return close(N8);
     if (e.type === 'out') { out = e.out; if (e.lost) close(N13); return; }
     const i = playing.findIndex((p) => p.turn === e.turn && p.id === e.id && p.seq === e.seq);
     if (i < 0) return;   // a piece that was halted
     const [p] = playing.splice(i, 1);
+    headAt = heldAt ?? now();
+    if (e.type === 'dropped') take = take.filter((x) => x !== p);
+    if (playing[0] && playing[0].id !== p.id) take = take.filter((x) => x.id === playing[0].id || playing.includes(x));
     if (e.type === 'ended') line.played(p);
     settle();
   };
@@ -124,7 +196,7 @@ export function makeTalk(o: {
   const drawThread = () => {
     if (!shut) o.onThread?.({ items, more, loadingHistory, abilities, wayBack: wayBackState });
   };
-  const halt = () => { if (playing.length) { playing = []; o.sound.halt(); } };
+  const halt = () => { take = []; heldAt = null; if (playing.length) { playing = []; o.sound.halt(); } };
   const mine = () => turn === 'asked' || turn === 'on';
   const restorePending = () => {
     if (pending === null) return;
@@ -137,11 +209,14 @@ export function makeTalk(o: {
 
   // after each change: the microphone gate, the next start, the patience, the screen
   function settle() {
-    const hear = talk === 'on' && line.hearing();
+    const hear = talk === 'on' && (line.hearing() || watching());
     if (hear !== mic) { mic = hear; o.sound.mic(hear); }
-    if (talk === 'on' && turn === 'none' && !playing.length && !retry &&
-      line.start({ mode: 'here', timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, out, ear: 'keyboard', rate: RATE })) {
+    if (talk === 'on' && turn === 'none' && !playing.length && !retry && (cutIn?.yours() ?? true) &&
+      line.start({ mode: 'here', timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, out, ear: 'keyboard', rate: RATE, cutIn: linked && !!cutIn?.has() })) {
       turn = 'asked';
+      if (!linked && firstAt !== null) row = 0;                 // her answer before this one was heard to its end
+      spoke = firstAt !== null;
+      cutTurn = !!cutIn?.has(); linked = false; firstAt = null; take = [];
       turnOrigin = 'spoken';
       turnHisId = null;
       turnHerId = null;
@@ -183,7 +258,7 @@ export function makeTalk(o: {
   function close(n: string) {
     if (talk === 'off') return;
     if (mine() && line.stop()) turn = 'stopped';
-    if (talk === 'on') { unSound?.(); unSound = null; playing = []; o.sound.close(); }   // an open that has not come back yet is closed when it comes (open)
+    if (talk === 'on') { unSound?.(); unSound = null; cutIn?.reset(); playing = []; take = []; heldAt = null; firstAt = null; linked = cutTurn = false; o.sound.close(); }   // an open that has not come back yet is closed when it comes (open)
     talk = 'off'; note = n; mic = false;
     retry?.(); retry = undefined;
     screen = { ...screen, state: 'idle' };
@@ -207,7 +282,7 @@ export function makeTalk(o: {
       draw();
       return;
     }
-    talk = 'on'; out = r.out; turns = 0; busy = 0;
+    talk = 'on'; out = r.out; clean = r.clean === true; turns = 0; busy = 0; row = 0;
     unSound?.();
     unSound = o.sound.listen(onSound);
     if (turn === 'stopped') note = N2;   // her old answer still ends: the start waits for her done of it
@@ -256,6 +331,7 @@ export function makeTalk(o: {
       return;
     }
     pending = null;
+    if (e.code === 'empty' && cutTurn) { cutTurn = false; return; }   // a noise stopped her: she listens on
     if (e.code !== 'busy') return close(e.code === 'empty' && turns > 1 ? N12 : ERRORS[e.code] ?? N6);
     note = N2;   // T9: busy: the start goes out again after the growing wait
     retry = clock(Math.min(MAX_WAIT_MS, FIRST_WAIT_MS * 2 ** busy++), () => { retry = undefined; settle(); });
@@ -353,8 +429,14 @@ export function makeTalk(o: {
       if (e.type === 'wipe') settle();
       return;
     }
+    if (e.type === 'ear') {                                   // her numbers for his cut-in, first on each line; null: none, as before
+      if (cutIn?.has()) newer = e.at;                         // he has the floor on a line that dropped: his turn takes his sound first
+      else tune(e.at);
+      return settle();
+    }
+    if (e.type === 'peek') return cutIn?.answer(e.n, e.say);
     if (e.type === 'sound') {
-      if (talk === 'on') { playing.push(e); o.sound.play(e); }
+      if (talk === 'on') give(e);
       else if (mine()) line.played(e);   // a typed turn is silent: he reads her words, and her brain must not think that they never reached him
     }
     else if (e.type === 'open') {
@@ -376,7 +458,9 @@ export function makeTalk(o: {
       if (loadingHistory) { loadingHistory = false; drawThread(); }
       if (shutOut !== null) shutOut++;
       doorNote = shutOut !== null && e.refused ? N18 : (shutOut ?? 0) > 1 || (e.retryMs === null && !shut && !e.opened) ? N17 : '';
-      if (talk === 'on') { halt(); note = doorNote || N7; }
+      linked = false; firstAt = null;
+      if (talk !== 'on') tune(null);
+      if (talk === 'on') { halt(); if (cutIn?.hold()) newer = null; else tune(null); note = doorNote || N7; }
       else if (pending !== null) note = doorNote || N7;
       else if (was) note = N11;
       else if (doorNote) note = doorNote;
@@ -386,6 +470,7 @@ export function makeTalk(o: {
       screen = step(screen, e);
       if (e.type === 'state' && e.state === 'listening' && turn === 'asked') {
         turn = 'on'; if (talk === 'on') turns++; busy = 0; note = '';
+        if (talk === 'on') { const his = cutIn?.take() ?? []; if (his.length && spoke) cutTurn = true; his.forEach((pcm) => line.frame(pcm)); if (newer !== undefined) tune(newer); }   // his cut-in, or a sound that began before his turn: from its first word
         turnHisId = null;
         turnHerId = null;
         lastHisId = null;
@@ -458,6 +543,7 @@ export function makeTalk(o: {
     if (now === 'listening') { line.end(); return settle(); }   // T3
     if (now !== 'thinking' && now !== 'speaking') return;
     halt();   // T8: he talks over her
+    cutIn?.reset(); row = 0;
     if (!mine()) line.hush();   // her done came before: she learns how far her sound got
     else if (line.stop()) { turn = 'stopped'; note = N2; }
     screen = { ...screen, state: 'idle' };
@@ -549,6 +635,8 @@ export function makeTalk(o: {
     // T10: the app came to the front or left it; an open talk goes on either way
     front(on: boolean) {
       front = on;
+      if (!on && !o.behind && cutIn && !cutIn.has()) cutIn.reset();   // she talks on, with the microphone closed
+      if (talk === 'on') settle();
       if (on) line.wake();
       if (on && kept) { kept = false; void press(); }
     },

@@ -8,12 +8,16 @@ export type SoundEvent =
   | { type: 'dropped'; turn: number; id: number; seq: number; why: string }   // this piece could not be played; it gets no `ended`
   | { type: 'out'; out: Out; lost: boolean }                                  // the way out changed; lost: the earbuds went away
   | { type: 'taken' };                                                        // a call or another app took the sound
-export type Opened = { ok: true; out: Out } | { ok: false; why: 'microphone' | 'sound' | 'busy'; detail: string };
+// clean: Apple's voice processing runs, so the microphone does not hear her own voice from the loudspeaker
+export type Opened = { ok: true; out: Out; clean?: boolean } | { ok: false; why: 'microphone' | 'sound' | 'busy'; detail: string };
 export type Sound = {
   open(): Promise<Opened>;                          // a talk opens: the session and the engine on. Called only while the app is in front
   close(): void;                                    // the talk closes: frames off, queue empty, engine off, session given back. Safe to call twice
   mic(on: boolean): void;                           // frames come while on; the engine runs for the whole talk either way
   play(p: Piece): void;                             // behind the pieces that wait; a piece that follows another joins it with no gap
   halt(): void;                                     // silence at once; the queue is emptied; nothing halted gets `ended`
+  volume?(v: number): void;                         // her voice, 0 to 1; it stays until the next call
+  pause?(): void;                                   // her voice stops where it is; pieces given now wait too. halt() ends the pause
+  resume?(): void;                                  // on from there; nothing when it was not paused
   listen(on: (e: SoundEvent) => void): () => void;  // one listener; the function given back removes it
 };

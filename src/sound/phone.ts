@@ -26,6 +26,9 @@ export type Native = {
   mic(on: boolean): void;
   play(turn: number, id: number, seq: number, sampleRate: number, pcm: Uint8Array): void;
   halt(): void;
+  volume(v: number): void;
+  pause(): void;
+  resume(): void;
   addListener<K extends keyof NativeEvents>(name: K, listener: NativeEvents[K]): { remove(): void };
 };
 
@@ -77,6 +80,9 @@ export function makePhoneSound(native: Native): Sound {
       catch (e) { if (settle(p)) tell({ type: 'dropped', turn: p.turn, id: p.id, seq: p.seq, why: e instanceof Error ? e.message : String(e) }); }
     },
     halt() { waiting = []; native.halt(); },
+    volume(v) { native.volume(v); },
+    pause() { native.pause(); },
+    resume() { native.resume(); },
     listen(fn) {
       on = fn;
       return () => { if (on === fn) on = null; };

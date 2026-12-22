@@ -10,13 +10,17 @@
 //   ping of its own. Not proved on the phone's socket (kind P): that the phone's socket answers her ping is not yet seen.
 // - his sound (T2 of slice 1): each frame goes out as one binary frame only while she listens in his turn (from her listening to
 //   his end, his final, his stop, the first line of hers that ends her listening, or the close). `end` (T3): once a turn.
+// - his cut-in (cut-in.ts): her line's numbers for it and her ear's word come as events; a stop, a hush and a start can say that his
+//   voice did it; a sound of his goes out as a question (peek). To a server that gave no numbers none of this is ever sent.
 // - a dead line (T11 a): 5 s after a start with no line of hers, the core closes the line itself, and it opens again as above.
 // - a line that goes silent in a turn (the network changed, and no close came): after 8 s with no line of hers the core asks a small
 //   question that her server answers at once; no answer in 8 s: the line is dead, as above. The same question when the app comes back
 //   to the front, where a closed line also opens at once instead of after its wait (wake).
 // - every wait runs on the clock given in the options (a test moves it); the phone's own clock when none is given.
 import { MAX_FRAME, PAUSE_MS, PROTOCOL, parseLine } from './lines.ts';
-import type { FromHer, Out, Mode, ToHer, Voice, Word } from './lines.ts';
+import type { Cut, FromHer, Out, Mode, ToHer, Voice, Where, Word } from './lines.ts';
+import { parseEar } from './cut-in.ts';
+import type { EarLine } from './cut-in.ts';
 import { parseNeed } from './needs.ts';
 import type { NeedFromHer, NeedToHer } from './needs.ts';
 
@@ -50,12 +54,13 @@ export type Piece = { turn: number; id: number; seq: number; sampleRate: number;
 export type TalkEvent =
   | Exclude<FromHer, { type: 'audio' }>
   | NeedFromHer
+  | EarLine                                                        // his cut-in: her numbers for it, and what her ear says of a sound of his
   | { type: 'open' }
   | { type: 'closed'; opened: boolean; retryMs: number | null; refused?: true }   // retryMs null: closed by the app, no new open; refused: her gate said no to the token
   | ({ type: 'sound' } & Piece)
   | { type: 'too-big' };                                          // a line over MAX_FRAME was not sent
 
-export type StartOptions = { mode: Mode; timeZone: string; out: Out; ear: string; rate?: number; tap?: boolean };   // rate: of his sound frames; tap: he ends the turn himself (a typed turn)
+export type StartOptions = { mode: Mode; timeZone: string; out: Out; ear: string; rate?: number; tap?: boolean; cutIn?: boolean };   // rate: of his sound frames; tap: he ends the turn himself (a typed turn); cutIn: he cut her off, and this is his turn
 export type TalkLineOptions = { address: string; clientId: string; clientSecret: string; connect: Connect; on: (e: TalkEvent) => void; clock?: Clock };
 
 // https://<host> -> wss://<host>/companion/voice
@@ -109,7 +114,8 @@ export function makeTalkLine(o: TalkLineOptions) {
     if (!j) {
       const n = parseNeed(data);
       if (n?.type === 'hello') answers = n.abilities.includes('history');
-      if (n) o.on(n);
+      const e = n ? null : parseEar(data);
+      if (n ?? e) o.on((n ?? e)!);
       return;
     }
     if (j.type === 'error' && (j.code as string) === 'bad_history') return;   // the answer to the question: no end of a turn
@@ -149,7 +155,7 @@ export function makeTalkLine(o: TalkLineOptions) {
     close() { wanted = false; retry?.(); retry = undefined; ws?.close(); },
     // false: the line is not open, or a turn of this line runs (her contract: one turn at a time)
     start(s: StartOptions) {
-      if (live || !put({ type: 'start', mode: s.mode, timeZone: s.timeZone, out: s.out, rate: s.rate, tap: s.tap })) return false;
+      if (live || !put({ type: 'start', mode: s.mode, timeZone: s.timeZone, out: s.out, rate: s.rate, tap: s.tap, ...(s.cutIn ? { voice: true, live: true } : {}) })) return false;
       turn++; live = true; final = false; stopped = false; ears = 'wait'; ear = s.ear; said = ''; partial = ''; head = null; forget();
       dead?.(); dead = clock(DEAD_MS, cut);
       return true;
@@ -184,17 +190,25 @@ export function makeTalkLine(o: TalkLineOptions) {
     },
     // he interrupts her: nothing more of this turn is passed on or reported; the turn ends at her done or error. The line says which
     // of her sentences he heard last (0: none): a stop without it is a dropped line to her, and no done would come
-    stop() {
+    // cut: his voice did it (cut-in.ts)
+    stop(cut?: Cut) {
       if (!live || stopped) return false;
       stopped = true; ears = 'over';
       pause?.();
-      return put({ type: 'stop', played: Math.max(0, ...told) });
+      return put({ type: 'stop', played: Math.max(0, ...told), ...cut });
     },
     // he stops her sound after her done came: she is told how far it got; false: no sound of the last turn was left
-    hush() {
+    hush(cut?: Cut) {
       if (live || stopped || !unplayed.size) return false;
       stopped = true;
-      return put({ type: 'stop', played: Math.max(0, ...told) });
+      return put({ type: 'stop', played: Math.max(0, ...told), ...cut });
+    },
+    // his sound while she thinks or talks: her ear says what it was (event 'peek'); her turn is not touched. False: the line is closed
+    // at: where she is in her answer, so that her ear can tell her own words from his; none: she has said nothing yet
+    peek(n: number, short: boolean, pcm: ArrayBuffer, at?: Where) {
+      if (!put({ type: 'peek', n, short, ...(at ? { at } : {}) })) return false;
+      (ws as unknown as Wire).send(pcm);
+      return true;
     },
     // the player has played this piece to its end; its sentence's `played` goes out when the rule above holds (see tell)
     played(p: Piece) { if (p.turn === turn && unplayed.delete(key(p))) tell(p.id); },

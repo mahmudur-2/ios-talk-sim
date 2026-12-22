@@ -7,6 +7,8 @@
 //   device"); there the end of rendering is the end of the output: dataRendered.
 // - halt(): silent at once (the node stops). Apple also calls the handlers of the buffers a stop clears, so each handler carries
 //   the generation of its piece, and a halt makes every older one stale: nothing halted gets `ended`.
+// - pause() and resume(): silent where she is, and on from there (Apple: the player's sample time does not advance while it is
+//   paused). A piece given meanwhile waits too: nothing but resume() or halt() ends a pause, dropAll() neither.
 // - A piece that cannot be played gets `dropped`, with its why.
 // Every method runs on `queue`; every handler of Apple's comes back to it (a player is never stopped inside Apple's handler).
 import AVFoundation
@@ -27,6 +29,7 @@ final class Player {
   private let callback: AVAudioPlayerNodeCompletionCallbackType
   private var format: AVAudioFormat
   private var generation = 0
+  private var paused = false
   private var waiting: [PieceKey] = []   // given to the node and not ended yet, in order
 
   // Made before the engine starts. rate: the rate her pieces come at (her contract: 24000 Hz).
@@ -69,7 +72,7 @@ final class Player {
       guard let self else { return }
       self.queue.async { self.finished(key, generation) }
     }
-    if !node.isPlaying {
+    if !node.isPlaying && !paused {
       guard engine.isRunning else {   // the engine stopped since the check above: play() would stop the whole app
         waiting.removeAll { $0 == key }
         return dropped(key, "the sound engine is not running")
@@ -81,14 +84,33 @@ final class Player {
   // Silent at once; the pieces that wait are forgotten and get nothing.
   func halt() {
     generation += 1
+    paused = false
     waiting.removeAll()
     node.stop()
   }
 
+  // Her loudness, 0 to 1 (the node's input of the mixer after it).
+  func volume(_ v: Float) {
+    node.volume = min(1, max(0, v))
+  }
+
+  func pause() {
+    paused = true
+    node.pause()
+  }
+
+  func resume() {
+    guard paused else { return }
+    paused = false
+    guard !waiting.isEmpty, engine.isRunning else { return }   // play() on a stopped engine would stop the whole app
+    node.play()
+  }
+
   // The engine stopped by itself (the phone's sound changed its way): every piece that waits is dropped.
   func dropAll(_ why: String) {
-    let lost = waiting
+    let lost = waiting, silent = paused
     halt()
+    paused = silent                      // she was silent for him: the pieces that come next wait for resume() or halt() too
     lost.forEach { dropped($0, why) }
   }
 
