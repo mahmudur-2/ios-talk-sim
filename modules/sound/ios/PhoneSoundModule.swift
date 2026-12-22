@@ -5,6 +5,7 @@
 // - one AVAudioEngine with Apple's voice processing (if it cannot start, the talk opens without it and the log says so);
 // - his sound: the microphone's buffers made 16 kHz 16-bit mono, sent as `frame` only while mic(true);
 // - her sound: Player.swift (`ended`, `dropped`; volume, pause and resume for his cut-in);
+// - the screen: awake(true) keeps it on while a talk is open; close() gives the phone's own lock time back;
 // - Apple's notices: an interruption (and on iOS 27 the session's own "inactive") gives `taken`; a route change gives `out`,
 //   with `lost` when the earbuds went away; a change of the engine's input or output starts the engine again.
 // Nothing is written to a file, and nothing leaves the phone from here.
@@ -42,7 +43,10 @@ public class PhoneSoundModule: Module {
         }
       }
     }
-    Function("close") { self.queue.async { self.close() } }
+    Function("close") {
+      self.awake(false)
+      self.queue.async { self.close() }
+    }
     Function("mic") { (on: Bool) in
       self.mic.withLock { m in
         if on && !m.on { m.fresh = true }
@@ -59,8 +63,17 @@ public class PhoneSoundModule: Module {
     Function("halt") { self.queue.async { self.player?.halt() } }
     Function("volume") { (v: Double) in self.queue.async { self.player?.volume(Float(v)) } }
     Function("pause") { self.queue.async { self.player?.pause() } }
+    Function("awake") { (on: Bool) in self.awake(on) }
     Function("resume") { self.queue.async { self.player?.resume() } }
-    OnDestroy { self.queue.async { self.close() } }
+    OnDestroy {
+      self.awake(false)
+      self.queue.async { self.close() }
+    }
+  }
+
+  // The screen does not lock by itself while a talk is open. Apple: the idle timer is off only while it is needed.
+  private func awake(_ on: Bool) {
+    DispatchQueue.main.async { UIApplication.shared.isIdleTimerDisabled = on }
   }
 
   private func permission(_ done: @escaping (Bool) -> Void) {

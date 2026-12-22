@@ -6,12 +6,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Sound, SoundEvent } from '../sound/port.ts';
 import type { EarAt, Say } from '../talk/cut-in.ts';
-import type { ToHer } from '../talk/lines.ts';
+import type { Out, ToHer } from '../talk/lines.ts';
 import type { Clock, Connect, LineSocket, Piece } from '../talk/talk-line.ts';
 import { N12, makeTalk } from './talk.ts';
 import type { View } from './talk.ts';
 
-const EAR: EarAt = { floor: 0.03, echo: 0.1, duckMs: 100, duck: 0.3, stopMs: 500, gapMs: 200, headMs: 1500, firstMs: 1000, firstStopMs: 160, againMs: 320, sureMs: 1000, waitMs: 1200, rowMax: 3, think: true };
+const EAR: EarAt = { floor: 0.03, echo: 0.1, duckMs: 100, duck: 0.3, stopMs: 500, gapMs: 200, headMs: 1500, firstMs: 1000, firstStopMs: 160, againMs: 320, sureMs: 1000, waitMs: 1200, rowMax: 10, think: true, speaker: false };
+const LOUDSPEAKER = { out: 'speaker', ear: { ...EAR, speaker: true } } as const;   // her line says that the loudspeaker may be used too
 const flush = () => new Promise((r) => setImmediate(r));
 const LOUD = 0.12, SOFT = 0.004;                       // his voice; the room
 // 20 ms of his sound; mark: its first sample holds a number, so that a test can see which frames came through
@@ -21,20 +22,22 @@ const markOf = (b: ArrayBuffer) => new Int16Array(b)[0];
 const hers = (level = 0.2) => { const a = new Int16Array(6000); for (let i = 0; i < a.length; i++) a[i] = Math.round(level * 32767) * (i % 2 ? 1 : -1); return a.buffer; };
 
 type Sock = LineSocket & { sent: ToHer[]; bins: ArrayBuffer[]; log: string[] };
-type Opt = { ear?: EarAt | null; clean?: boolean; bare?: boolean; level?: number; behind?: boolean };
+type Opt = { ear?: EarAt | null; clean?: boolean; bare?: boolean; level?: number; behind?: boolean; out?: Out };   // out: earbuds when not given
 async function world(o: Opt = {}) {
   let now = 0;
   const waits: { at: number; f: () => void; on: boolean }[] = [];
   const clock: Clock = (ms, f) => { const w = { at: now + ms, f, on: true }; waits.push(w); return () => { w.on = false; }; };
   // the player: one piece after another by the clock; volume, pause and halt as the phone's
-  let on: ((e: SoundEvent) => void) | null = null, queue: Piece[] = [], left = 0, paused = false, volume = 1, mic = false;
+  let on: ((e: SoundEvent) => void) | null = null, queue: Piece[] = [], left = 0, paused = false, volume = 1, mic = false, lit = false;
+  const lits: boolean[] = [];
   const played: { id: number; seq: number }[] = [], heard: { at: number; volume: number }[] = [];   // heard: each 20 ms in which she sounded
   const lengthMs = (p: Piece) => (1000 * p.pcm.byteLength) / 2 / p.sampleRate;
   const sound: Sound = {
-    open: () => Promise.resolve({ ok: true, out: 'speaker', ...(o.clean === false ? {} : { clean: true }) }), close: () => { queue = []; }, mic: (x) => { mic = x; },
+    open: () => Promise.resolve({ ok: true, out: o.out ?? 'earbuds', ...(o.clean === false ? {} : { clean: true }) }), close: () => { queue = []; }, mic: (x) => { mic = x; },
     play: (p) => { queue.push(p); if (queue.length === 1) left = lengthMs(p); }, halt: () => { queue = []; paused = false; },
     listen: (f) => { on = f; return () => { on = null; }; },
     ...(o.bare ? {} : { volume: (v: number) => { volume = v; }, pause: () => { paused = true; }, resume: () => { paused = false; } }),
+    awake: (x) => { lit = x; lits.push(x); },
   };
   let onSent: (j: ToHer) => void = () => {};
   const sockets: Sock[] = [], views: View[] = [];
@@ -78,7 +81,7 @@ async function world(o: Opt = {}) {
   const w = {
     real: (f: (short: boolean) => Say) => { ear = f; listens = false; },
     m, sockets, live, her, piece, up, last, played, heard, sounding, peeks, views,
-    volume: () => volume, mic: () => mic, now: () => now, echo: (x: number) => { echo = x; }, mute: () => { frames = false; },
+    volume: () => volume, mic: () => mic, lit: () => lit, lits, sound: (e: SoundEvent) => on?.(e), now: () => now, echo: (x: number) => { echo = x; }, mute: () => { frames = false; },
     sent: (type: string) => sockets.flatMap((s) => s.sent).filter((j) => j.type === type),
     say: (word: Say) => { const p = peeks().at(-1); assert.ok(p, 'nothing asked'); her({ type: 'peek', n: p.n, say: word }); },
     // the frames of his that went out after the last start of the newest line, by their marks (the sounds of questions are not of them)
@@ -156,13 +159,13 @@ test('a cough: a short one changes nothing but her loudness; a long one makes he
 });
 
 test('her own echo from the loudspeaker: under her gate it is nothing; louder, her ear knows her words, she goes on, and it does not happen again', async () => {
-  const w = await world({ level: 0.6 });
+  const w = await world({ level: 0.6, ...LOUDSPEAKER });
   w.echo(0.05); w.answer(); w.live(1200);              // 0.05 is over the floor, but she plays at 0.6
   assert.deepEqual([w.peeks().length, w.volume()], [0, 1]);
   untouched(w);
   // worse: it passes her gate, also in her first second, and her ear cannot make words of it
   for (const word of ['echo', 'none'] as Say[]) {
-    const v = await world({ level: 0.6 });
+    const v = await world({ level: 0.6, ...LOUDSPEAKER });
     v.echo(0.3); v.answer();
     let asked = 0;
     for (let i = 0; i < 100; i++) { v.live(100); if (v.peeks().length > asked) { asked = v.peeks().length; v.say(word); } }
@@ -170,6 +173,40 @@ test('her own echo from the loudspeaker: under her gate it is nothing; louder, h
     v.her({ type: 'done' }); v.live(1000);
     assert.equal(v.sent('stop').length, 0, 'she stopped herself');
     assert.ok(v.played.some((p) => p.id === 2 && p.seq === 4), `${word}: she did not come to her end`);
+  }
+});
+
+test('the loudspeaker: her microphone is shut while she talks, unless her line says yes to it; with earbuds in it is open', async () => {
+  for (const [o, open] of [[{ out: 'speaker' }, false], [{ out: 'unknown' }, false], [LOUDSPEAKER, true], [{ out: 'earbuds' }, true]] as [Opt, boolean][]) {
+    const w = await world(o), what = JSON.stringify(o);
+    w.answer(); w.live(1200); assert.equal(w.mic(), open, what);
+    if (open) continue;
+    w.live(700, LOUD);
+    assert.deepEqual([w.peeks().length, w.volume(), w.sounding()], [0, 1, true], what);
+    untouched(w);                                             // also after her last word: the room still holds her voice
+    assert.equal(w.mic(), false, what);
+  }
+});
+
+test('the loudspeaker while she only thinks: her microphone is open; what he says then is his turn, whole, and she never talks into an open microphone', async () => {
+  const w = await world({ out: 'speaker' });
+  w.think(); w.live(300);
+  assert.equal(w.mic(), true);
+  const [a] = w.live(300, LOUD);
+  w.her({ type: 'sentence', id: 1, text: 'Two pots are left.', filler: false }); w.her({ type: 'state', state: 'speaking' }); for (let i = 1; i <= 8; i++) w.piece(1, i);
+  w.live(260, LOUD);
+  assert.deepEqual([w.heard.length, w.peeks().length, w.mic()], [0, 1, true], 'she began over him');
+  w.say('words');
+  w.her({ type: 'done' }); w.her({ type: 'state', state: 'listening' });
+  const [, b] = w.live(100, LOUD), got = w.turnFrames();
+  assert.deepEqual(got.slice(-(b - a + 1)), range(a, b), 'his words are not whole');
+  // a cough while she thinks, over as her voice comes or in the middle of it: she talks, with the microphone shut, at full
+  for (const ms of [60, 120, 200, 300]) {
+    const v = await world({ out: 'speaker' });
+    v.think(); v.live(300); v.live(ms, LOUD);
+    v.her({ type: 'sentence', id: 1, text: 'Two pots are left.', filler: false }); v.her({ type: 'state', state: 'speaking' }); for (let i = 1; i <= 8; i++) v.piece(1, i);
+    v.live(300); if (v.peeks().length) v.say('none'); v.live(500);
+    assert.deepEqual([v.sounding(), v.mic(), v.volume(), v.sent('stop').length], [true, false, 1, 0], `${ms} ms`);
   }
 });
 
@@ -242,7 +279,7 @@ test('the line drops between two sounds: nothing is left over; the new line has 
 });
 
 test('no cut-in, and all as before: a server without the numbers, a phone whose echo cancelling did not start, or an old native part', async () => {
-  for (const o of [{ ear: null }, { clean: false }, { bare: true }] as Opt[]) {
+  for (const o of [{ ear: null }, { ...LOUDSPEAKER, clean: false }, { bare: true }] as Opt[]) {
     const w = await world(o);
     w.answer(); w.live(1000, LOUD);
     assert.deepEqual([w.mic(), w.peeks().length, w.volume(), w.sounding()], [false, 0, 1, true], JSON.stringify(o));
@@ -250,13 +287,20 @@ test('no cut-in, and all as before: a server without the numbers, a phone whose 
   }
 });
 
-test('her ear gives no answer: a long sound of his is his cut-in after 1.2 s, a short one is nothing', async () => {
+test('her ear gives no answer: no sound of his, short or long, ends her answer; she goes on from the same place', async () => {
+  for (const ms of [200, 700, 2000]) for (const at of [300, 1200]) {
+    const v = await world();
+    v.answer(); v.live(at); v.live(ms, LOUD); v.live(3500 - ms);
+    assert.equal(v.sent('stop').length, 0, `${ms} ms from ${at} ms: she was stopped by a sound that nobody read`);
+    if (at === 300 && ms === 200) continue;                    // in her first second she says that line again: its own test
+    untouched(v);
+  }
+});
+
+test('her ear is slow, and then it does say words while he still talks: she stops', async () => {
   const w = await world();
-  w.answer(); w.live(700 + 500); w.live(700, LOUD); w.live(1040);
+  w.answer(); w.live(1200); w.live(1700, LOUD); w.say('words');
   assert.equal(w.sent('stop').length, 1);
-  const v = await world();
-  v.answer(); v.live(1200); v.live(200, LOUD); v.live(1500);
-  untouched(v);
 });
 
 test('a noise that goes on (a vacuum cleaner): asked twice, then she talks on over it', async () => {
@@ -403,7 +447,7 @@ test('steady noise in the room: a turn with no word closes the talk, as without 
   w.her({ type: 'error', code: 'empty' });
   assert.equal(w.views.at(-1)!.note, N12);
   const v = await world();                                   // after her voice the first empty turn is forgiven, the next is not
-  v.answer(); v.her({ type: 'done' }); v.live(1200); v.live(1500, LOUD); if (v.peeks().length) v.say('none'); v.live(1500, LOUD);
+  v.answer(); v.her({ type: 'done' }); v.live(1200); v.live(1500, LOUD); if (v.peeks().length) v.say('none'); v.live(2600, LOUD);   // the second question gets no answer: she talks on after 1.2 s, to her end
   for (let i = 0; i < 6 && v.views.at(-1)!.note !== N12; i++) { v.live(100, LOUD); v.her({ type: 'state', state: 'listening' }); v.live(300, LOUD); v.her({ type: 'error', code: 'empty' }); }
   assert.equal(v.views.at(-1)!.note, N12, 'open for good');
   assert.ok(v.sent('start').length <= 4, String(v.sent('start').length));
@@ -425,7 +469,7 @@ test('he can still cut in after ten coughs and ten mm-hms of any length, in one 
 });
 
 test('her echo gate falls back in the turns after a real echo', async () => {
-  const w = await world({ level: 0.6 });
+  const w = await world({ level: 0.6, ...LOUDSPEAKER });
   w.echo(0.3); w.answer();
   let asked = 0;
   for (let i = 0; i < 30; i++) { w.live(100); if (w.peeks().length > asked) { asked = w.peeks().length; w.say('echo'); } }
@@ -464,8 +508,17 @@ test('silent for him before her first sound: where she went silent is her start'
   assert.ok(Math.abs(at.ms - w.heard.length * 20) <= 40, `${at.ms} told, ${w.heard.length * 20} played`);
 });
 
-test('a television: after rowMax cut-ins in a row she finishes her answer; then it may be cut again; his tap starts the count anew', async () => {
+test('five cut-ins in a row, each over an answer that he does not let her finish: five stops', async () => {
   const w = await world();
+  for (let i = 1; i <= 5; i++) {
+    w.answer(); w.live(1200); w.live(i % 2 ? 560 : 220, LOUD); w.live(300); w.say('words');
+    assert.equal(w.sent('stop').length, i, `time ${i}`);
+    w.her({ type: 'done' }); w.her({ type: 'state', state: 'listening' }); w.live(300, LOUD);
+  }
+});
+
+test('a television, with a rowMax of 3 from her line: after three cut-ins in a row she finishes her answer; then it may be cut again; his tap starts the count anew', async () => {
+  const w = await world({ ear: { ...EAR, rowMax: 3 } });
   const cut = () => { w.answer(); w.live(1200); w.live(560, LOUD); if (w.sent('stop').length < want) w.say('words'); w.her({ type: 'done' }); };
   let want = 0;
   for (want = 1; want <= 3; want++) { cut(); assert.equal(w.sent('stop').length, want); w.her({ type: 'state', state: 'listening' }); w.live(200, LOUD); }
@@ -477,6 +530,24 @@ test('a television: after rowMax cut-ins in a row she finishes her answer; then 
   w.her({ type: 'state', state: 'listening' }); w.live(300, LOUD); w.live(300);
   want = 4; cut();
   assert.equal(w.sent('stop').length, 4, 'after a whole answer he may cut in again');
+});
+
+test('the screen stays on while a talk is open, also while nobody touches it, and goes back to normal however the talk ends', async () => {
+  const over: [string, (w: World) => void][] = [
+    ['End', (w) => w.m.end()], ['a call', (w) => w.sound({ type: 'taken' })], ['the earbuds went away', (w) => w.sound({ type: 'out', out: 'speaker', lost: true })],
+    ['her error', (w) => w.her({ type: 'error', code: 'ears' })], ['30 s with no line', (w) => { w.last().onclose?.(); w.live(31_000); }], ['the app closes', (w) => w.m.close()],
+  ];
+  for (const [name, end] of over) {
+    const w = await world();
+    assert.equal(w.lit(), true, name);
+    w.answer(); w.live(2000); w.m.front(false); w.m.front(true); w.live(500);
+    assert.deepEqual(w.lits, [true], `${name}: not once for the whole talk`);
+    end(w); await flush();
+    if (name !== 'the app closes') assert.equal(w.views.at(-1)!.state, 'idle', name);   // then nothing is drawn any more
+    assert.deepEqual(w.lits, [true, false], name);
+    w.live(1000);
+    assert.equal(w.lit(), false, name);
+  }
 });
 
 test('the app goes to the background while she talks: the microphone closes and she talks on; back in front it opens; with his own yes it stays', async () => {

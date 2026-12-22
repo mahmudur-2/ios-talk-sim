@@ -29,6 +29,7 @@ export type Native = {
   volume(v: number): void;
   pause(): void;
   resume(): void;
+  awake?(on: boolean): void;   // an older native part has none
   addListener<K extends keyof NativeEvents>(name: K, listener: NativeEvents[K]): { remove(): void };
 };
 
@@ -83,6 +84,7 @@ export function makePhoneSound(native: Native): Sound {
     volume(v) { native.volume(v); },
     pause() { native.pause(); },
     resume() { native.resume(); },
+    awake(on) { native.awake?.(on); },
     listen(fn) {
       on = fn;
       return () => { if (on === fn) on = null; };

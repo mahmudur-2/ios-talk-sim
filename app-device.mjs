@@ -4,6 +4,7 @@
 // usage:
 //   node app-device.mjs request                  make the key and the certificate request (once; a key is never overwritten)
 //   node app-device.mjs keep <run-id>            keep the unsigned build of a green cloud run, under its commit id
+//                                                (refused unless ios-sim was green for the same commit)
 //   node app-device.mjs send [<commit> | back]   sign a kept build (the newest, the one named, or the one before the
 //                                                last one sent) with the current key and profile, and serve it
 // Everything private comes from .local/device.json (git-ignored), never from this file:
@@ -99,14 +100,17 @@ function request() {
   console.log(`device: the key is made and stays on this PC; the request for Apple: ${csr}`);
 }
 
-function keep(run) {
-  const { builds } = config('builds');
+// A build is kept only when the app's own checks were green for the very same commit: the newest ios-sim run of it (types, app tests,
+// player test, flows). The run that makes the build holds none of them.
+export function keep(run, gh = /** @type {(args: string[]) => any} */ ((args) => exec('gh', args, { encoding: 'utf8' })), { builds } = config('builds')) {
   if (!/^\d+$/.test(run ?? '')) fail('usage: node app-device.mjs keep <run-id>');
-  const { headSha, conclusion } = JSON.parse(exec('gh', ['run', 'view', run, '--json', 'headSha,conclusion'], { encoding: 'utf8' }));
+  const { headSha, conclusion } = JSON.parse(gh(['run', 'view', run, '--json', 'headSha,conclusion']));
   if (conclusion !== 'success') fail(`run ${run} is ${conclusion || 'not finished'}; only the build of a green run is kept`);
+  const [sim] = JSON.parse(gh(['run', 'list', '--workflow', 'ios-sim.yml', '--commit', headSha, '--limit', '1', '--json', 'conclusion']));
+  if (sim?.conclusion !== 'success') fail(sim ? `ios-sim of ${headSha.slice(0, 7)} is ${sim.conclusion || 'not finished'}; the build is not kept` : `no ios-sim run of ${headSha.slice(0, 7)}; the build is not kept`);
   const to = path.join(builds, headSha);
   if (fs.existsSync(path.join(to, 'unsigned.ipa'))) return console.log(`device: ${headSha.slice(0, 7)} is kept already`);
-  exec('gh', ['run', 'download', run, '-n', 'unsigned-ipa', '-D', to], { stdio: 'inherit' });
+  gh(['run', 'download', run, '-n', 'unsigned-ipa', '-D', to]);
   if (!fs.existsSync(path.join(to, 'unsigned.ipa'))) fail(`run ${run} gave no unsigned.ipa`);
   fs.appendFileSync(path.join(builds, 'kept.txt'), `${new Date().toISOString()} ${headSha} ${run}\n`);
   console.log(`device: kept ${headSha.slice(0, 7)} (run ${run})`);

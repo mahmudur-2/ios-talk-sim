@@ -140,7 +140,7 @@ e.play(2, pcm(1))
 let still = try e.render(pieceFrames)
 check(still.allSatisfy { $0 == 0 }, "the sound changed its way in a pause: the next piece waits too")
 e.queue.sync { e.player.resume() }
-let after = try e.render(pieceFrames)
-check(after.contains { $0 != 0 }, "and it sounds after resume")
+let onward = try e.render(pieceFrames)
+check(onward.contains { $0 != 0 }, "and it sounds after resume")
 
 print("player-offline: PASS")

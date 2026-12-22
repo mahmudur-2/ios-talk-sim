@@ -5,12 +5,13 @@
 //   runs, no sound of hers waits or plays, the line is open and no wait after her busy runs (T1, T6, T11 b).
 // - Talk while she listens: his end (T3). Talk while she thinks or speaks: he talks over her; the next start waits for her done
 //   of the stopped turn (T8).
-// - His cut-in (cut-in.ts), only when her line gave the numbers and the phone takes her own sound out of the microphone (clean, or
-//   earbuds): the microphone stays on while she thinks and talks; his words stop her as Talk does (T8), she is told where, and his turn
+// - His cut-in (cut-in.ts), only when her line gave the numbers and with earbuds in (on the loudspeaker only while nothing of hers
+//   sounds, so while she thinks; while she talks too when her line says speaker and the phone takes her own sound out: clean): the microphone stays on while she thinks and talks; his words stop her as Talk does (T8), she is told where, and his turn
 //   starts with his sound from its first word. A turn of it with no word in it closes nothing: she listens on. If the line drops while he
 //   has the floor, his sound goes into his turn on the next line. From the end of her turn to the start of his the microphone stays on,
 //   so a word on her last word is not lost. After rowMax cut-ins in a row (a television) she finishes one answer. In the background
 //   only his own turn has the microphone, never her talk, unless he said yes to that (behind).
+// - The screen stays on while a talk is open.
 // - End, her errors, a call, the earbuds gone, 30 s with no start taken: the talk closes, with its note (T7, T9, T11 c, T12).
 // - Her state on the screen comes from her lines of a turn of this talk; idle while her sound still plays shows speaking.
 import type { Outside } from '../outside/port.ts';
@@ -104,12 +105,15 @@ export function makeTalk(o: {
   const loud = new WeakMap<Piece, number>();
   const lengthMs = (p: Piece) => (1000 * p.pcm.byteLength) / 2 / p.sampleRate;
   const hers = () => playing.some((p) => p.id > 0);
+  const apart = () => out === 'earbuds' || (clean && speakerToo);   // her voice may play while he is heard
+  const still = () => clean && turn === 'on' && thinkToo && (heldAt !== null || (screen.state === 'thinking' && !playing.length));   // nothing of hers sounds: she thinks, or is silent for him
   const watching = () => talk === 'on' && !!cutIn && !!o.sound.pause && (clean || out === 'earbuds') &&
-    (cutIn.has() || ((front || o.behind === true) && (
+    (cutIn.has() || ((front || o.behind === true) && (apart() ?
       (row < rowMax && (hers() || (turn === 'on' && (screen.state === 'speaking' || (screen.state === 'thinking' && thinkToo))))) ||
-      (turns > 0 && !hers() && (turn === 'asked' || turn === 'none')))));   // between her turn and his
-  let thinkToo = false, row = 0, rowMax = 0;   // row: his cut-ins since she last came to the end of an answer (or his tap)
-  const tune = (at: EarAt | null) => { cutIn?.reset(); cutIn = at ? makeCutIn(at, clock, hands) : null; thinkToo = at?.think === true; rowMax = at?.rowMax ?? 0; newer = undefined; };
+      (turns > 0 && !hers() && (turn === 'asked' || turn === 'none'))   // between her turn and his
+      : row < rowMax && still())));
+  let thinkToo = false, speakerToo = false, row = 0, rowMax = 0;   // row: his cut-ins since she last came to the end of an answer (or his tap)
+  const tune = (at: EarAt | null) => { cutIn?.reset(); cutIn = at ? makeCutIn(at, clock, hands) : null; thinkToo = at?.think === true; speakerToo = at?.speaker === true; rowMax = at?.rowMax ?? 0; newer = undefined; };
   // where she is: the sentence that plays and the ms of it that have sounded
   const where = () => {
     const p = playing[0] ?? take.at(-1);                        // nothing plays: she is at the end of what she said last
@@ -154,7 +158,9 @@ export function makeTalk(o: {
   const onSound = (e: SoundEvent) => {
     if (talk !== 'on') return;
     if (e.type === 'frame') {
-      if (watching()) { const p = playing[0]; cutIn!.frame(e.pcm, p ? loud.get(p) ?? 0 : 0, firstAt === null ? 0 : now() - firstAt); }
+      const w = watching();
+      if (mic && !w && !line.hearing()) return settle();        // she talks again, from the loudspeaker: the microphone shuts
+      if (w) { const p = playing[0]; cutIn!.frame(e.pcm, p ? loud.get(p) ?? 0 : 0, firstAt === null ? 0 : now() - firstAt); }
       else if (line.frame(e.pcm)) cutIn?.past(e.pcm);
       return;
     }
@@ -210,7 +216,7 @@ export function makeTalk(o: {
   // after each change: the microphone gate, the next start, the patience, the screen
   function settle() {
     const hear = talk === 'on' && (line.hearing() || watching());
-    if (hear !== mic) { mic = hear; o.sound.mic(hear); }
+    if (hear !== mic) { mic = hear; o.sound.mic(hear); if (!hear && talk === 'on') cutIn?.reset(); }   // shut: a sound of his that had begun is over
     if (talk === 'on' && turn === 'none' && !playing.length && !retry && (cutIn?.yours() ?? true) &&
       line.start({ mode: 'here', timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, out, ear: 'keyboard', rate: RATE, cutIn: linked && !!cutIn?.has() })) {
       turn = 'asked';
@@ -258,7 +264,7 @@ export function makeTalk(o: {
   function close(n: string) {
     if (talk === 'off') return;
     if (mine() && line.stop()) turn = 'stopped';
-    if (talk === 'on') { unSound?.(); unSound = null; cutIn?.reset(); playing = []; take = []; heldAt = null; firstAt = null; linked = cutTurn = false; o.sound.close(); }   // an open that has not come back yet is closed when it comes (open)
+    if (talk === 'on') { unSound?.(); unSound = null; cutIn?.reset(); playing = []; take = []; heldAt = null; firstAt = null; linked = cutTurn = false; o.sound.awake?.(false); o.sound.close(); }   // an open that has not come back yet is closed when it comes (open)
     talk = 'off'; note = n; mic = false;
     retry?.(); retry = undefined;
     screen = { ...screen, state: 'idle' };
@@ -283,6 +289,7 @@ export function makeTalk(o: {
       return;
     }
     talk = 'on'; out = r.out; clean = r.clean === true; turns = 0; busy = 0; row = 0;
+    o.sound.awake?.(true);                                    // a locked screen would shut the microphone for his cut-in
     unSound?.();
     unSound = o.sound.listen(onSound);
     if (turn === 'stopped') note = N2;   // her old answer still ends: the start waits for her done of it

@@ -15,12 +15,14 @@
 //   A sound that was no cut-in, and after which she came to her end within BACK_MS, is his too.
 // - rowMax (used by the talk): after so many cut-ins in a row, with no answer of hers heard to its end between them, she finishes one.
 // - All of his sound since a little before his first word is kept (KEEP_MS at most), and take() gives it to his turn: his first word first.
-// - No answer in waitMs: a sound of stopMs or more is his cut-in, a shorter one is not. Paused and no frame comes any more: she talks on.
+// - No answer in waitMs, or no line to ask on: no words are known, so it is as if her ear had found none: she talks on. Words that come
+//   late still stop her while his sound goes on. Paused and no frame comes any more: she talks on.
+// - speaker (used by the talk): also while her voice comes from the loudspeaker.
 import type { Clock } from './talk-line.ts';
 
 export type EarAt = {
   floor: number; echo: number; duckMs: number; duck: number; stopMs: number; gapMs: number; headMs: number;
-  firstMs: number; firstStopMs: number; againMs: number; sureMs: number; waitMs: number; rowMax: number; think: boolean;
+  firstMs: number; firstStopMs: number; againMs: number; sureMs: number; waitMs: number; rowMax: number; think: boolean; speaker: boolean;
 };
 export type Say = 'words' | 'back' | 'none' | 'echo';
 const NUMBERS = ['floor', 'echo', 'duckMs', 'duck', 'stopMs', 'gapMs', 'headMs', 'firstMs', 'firstStopMs', 'againMs', 'sureMs', 'waitMs', 'rowMax'] as const;
@@ -35,7 +37,7 @@ export function parseEar(data: string): EarLine | null {
   if (j?.type !== 'line') return null;
   const e = j.liveEar;
   const good = !!e && NUMBERS.every((k) => typeof e[k] === 'number' && Number.isFinite(e[k]) && (e[k] as number) >= 0);
-  return { type: 'ear', at: good ? ({ ...e, think: e.think === true } as EarAt) : null };
+  return { type: 'ear', at: good ? ({ ...e, think: e.think === true, speaker: e.speaker === true } as EarAt) : null };
 }
 
 export const FRAME_MS = 20, LEAD_MS = 300, KEEP_MS = 30_000, STUCK_MS = 3_000, MIRROR_MS = 160, BACK_MS = 400;
@@ -110,11 +112,16 @@ export function makeCutIn(at: EarAt, clock: Clock, hands: Hands) {
     state = 'sound'; voice = FRAME_MS; quiet = 0;
   }
   function cut() { forget(); hushed = null; leak = at.echo; guard?.(); guard = undefined; state = 'cut'; hands.cut(); }
+  // no words in it, as far as anybody knows
+  function nothing() {
+    if (state === 'over') { if (long || !paused) rest(); return; }   // a short one in her first second: the quiet of againMs brings her back
+    if (asks > 1) { deaf = true; go(); }              // twice no words, and it still goes on: a noise
+  }
   function ask(short: boolean) {
     forget();
     asks++; long = !short;
-    if (!hands.ask(++n, short, join(kept.slice(-Math.floor(at.headMs / FRAME_MS))))) return free ? checked() : void (short || cut());
-    wait = clock(at.waitMs, () => { wait = undefined; if (free) checked(); else if (long) cut(); else if (state === 'over' && !paused) rest(); });
+    if (!hands.ask(++n, short, join(kept.slice(-Math.floor(at.headMs / FRAME_MS))))) return free ? checked() : nothing();
+    wait = clock(at.waitMs, () => { wait = undefined; if (free) checked(); else nothing(); });
   }
 
   return {
@@ -172,8 +179,7 @@ export function makeCutIn(at: EarAt, clock: Clock, hands: Hands) {
       if (k !== n || !wait) return;
       forget();
       if (say === 'echo') { mirrored(); rest(true); kept = []; return; }   // nothing of it goes in front of his next sound
-      if (state === 'over') { if (long || !paused) rest(); return; }   // a short one in her first second: the quiet of againMs brings her back
-      if (asks > 1) { deaf = true; go(); }              // twice no words, and it still goes on: a noise
+      nothing();
     },
     // her turn is over: may his be asked for? (false: ready() says when)
     yours(): boolean {

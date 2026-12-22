@@ -8,7 +8,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { entitlements, pick, serve } from '../app-device.mjs';
+import { entitlements, keep, pick, serve } from '../app-device.mjs';
 
 const A = 'a'.repeat(40), B = 'b'.repeat(40), B2 = 'b1'.padEnd(40, '0'), C = 'c'.repeat(40);
 const TEAM = 'MADEUP0000', ID = 'com.example.madeup';
@@ -25,6 +25,54 @@ test('pick: the newest kept build; the one a commit prefix names; for back, the 
   assert.throws(() => pick([A, B], [], 'd'), /0 kept builds match d/);
   assert.throws(() => pick([A, B], [], 'back'), /nothing was sent yet/);
   assert.throws(() => pick([A, B], [A], 'back'), /no kept build before aaaaaaa/);
+});
+
+// gh as keep asks it: the run's own answer, the ios-sim runs of a commit (newest first), and a download that writes the build
+function gh(o: { conclusion?: string; sims?: string[]; other?: string[] } = {}) {
+  const asked: string[] = [];
+  const f = (args: string[]) => {
+    asked.push(args.slice(0, 2).join(' '));
+    if (args[1] === 'view') return JSON.stringify({ headSha: A, conclusion: o.conclusion ?? 'success' });
+    if (args[1] === 'list') {
+      const at = (k: string) => args[args.indexOf(k) + 1];
+      assert.deepEqual([at('--workflow'), args.includes('--json')], ['ios-sim.yml', true]);
+      return JSON.stringify((at('--commit') === A ? o.sims ?? ['success'] : o.other ?? []).map((conclusion) => ({ conclusion })));
+    }
+    const to = args[args.indexOf('-D') + 1];
+    fs.mkdirSync(to, { recursive: true });
+    fs.writeFileSync(path.join(to, 'unsigned.ipa'), 'made up');
+    return '';
+  };
+  return { f, asked };
+}
+
+test('keep: only a green run whose commit also has a green newest ios-sim run (the app tests, the player test, the flows); else nothing is downloaded or kept', () => {
+  const place = () => fs.mkdtempSync(path.join(tmp, 'builds-'));
+  for (const [o, why] of [
+    [{ sims: [] }, /no ios-sim run/], [{ sims: ['failure'] }, /ios-sim .*failure/], [{ sims: ['', 'success'] }, /ios-sim .*not finished/], [{ sims: ['failure', 'success'] }, /ios-sim .*failure/],
+    [{ sims: [], other: ['success'] }, /no ios-sim run/], [{ conclusion: 'failure' }, /run 12 is failure/],
+  ] as [Parameters<typeof gh>[0], RegExp][]) {
+    const builds = place(), g = gh(o);
+    assert.throws(() => keep('12', g.f, { builds }), why, JSON.stringify(o));
+    assert.deepEqual([fs.readdirSync(builds), g.asked.includes('run download')], [[], false], JSON.stringify(o));
+  }
+  const builds = place();
+  keep('12', gh({ sims: ['success', 'failure'] }).f, { builds });
+  assert.match(fs.readFileSync(path.join(builds, 'kept.txt'), 'utf8'), new RegExp(` ${A} 12\n$`));
+  assert.throws(() => keep('x', gh().f, { builds }), /usage/);
+});
+
+test('the first steps of ios-sim after npm ci are the types, the app tests and the player test: a red one stops the run before the long build', () => {
+  const yml = fs.readFileSync(path.join(import.meta.dirname, '..', '.github', 'workflows', 'ios-sim.yml'), 'utf8').replaceAll('\r\n', '\n');
+  const at = ['run: npm ci\n', 'run: npx tsc --noEmit\n', 'run: npm test\n', 'swiftc -O modules/sound/ios/Player.swift modules/sound/test/main.swift', 'run: npx expo prebuild'].map((x) => { assert.equal(yml.split(x).length, 2, x); return yml.indexOf(x); });
+  assert.deepEqual(at, [...at].sort((a, b) => a - b));
+  assert.ok(!/continue-on-error|if:/.test(yml.slice(at[0], at[4])), 'a red one would not stop the run');
+});
+
+test('the player test names no value twice: Swift refuses that', () => {
+  const names = [...fs.readFileSync(path.join(import.meta.dirname, '..', 'modules', 'sound', 'test', 'main.swift'), 'utf8').matchAll(/^(?:let|var|func|(?:final )?class|struct) (\w+)/gm)].map((m) => m[1]);
+  assert.ok(names.length > 20);
+  assert.deepEqual(names.filter((n, i) => names.indexOf(n) !== i), []);
 });
 
 // a profile as Apple gives it: a plain plist inside a signed envelope (here made-up bytes around it)

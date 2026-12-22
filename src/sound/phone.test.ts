@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import type { Piece } from '../talk/talk-line.ts';
 import type { Opened, SoundEvent } from './port.ts';
 import { FRAME_BYTES, makePhoneSound } from './phone.ts';
+import { shareSound } from './share.ts';
 import type { Native, NativeEvents } from './phone.ts';
 
 // the fake native side: what it was asked, and its events on demand
@@ -26,6 +27,7 @@ function fakeNative(opened: Opened | Error = { ok: true, out: 'speaker' }) {
     volume(v) { calls.push(`volume ${v}`); },
     pause() { calls.push('pause'); },
     resume() { calls.push('resume'); },
+    awake(on) { calls.push(`awake ${on}`); },
     addListener(name, listener) { on[name] = listener; return { remove() { delete on[name]; } }; },
   };
   const emit = {
@@ -183,4 +185,15 @@ test('her voice for his cut-in: volume, pause and resume reach the native player
   f.sound.resume?.(); f.sound.volume?.(1);
   assert.deepEqual(f.calls, ['open', 'volume 0.3', 'pause', 'resume', 'volume 1']);
   assert.deepEqual(f.played.map((p) => p.seq), [1, 2]);
+});
+
+test('the screen stays on for a talk: awake reaches the native player, also through the sound that talk and voice note share; an older native part without it is no fault', async () => {
+  const f = fakeNative(), share = shareSound(f.sound), talk = share.port('talk'), note = share.port('voice-note');
+  await talk.open(); talk.awake?.(true);
+  note.awake?.(false);                                       // not its sound: nothing
+  talk.awake?.(false); talk.close();
+  assert.deepEqual(f.calls, ['open', 'awake true', 'awake false', 'close']);
+  const old = fakeNative(); delete old.native.awake;
+  old.sound.awake?.(true);
+  assert.deepEqual(old.calls, []);
 });

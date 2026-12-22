@@ -19,5 +19,6 @@ export type Sound = {
   volume?(v: number): void;                         // her voice, 0 to 1; it stays until the next call
   pause?(): void;                                   // her voice stops where it is; pieces given now wait too. halt() ends the pause
   resume?(): void;                                  // on from there; nothing when it was not paused
+  awake?(on: boolean): void;                        // true: the phone's screen does not lock by itself; false: as he set it. close() gives false too
   listen(on: (e: SoundEvent) => void): () => void;  // one listener; the function given back removes it
 };

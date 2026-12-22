@@ -51,6 +51,21 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # The checks of a few minutes come first: a red one stops the run here, before the long build. app-device.mjs keeps a build only
+      # when this whole run was green for its commit.
+      - name: The types of the app
+        run: npx tsc --noEmit
+
+      - name: The app's own tests
+        run: npm test
+
+      - name: The offline test of her player (unit B2), 4 pieces of a made-up tone and no sound device
+        run: |
+          # modules/sound/ios/Player.swift is the app's own player; on this Mac AVAudioEngine renders offline, with no device.
+          # Every check prints a line "player-offline ok: ..." or "player-offline FAIL: ..."; the last line is "player-offline: PASS".
+          swiftc -O modules/sound/ios/Player.swift modules/sound/test/main.swift -o "$RUNNER_TEMP/player-offline"
+          "$RUNNER_TEMP/player-offline"
+
       - name: Make the native iOS project
         run: npx expo prebuild --platform ios
 
@@ -198,14 +213,6 @@ jobs:
         run: |
           cat "$RUNNER_TEMP/stub.log" || true
           curl -fsS "http://127.0.0.1:$STUB_PORT/counts" || echo "the stub does not answer"
-
-      - name: The offline test of her player (unit B2), 4 pieces of a made-up tone and no sound device
-        if: ${{ !cancelled() }}
-        run: |
-          # modules/sound/ios/Player.swift is the app's own player; on this Mac AVAudioEngine renders offline, with no device.
-          # Every check prints a line "player-offline ok: ..." or "player-offline FAIL: ..."; the last line is "player-offline: PASS".
-          swiftc -O modules/sound/ios/Player.swift modules/sound/test/main.swift -o "$RUNNER_TEMP/player-offline"
-          "$RUNNER_TEMP/player-offline"
 
       - name: The press from outside (unit B5) is in the app's own list of intents
         if: ${{ !cancelled() }}

@@ -65,6 +65,9 @@ export function shareSound(base: Sound) {
       resume() {
         if (holder === id) base.resume?.();
       },
+      awake(on: boolean) {
+        if (holder === id) base.awake?.(on);
+      },
       listen(fn: (e: SoundEvent) => void) {
         listeners.set(id, fn);
         return () => {
