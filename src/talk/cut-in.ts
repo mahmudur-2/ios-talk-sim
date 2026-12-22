@@ -40,7 +40,7 @@ export function parseEar(data: string): EarLine | null {
   return { type: 'ear', at: good ? ({ ...e, think: e.think === true, speaker: e.speaker === true } as EarAt) : null };
 }
 
-export const FRAME_MS = 20, LEAD_MS = 300, KEEP_MS = 30_000, STUCK_MS = 3_000, MIRROR_MS = 160, BACK_MS = 400;
+export const FRAME_MS = 20, LEAD_MS = 300, KEEP_MS = 30_000, STUCK_MS = 3_000, MIRROR_MS = 160, BACK_MS = 400, THOUGHT_MS = 3_000, JOIN_MS = 100;
 // how loud 16-bit mono sound is (RMS, 0 to 1)
 export function loudness(pcm: ArrayBuffer, from = 0, samples = Math.floor(pcm.byteLength / 2)) {
   const v = new DataView(pcm), end = Math.min(from + samples, Math.floor(pcm.byteLength / 2));
@@ -95,8 +95,16 @@ export function makeCutIn(at: EarAt, clock: Clock, hands: Hands) {
   const lead = () => { kept = kept.slice(-LEAD_MS / FRAME_MS); };
   const forget = () => { wait?.(); wait = undefined; };
   let gone: { all: ArrayBuffer[]; at: number } | null = null;   // his last sound that was no cut-in, while she may end right after it
+  // a sound that began while nothing of hers played, or in her first second, and that her ear could not read or took for a listening
+  // sound: most often a short first word of the rest of his thought ("and"). When he goes on within THOUGHT_MS it stands in front of
+  // that, with no pause between that would end his turn
+  let alone = false;                                            // the sound now began while nothing of hers played
+  let word: { all: ArrayBuffer[]; at: number } | null = null;
   // it was nothing: she talks on, and the next sound is a new one
-  function rest(echo = false) { gone = echo || deaf || voice < at.duckMs ? null : { all: kept, at: heard }; forget(); hushed = null; state = 'quiet'; voice = quiet = asks = 0; long = deaf = false; lead(); go(); }
+  function rest(echo = false) {
+    if (!echo && !deaf && (alone || first) && voice >= at.duckMs) word = { all: kept.slice(0, kept.length - Math.max(0, quiet - at.gapMs) / FRAME_MS), at: heard };
+    gone = echo || deaf || voice < at.duckMs ? null : { all: kept, at: heard }; forget(); hushed = null; state = 'quiet'; voice = quiet = asks = 0; long = deaf = false; lead(); go();
+  }
   function mirrored() { if (level > 0) leak = Math.min(1, leak * 2); }   // the sound was her echo: from now on his must be louder
   // his turn needs to wait no more. nothing: what waited was no sound of his
   function checked(nothing = false) {
@@ -107,8 +115,9 @@ export function makeCutIn(at: EarAt, clock: Clock, hands: Hands) {
   }
   // a sound begins
   function onset(hers: number) {
+    if (state === 'quiet' && word) { if (heard - word.at <= THOUGHT_MS / FRAME_MS) kept = [...word.all, ...kept.slice(-JOIN_MS / FRAME_MS)]; word = null; }
     if (suspect && hers > 0 && heard - back <= BACK_MS / FRAME_MS) mirrored();
-    suspect = false; level = hers;
+    suspect = false; level = hers; alone = hers === 0;
     state = 'sound'; voice = FRAME_MS; quiet = 0;
   }
   function cut() { forget(); hushed = null; leak = at.echo; guard?.(); guard = undefined; state = 'cut'; hands.cut(); }
@@ -151,7 +160,7 @@ export function makeCutIn(at: EarAt, clock: Clock, hands: Hands) {
       if (state === 'over') {
         if (loud) { onset(hers); asks = 0; long = false; return; }   // he goes on after a short sound: it stays in front
         quiet += FRAME_MS;
-        if (paused && !long && quiet >= at.againMs) go(true);
+        if (paused && !long && quiet >= at.againMs && !(alone && wait)) go(true);   // alone: she has not begun, so her voice waits for the word about it
         if (!paused && !wait) rest();
         return;
       }
@@ -171,6 +180,8 @@ export function makeCutIn(at: EarAt, clock: Clock, hands: Hands) {
       if (voice >= at.stopMs && !asks) { pause(); ask(false); }
       else if (voice >= at.sureMs && asks === 1 && !wait) ask(false);
     },
+    // her voice of this turn begins now: never over a sound of his that has begun
+    begins() { if (state === 'sound' && !free && !deaf) pause(); },
     // her ear's answer to a question; words count also when a newer question is out
     answer(k: number, say: Say) {
       if (state === 'cut' || state === 'quiet' || k > n || k < 1) return;
@@ -207,7 +218,7 @@ export function makeCutIn(at: EarAt, clock: Clock, hands: Hands) {
       return true;
     },
     // as at the start, her voice too; only the echo's share stays
-    reset() { gone = null; forget(); check?.(); check = null; guard?.(); guard = undefined; if (ducked) hands.volume(1); if (paused) hands.resume(); kept = []; state = 'quiet'; voice = quiet = asks = 0; long = deaf = first = ducked = paused = free = suspect = false; hushed = null; back = -BACK_MS; },
+    reset() { gone = word = null; forget(); check?.(); check = null; guard?.(); guard = undefined; if (ducked) hands.volume(1); if (paused) hands.resume(); kept = []; state = 'quiet'; voice = quiet = asks = 0; long = deaf = first = ducked = paused = free = suspect = false; hushed = null; back = -BACK_MS; },
     has: () => state === 'cut',
   };
 }

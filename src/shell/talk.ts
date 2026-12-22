@@ -106,7 +106,7 @@ export function makeTalk(o: {
   const lengthMs = (p: Piece) => (1000 * p.pcm.byteLength) / 2 / p.sampleRate;
   const hers = () => playing.some((p) => p.id > 0);
   const apart = () => out === 'earbuds' || (clean && speakerToo);   // her voice may play while he is heard
-  const still = () => clean && turn === 'on' && thinkToo && (heldAt !== null || (screen.state === 'thinking' && !playing.length));   // nothing of hers sounds: she thinks, or is silent for him
+  const still = () => clean && thinkToo && (heldAt !== null || (turn === 'on' && firstAt === null && (screen.state === 'thinking' || screen.state === 'speaking') && !playing.length));   // nothing of hers sounds: she is silent for him (also when her turn is over already), or she thinks
   const watching = () => talk === 'on' && !!cutIn && !!o.sound.pause && (clean || out === 'earbuds') &&
     (cutIn.has() || ((front || o.behind === true) && (apart() ?
       (row < rowMax && (hers() || (turn === 'on' && (screen.state === 'speaking' || (screen.state === 'thinking' && thinkToo))))) ||
@@ -123,6 +123,7 @@ export function makeTalk(o: {
     return { id: p.id, ms: Math.round(before + Math.min(lengthMs(p), Math.max(0, (heldAt ?? now()) - headAt))) };
   };
   const give = (p: Piece) => {
+    if (p.id > 0 && firstAt === null) cutIn?.begins();
     if (!playing.length) headAt = heldAt ?? now();              // given while she is silent for him: it begins when she is back
     if (cutIn) loud.set(p, loudest(p.pcm, p.sampleRate));
     if (p.id > 0) firstAt ??= now();
