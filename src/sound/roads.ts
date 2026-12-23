@@ -4,7 +4,7 @@
 //   where phone and earbuds have it (else the native piece takes plain). phone: the phone's own microphone, her voice in the earbuds.
 // - Her line is open before most talks, so a talk opens on the right road at once. The newest value is kept on the phone: a talk that opens
 //   before her line has spoken takes that one. A value that comes in a talk is for the next talk; only call is taken at once.
-// - The way out changed (the earbuds came or went, told by the devices, not by where the sound goes): after SETTLE_MS of quiet a new engine
+// - The way out changed (the earbuds came or went, or he chose the loudspeaker by hand while they stay connected): after SETTLE_MS of quiet a new engine
 //   on the right road, MOVES times in WITHIN_MS at most. Both ways call: never a new engine, all as it always was.
 // - A road that does not start, that gives only exact zeros (the native piece says it after 2 s; a muted microphone is no fault) or nothing
 //   at all for START_MS, or more than MOVES moves: call until this talk ends, once, and the report says why. If call does not start
@@ -38,13 +38,13 @@ export type MicReport = {
   mode: (typeof MODES)[number] | 'other';               // his Mic Mode in the Control Center
   muted: boolean; delayMs: number;
 };
-// what the native piece says about the engine that runs. run: a new number for each engine; ears: earbuds are there
-export type Facts = { run: number; road: string; ears: boolean; in: string; out: string; rate: number; channels: number; processing: boolean; mode: string; muted: boolean; delayMs: number };
+// what the native piece says about the engine that runs. run: a new number for each engine
+export type Facts = { run: number; road: string; in: string; out: string; rate: number; channels: number; processing: boolean; mode: string; muted: boolean; delayMs: number };
 export type NativeOpened = Opened & { facts?: Facts };
 export type RoadNative = {
-  open(road: Road): Promise<NativeOpened>;
-  move(road: Road): Promise<NativeOpened>;              // a new engine in the open talk; his microphone's gate and her loudness stay
-  ears(): Promise<boolean>;
+  open(road: Road, buds: boolean): Promise<NativeOpened>;   // buds: her voice must come out of the earbuds; it gives them a moment to be the way out
+  move(road: Road, buds: boolean): Promise<NativeOpened>;   // a new engine in the open talk; his microphone's gate and her loudness stay
+  ears(): Promise<boolean>;                             // before a talk opens: earbuds are connected. Once it is open its way out says it (Facts.out)
   roads(keep: string | null): string | null;            // the text kept on the phone; a text given is kept from now on
 };
 
@@ -72,7 +72,7 @@ export function makeRoads(o: { native: RoadNative; clock: Clock; now: () => numb
   const fall = (why: Fell) => { if (on === 'call' || down) return; down = why; settling?.(); settling = undefined; void step(); };
   // an engine runs: its report
   function took(f: Facts) {
-    run = f.run; ears = f.ears;
+    run = f.run; ears = f.out === 'earbuds';
     dead?.(); dead = on !== 'call' && live !== run ? clock(START_MS, () => { dead = undefined; fall('silent'); }) : undefined;
     if (need()) settle();
     const r = report(f);
@@ -81,7 +81,7 @@ export function makeRoads(o: { native: RoadNative; clock: Clock; now: () => numb
   }
   const move = async (road: Road): Promise<NativeOpened> => {
     on = road; built = ears;
-    try { return await native.move(road); } catch (e) { return { ok: false, why: 'sound', detail: String(e) }; }
+    try { return await native.move(road, built); } catch (e) { return { ok: false, why: 'sound', detail: String(e) }; }
   };
   async function step() {
     if (busy) return;                                   // took() looks again when the move that runs is done
@@ -114,8 +114,8 @@ export function makeRoads(o: { native: RoadNative; clock: Clock; now: () => numb
         on = pick();
       }
       built = ears;
-      let r = await native.open(on).catch((e): NativeOpened => { if (on === 'call') throw e; return { ok: false, why: 'sound', detail: String(e) }; });
-      if (mine === talk && !r.ok && r.why === 'sound' && on !== 'call') { down = 'start'; on = 'call'; r = await native.open(on); }
+      let r = await native.open(on, built).catch((e): NativeOpened => { if (on === 'call') throw e; return { ok: false, why: 'sound', detail: String(e) }; });
+      if (mine === talk && !r.ok && r.why === 'sound' && on !== 'call') { down = 'start'; on = 'call'; r = await native.open(on, built); }
       if (mine !== talk) return r;
       busy = false;
       if (!r.ok || !r.facts) { used = null; return r; }
@@ -135,7 +135,7 @@ export function makeRoads(o: { native: RoadNative; clock: Clock; now: () => numb
     // the phone's sound changed its way. stopped: the engine stopped for it and could not go on by itself
     way({ stopped, ...f }: Facts & { stopped: boolean }) {
       if (!used || f.run < run) return;                 // none, or of an engine that is gone
-      ears = f.ears;
+      ears = f.out === 'earbuds';
       if (stopped) halted = f.run;
       if (busy) return;
       if (need()) return settle();

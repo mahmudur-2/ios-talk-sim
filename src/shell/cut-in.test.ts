@@ -791,6 +791,16 @@ for (const [db, voice] of [[0, LOUD], [20, LOUD / 10], [34, LOUD / 50]] as const
   });
 }
 
+test('a typed line in an open talk teaches nothing about his voice, in the first turn and in a later one', async () => {
+  const w = await world({ clean: false, mic: mic('plain'), roads: ROADS, voice: 0.0004, room: 0.0004 });   // he has said nothing yet: only the room
+  const type = (text: string) => { assert.equal(w.m.send(text), true); w.answer(); };
+  const noise = () => { w.live(1300, 0.004); assert.deepEqual([w.volume(), w.peeks().length], [1, 0], 'a noise in the room made her quiet'); };
+  type('how is the kiln'); noise();
+  w.her({ type: 'done' }); w.her({ type: 'state', state: 'idle' }); w.live(4000, 0.0004);
+  w.her({ type: 'state', state: 'listening' }); w.live(700, 0.0004);
+  type('and the shelf'); noise();
+});
+
 test('the call road weighs his sound as it always did, also when he is quiet', async () => {
   const w = await world({ mic: mic('call'), roads: ROADS, voice: 0.012 });
   w.answer(); w.live(1300); w.live(1000, 0.012);

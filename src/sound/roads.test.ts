@@ -19,16 +19,17 @@ const flush = () => new Promise((r) => setImmediate(r));
 function world(o: { ears?: boolean; kept?: string | null; refuse?: Road[]; studio?: boolean; slow?: boolean } = {}) {
   let t = 0, run = 0, ears = o.ears ?? false, road: Road = 'call', kept = o.kept ?? null, hold: (() => void) | null = null;
   const waits: { at: number; f: () => void; on: boolean }[] = [], calls: string[] = [], on: { [K in keyof NativeEvents]?: NativeEvents[K] } = {}, refuse = o.refuse ?? [];
+  const told: boolean[] = [];   // what the native piece was told about her way out, for each opening and move
   const clock: Clock = (ms, f) => { const w = { at: t + ms, f, on: true }; waits.push(w); return () => { w.on = false; }; };
-  const facts = (): Facts => ({ run, road, ears, in: ears && road !== 'phone' ? 'bluetooth' : 'phone', out: ears ? 'earbuds' : 'speaker', rate: road === 'call' ? 24_000 : 48_000, channels: 1, processing: road === 'call', mode: 'standard', muted: false, delayMs: 12.4 });
+  const facts = (): Facts => ({ run, road, in: ears && road !== 'phone' ? 'bluetooth' : 'phone', out: ears ? 'earbuds' : 'speaker', rate: road === 'call' ? 24_000 : 48_000, channels: 1, processing: road === 'call', mode: 'standard', muted: false, delayMs: 12.4 });
   const start = (r: Road) => {
     if (refuse.includes(r)) return { ok: false, why: 'sound', detail: 'made-up refusal' } as const;
     road = r === 'studio' && !o.studio ? 'plain' : r; run++;
     return { ok: true, out: ears ? 'earbuds' : 'speaker', clean: road === 'call', facts: facts() } as const;
   };
   const native: Native = {
-    async open(r) { calls.push(`open ${r}`); return start(r); },
-    async move(r) { calls.push(`move ${r}`); if (o.slow) await new Promise<void>((go) => { hold = go; }); return start(r); },
+    async open(r, buds) { calls.push(`open ${r}`); told.push(buds); return start(r); },
+    async move(r, buds) { calls.push(`move ${r}`); told.push(buds); if (o.slow) await new Promise<void>((go) => { hold = go; }); return start(r); },
     async ears() { calls.push('ears'); return ears; },
     roads(keep) { if (keep !== null) { kept = keep; calls.push('keep'); } return kept; },
     close() { calls.push('close'); }, mic() {}, play() {}, halt() {}, volume() {}, pause() {}, resume() {},
@@ -39,9 +40,9 @@ function world(o: { ears?: boolean; kept?: string | null; refuse?: Road[]; studi
   const pass = async (ms: number) => {
     for (const end = t + ms; t < end;) { t += 20; for (const w of waits.filter((x) => x.on && x.at <= t)) { w.on = false; w.f(); } await flush(); }
   };
-  return { sound, calls, events, pass, refuse,
+  return { sound, calls, told, out: (lost: boolean) => on.out?.({ out: 'speaker', lost }), events, pass, refuse,
     go: () => hold?.(), kept: () => kept,
-    way: (e: Partial<Facts & { stopped: boolean }> = {}) => { if (e.ears !== undefined) ears = e.ears; on.way?.({ ...facts(), stopped: false, ...e }); },
+    way: (e: { ears?: boolean; stopped?: boolean } = {}) => { ears = e.ears ?? ears; on.way?.({ ...facts(), stopped: e.stopped === true }); },
     first: (live: boolean, muted = false, n = run) => on.first?.({ run: n, live, muted }),
     mics: () => events.flatMap((e) => (e.type === 'mic' ? [e.report] : [])),
     moves: () => calls.filter((c) => c.startsWith('move')),
@@ -103,6 +104,24 @@ test('earbuds come in a talk: one new engine on their road after the changes hav
   w.first(true); w.way(); await w.pass(2 * START_MS);
   assert.deepEqual(w.moves(), ['move plain'], 'its own change of the way made it move again');
   assert.deepEqual(w.mics().map((r) => [r.road, r.out]), [['plain', 'earbuds']]);
+});
+
+test('he chooses the loudspeaker by hand while his earbuds stay connected: call, and it stays there', async () => {
+  const w = world({ ears: true }); await w.open();
+  w.first(true); w.way({ ears: false }); await w.pass(1000);
+  assert.deepEqual([w.moves(), w.mics().at(-1)?.out], [['move call'], 'speaker']);
+  w.way(); await w.pass(2 * START_MS);
+  assert.deepEqual(w.moves(), ['move call']);
+});
+
+test('the native piece is told when her voice must come out of the earbuds, also for the way back to call; never when both ways are call', async () => {
+  const w = world({ ears: true, refuse: ['phone'] }); await w.open({ earbuds: 'phone', speaker: 'call' });
+  assert.deepEqual([w.calls.slice(2), w.told, w.moves()], [['open phone', 'open call'], [true, true], []]);
+  const came = world(); await came.open();
+  came.way({ ears: true }); await came.pass(1000); came.way({ ears: false }); await came.pass(1000);
+  assert.deepEqual([came.moves(), came.told], [['move plain', 'move call'], [false, true, false]]);
+  const never = world({ ears: true }); await never.open({ earbuds: 'call', speaker: 'call' });
+  assert.deepEqual(never.told, [false]);
 });
 
 test('the same road for both ways: other devices still get a new engine; the same devices do not', async () => {
@@ -179,6 +198,14 @@ test('the talk closes while a new engine starts: nothing of it reaches the next 
   assert.deepEqual([w.mics(), w.moves(), w.events], [[], ['move plain'], []]);
 });
 
+test('the earbuds go away while a new engine starts: the talk hears that they are lost, closes, and nothing opens on the loudspeaker', async () => {
+  const w = world({ slow: true, refuse: ['plain'] }), seen: SoundEvent[] = []; await w.open();
+  w.sound.listen((e) => { seen.push(e); if (e.type === 'out' && e.lost) w.sound.close(); });   // as the talk does it
+  w.way({ ears: true }); await w.pass(SETTLE_MS + 40);
+  w.out(true); w.go(); await w.pass(2 * START_MS);
+  assert.deepEqual([w.moves(), seen], [['move plain'], [{ type: 'out', out: 'speaker', lost: true }]]);
+});
+
 test('a voice note opens on call, whatever her roads are, and its changes move nothing', async () => {
   const w = world({ ears: true }), share = shareSound(w.sound), note = share.port('note'), talk = share.port('talk');
   talk.roads?.({ earbuds: 'plain', speaker: 'plain' });
@@ -190,6 +217,6 @@ test('a voice note opens on call, whatever her roads are, and its changes move n
 });
 
 test('a report holds numbers and fixed words only: no name of a device gets through', () => {
-  const r = reportOf({ run: 1, road: 'plain', ears: true, in: "Made-up's Earbuds", out: "Made-up's Earbuds", rate: NaN, channels: 2, processing: false, mode: 'new mode', muted: false, delayMs: 7.6 }, 'plain', null);
+  const r = reportOf({ run: 1, road: 'plain', in: "Made-up's Earbuds", out: "Made-up's Earbuds", rate: NaN, channels: 2, processing: false, mode: 'new mode', muted: false, delayMs: 7.6 }, 'plain', null);
   assert.deepEqual(r, { road: 'plain', asked: 'plain', fell: null, in: 'other', out: 'unknown', rate: 0, channels: 2, processing: false, mode: 'other', muted: false, delayMs: 8 });
 });

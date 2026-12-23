@@ -19,6 +19,12 @@ struct PieceKey: Equatable {
   let seq: Int
 }
 
+// How she plays: silent for him or not, and how loud. A new engine in the middle of a talk takes it from the one before.
+struct Manner {
+  var paused = false
+  var volume: Float = 1
+}
+
 final class Player {
   var ended: (PieceKey) -> Void = { _ in }
   var dropped: (PieceKey, String) -> Void = { _, _ in }
@@ -94,10 +100,13 @@ final class Player {
     node.volume = min(1, max(0, v))
   }
 
-  // A new engine took over in the middle of a talk: as loud as the player before it, and silent for him if that one was.
-  func like(_ before: Player) {
-    paused = before.paused
-    node.volume = before.node.volume
+  // Read it before a halt: that ends a pause.
+  var manner: Manner { Manner(paused: paused, volume: node.volume) }
+
+  // For a player that has played nothing yet.
+  func like(_ m: Manner) {
+    paused = m.paused
+    volume(m.volume)
   }
 
   func pause() {

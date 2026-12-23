@@ -146,11 +146,16 @@ check(onward.contains { $0 != 0 }, "and it sounds after resume")
 
 // 5. a new engine in the middle of a talk: silent for him and as loud as the player before it
 let f = try Rig(), g = try Rig()
-f.queue.sync { f.player.pause(); f.player.volume(0.25) }
-g.queue.sync { g.player.like(f.player) }
+let manner: Manner = f.queue.sync {   // as a move does it: read, then the pieces dropped and the player halted
+  f.player.pause(); f.player.volume(0.25)
+  let m = f.player.manner
+  f.player.dropAll("test"); f.player.halt()
+  return m
+}
+g.queue.sync { g.player.like(manner) }
 g.play(1, pcm(1))
 let waits = try g.render(pieceFrames)
-check(waits.allSatisfy { $0 == 0 }, "a new engine in a pause: her piece waits there too")
+check(manner.paused && waits.allSatisfy { $0 == 0 }, "a new engine in a pause: her piece waits there too")
 g.queue.sync { g.player.resume() }
 let quieter = try g.render(pieceFrames)[2000...].map { abs($0) }.max() ?? 0
 check(quieter > 0 && abs(quieter / full - 0.25) < 0.02, "and then she is as loud as before: \(quieter / full)")
@@ -168,5 +173,14 @@ check((0..<8).map { _ in dead.hear(sound(0, 0)) } == [nil, nil, nil, false, nil,
 check(dead.hear(sound(0, 0.00001)) == true && dead.hear(sound(0, 0)) == nil, "the softest hiss in any channel: there is sound, said once")
 let left = firstChannel(sound(0.5, -0.5), one)
 check(left?.frameLength == 24000 && left!.floatChannelData![0][0] == 0.5 && left!.floatChannelData![0][1] == -0.5, "two channels that would cancel each other: the first one, whole")
+
+// 7. where her voice comes out after a new engine
+check(wayOut(phone: true, buds: true, was: "", now: "earbuds") == .go && wayOut(phone: false, buds: false, was: "speaker", now: "speaker") == .go,
+  "the earbuds, or the loudspeaker as before: she may sound")
+check(wayOut(phone: false, buds: false, was: "earbuds", now: "speaker") == .lost && wayOut(phone: false, buds: true, was: "earbuds", now: "unknown") == .lost,
+  "the earbuds went away during the change: she must not sound")
+check(wayOut(phone: true, buds: true, was: "", now: "speaker") == .again && wayOut(phone: true, buds: true, was: "earbuds", now: "speaker") == .again,
+  "the music link did not come: another road")
+check(wayOut(phone: false, buds: true, was: "", now: "speaker") == .go, "a talk that opens and finds no earbuds after all: the loudspeaker")
 
 print("player-offline: PASS")

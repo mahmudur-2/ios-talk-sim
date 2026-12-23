@@ -1,4 +1,4 @@
-// Two small rules for his sound on a road without Apple's call processing. Plain AVFoundation (no Expo, no session), so the offline test
+// Small rules for the roads of his microphone. Plain AVFoundation (no Expo, no session), so the offline test
 // (modules/sound/test/main.swift) runs this same code on a Mac.
 import AVFoundation
 
@@ -26,6 +26,16 @@ final class FirstSound {
     zeros = 0
     return false
   }
+}
+
+// Where her voice would come out of a new engine. again: it must be the earbuds and their music link did not come (the road phone), so another
+// road is tried; lost: it came out of the earbuds before, and they are gone, so she must not sound at all. was: before the move, "" at the
+// opening; now: the way out once the session is active. Both as PhoneSoundModule.out names them.
+enum WayOut { case go, again, lost }
+func wayOut(phone: Bool, buds: Bool, was: String, now: String) -> WayOut {
+  if now == "earbuds" { return .go }
+  if phone && buds { return .again }
+  return was == "earbuds" ? .lost : .go
 }
 
 // The first channel alone, as a new buffer of `mono` (the same rate, 32-bit float, one channel); nil: it has no such sound.

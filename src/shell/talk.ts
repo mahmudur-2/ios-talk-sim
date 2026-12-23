@@ -526,8 +526,8 @@ export function makeTalk(o: {
         }
       } else if (e.type === 'heard') {
         unheard = null;
-        const road = quieter();
-        if (talk === 'on' && road) own.set(road, learn(own.get(road) ?? 0, sent));
+        const road = quieter();                               // a typed line is heard too: the sound of that turn is the room's, not his voice
+        if (talk === 'on' && road && turnOrigin === 'spoken') own.set(road, learn(own.get(road) ?? 0, sent));
         if (talk === 'on' && typeof e.upTo === 'number' && e.upTo >= 0 && watching()) cutIn?.since(sent.slice(Math.max(0, Math.floor(e.upTo / FRAME_MS) - (sentN - sent.length))));
         sent = [];
         if (e.cut) note = N14;
