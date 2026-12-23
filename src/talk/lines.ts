@@ -35,7 +35,9 @@ export type ToHer =
 // her -> phone (each 'audio' line is followed by one binary frame of 16-bit mono PCM)
 export type FromHer =
   | { type: 'state'; state: HerState; keep?: boolean }
-  | { type: 'heard'; text: string; lineId?: string; cut?: { min?: number; words?: number } }   // cut: the end of his words that she did not get
+  | { type: 'heard'; text: string; lineId?: string; cut?: { min?: number; words?: number }; upTo?: number; again?: boolean }   // cut: the end of his words that she did not get;
+                                                                               // upTo: the ms of his sound of this turn that are in these words (what came after she has not read);
+                                                                               // again: a noise made her drop her answer to these words, and she answers them now
   | { type: 'sentence'; id: number; text: string; filler: boolean; lineId?: string }
   | { type: 'audio'; id: number; seq: number; sampleRate: number }
   | ({ type: 'done'; costUsd?: number; model?: string; engine?: string; lineId?: string; hisLineId?: string; herLineId?: string } & Partial<Counts>)

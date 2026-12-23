@@ -13,6 +13,8 @@
 //   began while she still played is asked about first, and his turn waits for that answer (yours is false until then; ready says it came;
 //   at the latest after stopMs + gapMs + waitMs): her server answers no question once his turn has begun. No answer: it is his.
 //   A sound that was no cut-in, and after which she came to her end within BACK_MS, is his too.
+// - thinkMax (used by the talk): the same limit for his cut-ins while she only thinks, with a count of its own: a man who thinks aloud goes on
+//   five or six times; other voices would else keep her from ever answering.
 // - rowMax (used by the talk): after so many cut-ins in a row, with no answer of hers heard to its end between them, she finishes one.
 // - All of his sound since a little before his first word is kept (KEEP_MS at most), and take() gives it to his turn: his first word first.
 // - No answer in waitMs, or no line to ask on: no words are known, so it is as if her ear had found none: she talks on. Words that come
@@ -22,7 +24,7 @@ import type { Clock } from './talk-line.ts';
 
 export type EarAt = {
   floor: number; echo: number; duckMs: number; duck: number; stopMs: number; gapMs: number; headMs: number;
-  firstMs: number; firstStopMs: number; againMs: number; sureMs: number; waitMs: number; rowMax: number; think: boolean; speaker: boolean;
+  firstMs: number; firstStopMs: number; againMs: number; sureMs: number; waitMs: number; rowMax: number; think: boolean; speaker: boolean; thinkMax?: number;
 };
 export type Say = 'words' | 'back' | 'none' | 'echo';
 const NUMBERS = ['floor', 'echo', 'duckMs', 'duck', 'stopMs', 'gapMs', 'headMs', 'firstMs', 'firstStopMs', 'againMs', 'sureMs', 'waitMs', 'rowMax'] as const;
@@ -40,6 +42,7 @@ export function parseEar(data: string): EarLine | null {
   return { type: 'ear', at: good ? ({ ...e, think: e.think === true, speaker: e.speaker === true } as EarAt) : null };
 }
 
+export const THINK_MAX = 8;                             // thinkMax when her line gives none
 export const FRAME_MS = 20, LEAD_MS = 300, KEEP_MS = 30_000, STUCK_MS = 3_000, MIRROR_MS = 160, BACK_MS = 400, THOUGHT_MS = 3_000, JOIN_MS = 100;
 // how loud 16-bit mono sound is (RMS, 0 to 1)
 export function loudness(pcm: ArrayBuffer, from = 0, samples = Math.floor(pcm.byteLength / 2)) {
@@ -136,6 +139,8 @@ export function makeCutIn(at: EarAt, clock: Clock, hands: Hands) {
   return {
     // 20 ms of his sound that has gone into his turn: only the newest is remembered, in case he goes on right after its end
     past(pcm: ArrayBuffer) { if (state === 'quiet') { kept.push(pcm); lead(); } },
+    // his sound since the end of what she has read of his last turn: he may have gone on already
+    since(frames: ArrayBuffer[]) { if (state !== 'quiet' || free) return; kept = []; for (const f of frames) this.frame(f, 0, 0); },
     // 20 ms of his sound; hers: how loud she plays now (0: not); herMs: how long her voice has sounded in this turn
     frame(pcm: ArrayBuffer, hers: number, herMs: number) {
       heard++;
@@ -180,8 +185,8 @@ export function makeCutIn(at: EarAt, clock: Clock, hands: Hands) {
       if (voice >= at.stopMs && !asks) { pause(); ask(false); }
       else if (voice >= at.sureMs && asks === 1 && !wait) ask(false);
     },
-    // her voice of this turn begins now: never over a sound of his that has begun
-    begins() { if (state === 'sound' && !free && !deaf) pause(); },
+    // her voice of this turn begins now: never over a sound of his that has begun, or that has just ended and that her ear has not explained yet
+    begins() { if (free || deaf) return; if (state === 'sound') pause(); else if (state === 'over' && alone && wait) { pause(); hushed = null; } },
     // her ear's answer to a question; words count also when a newer question is out
     answer(k: number, say: Say) {
       if (state === 'cut' || state === 'quiet' || k > n || k < 1) return;

@@ -10,6 +10,7 @@ import type { Out, ToHer } from '../talk/lines.ts';
 import type { Clock, Connect, LineSocket, Piece } from '../talk/talk-line.ts';
 import { N12, makeTalk } from './talk.ts';
 import type { View } from './talk.ts';
+import type { ThreadView } from './thread.ts';
 
 const EAR: EarAt = { floor: 0.03, echo: 0.1, duckMs: 100, duck: 0.3, stopMs: 500, gapMs: 200, headMs: 1500, firstMs: 1000, firstStopMs: 160, againMs: 320, sureMs: 1000, waitMs: 1200, rowMax: 10, think: true, speaker: false };
 const LOUDSPEAKER = { out: 'speaker', ear: { ...EAR, speaker: true } } as const;   // her line says that the loudspeaker may be used too
@@ -39,6 +40,7 @@ async function world(o: Opt = {}) {
     ...(o.bare ? {} : { volume: (v: number) => { volume = v; }, pause: () => { paused = true; }, resume: () => { paused = false; } }),
     awake: (x) => { lit = x; lits.push(x); },
   };
+  let onThread: (v: ThreadView) => void = () => {};
   let onSent: (j: ToHer) => void = () => {};
   const sockets: Sock[] = [], views: View[] = [];
   const connect: Connect = () => {
@@ -47,7 +49,7 @@ async function world(o: Opt = {}) {
     sockets.push(s);
     return s;
   };
-  const m = makeTalk({ door: { address: 'https://door.example', clientId: 'made-up-id.access', clientSecret: 'made-up-secret' }, connect, sound, outside: { take: () => false, listen: () => () => {} }, show: (v) => views.push(v), clock, now: () => now, ...(o.behind ? { behind: true } : {}) });
+  const m = makeTalk({ door: { address: 'https://door.example', clientId: 'made-up-id.access', clientSecret: 'made-up-secret' }, connect, sound, outside: { take: () => false, listen: () => () => {} }, show: (v) => views.push(v), onThread: (v) => onThread(v), clock, now: () => now, ...(o.behind ? { behind: true } : {}) });
   const last = () => sockets.at(-1)!, her = (j: object) => last().onmessage?.({ data: JSON.stringify(j) });
   const up = (ear: EarAt | null = o.ear === undefined ? EAR : o.ear) => { last().onopen?.(); her({ type: 'line', hold: true, stopCall: true, ...(ear ? { liveEar: ear } : {}) }); };
   let marks = 0, frames = true, echo = 0;
@@ -80,6 +82,7 @@ async function world(o: Opt = {}) {
   onSent = server;
   const w = {
     real: (f: (short: boolean) => Say) => { ear = f; listens = false; },
+    thread: (f: (v: ThreadView) => void) => { onThread = f; },
     m, sockets, live, her, piece, up, last, played, heard, sounding, peeks, views,
     volume: () => volume, mic: () => mic, lit: () => lit, lits, sound: (e: SoundEvent) => on?.(e), now: () => now, echo: (x: number) => { echo = x; }, mute: () => { frames = false; },
     sent: (type: string) => sockets.flatMap((s) => s.sent).filter((j) => j.type === type),
@@ -285,6 +288,75 @@ test('a short piece of his thought while she thinks, and her ear needs 0.3 s for
   v.live(40); const [a, b] = v.live(240, LOUD); v.live(300); v.say('none'); v.live(100); v.live(560, LOUD); v.say('words');
   v.her({ type: 'done' }); v.her({ type: 'state', state: 'listening' }); v.live(100, LOUD);
   assert.ok(range(a, b).every((x) => v.turnFrames().includes(x)));
+});
+
+// Her real server ends his turn at an end mark, reads his words, and only then says heard and thinking: what he says from the mark on it never
+// reads. upTo (in heard): the ms of his sound of this turn that are in his words.
+test('he goes on after a pause of 0.3, 0.7 or 1.1 s, right across the end of his turn, her heard and her thinking: every frame of it is in his next turn, once and in order', async () => {
+  for (const out of ['earbuds', 'speaker'] as Out[]) for (const gap of [300, 700, 1100]) for (const late of [100, 300]) {
+    const w = await world({ out }), what = `${out}, ${gap} ms, heard ${late} ms into it`;                       // 0.4 s of speech and 0.3 s of quiet are behind him
+    if (gap > 300) w.live(gap - 300);
+    const [a] = w.live(late, LOUD);
+    w.her({ type: 'heard', text: 'how is the kiln', upTo: 600 });
+    w.live(60, LOUD);                                         // the road between two lines of hers
+    assert.equal(w.mic(), true, `${what}: the microphone shut`);
+    w.her({ type: 'state', state: 'thinking' });
+    const [, b] = w.live(700, LOUD);
+    assert.ok(w.peeks().length > 0, `${what}: nothing asked`);
+    w.say('words');
+    w.her({ type: 'done' }); w.live(80, LOUD); w.her({ type: 'state', state: 'listening' });
+    const [, c] = w.live(200, LOUD), got = w.turnFrames();
+    assert.deepEqual(got.filter((x) => x >= a), range(a, c), `${what}: lost, doubled or out of order (${b})`);
+    assert.ok(got.length - (c - a + 1) <= 15, `${what}: more than 0.3 s in front`);
+    assert.ok(got.every((x) => x > 30), `${what}: sound that she has read already`);
+  }
+});
+
+test('nothing after his pause: her heard with upTo changes nothing; no question, and she answers', async () => {
+  const w = await world();
+  w.live(600); w.her({ type: 'heard', text: 'how is the kiln', upTo: 600 }); w.her({ type: 'state', state: 'thinking' }); w.live(600);
+  assert.deepEqual([w.peeks().length, w.sent('stop').length], [0, 0]);
+});
+
+test('his short sound ended 0.2 s ago and her ear has not said what it was when her voice comes: she waits for that, also on the loudspeaker', async () => {
+  for (const out of ['earbuds', 'speaker'] as Out[]) for (const say of ['words', 'none', 'back'] as Say[]) {
+    const w = await world({ out }), what = `${out}, ${say}`;
+    w.think(); w.live(300); const [a, b] = w.live(140, LOUD); w.live(220);
+    assert.equal(w.peeks().length, 1, what);
+    w.her({ type: 'sentence', id: 1, text: 'Two pots are left.', filler: false }); w.her({ type: 'state', state: 'speaking' }); for (let i = 1; i <= 8; i++) w.piece(1, i);
+    w.live(400);
+    assert.deepEqual([w.heard.length, w.mic()], [0, true], `${what}: she began before the answer`);
+    w.say(say); w.live(40);
+    assert.equal(w.sounding(), say !== 'words', what);
+    if (say !== 'words') { w.live(2100); assert.deepEqual(w.played, whole.slice(0, 8), what); continue; }
+    w.her({ type: 'done' }); w.her({ type: 'state', state: 'listening' }); w.live(100);
+    assert.ok(range(a, b).every((x) => w.turnFrames().includes(x)), what);
+  }
+});
+
+test('other voices while she thinks: after thinkMax cuts with no word of hers between them she answers; six pieces of a thought are never too many; her voice starts the count anew', async () => {
+  for (const out of ['earbuds', 'speaker'] as Out[]) {
+    const w = await world({ out, ear: { ...EAR, rowMax: 2 } });
+    const cut = () => { w.think(); w.live(300); const n = w.peeks().length; w.live(560, LOUD); if (w.peeks().length === n) return false; w.say('words'); w.her({ type: 'done' }); w.her({ type: 'state', state: 'listening' }); w.live(300, LOUD); w.live(300); return true; };
+    for (let i = 1; i <= 8; i++) assert.equal(cut(), true, `${out}: piece ${i} of his thought is not heard`);
+    assert.equal(cut(), false, `${out}: no end to it`);
+    w.her({ type: 'sentence', id: 1, text: 'Two pots are left.', filler: false }); w.her({ type: 'state', state: 'speaking' }); for (let i = 1; i <= 8; i++) w.piece(1, i);
+    w.her({ type: 'done' }); w.her({ type: 'state', state: 'idle' }); w.live(2100);
+    assert.deepEqual(w.played, whole.slice(0, 8), out);
+    w.her({ type: 'state', state: 'listening' }); w.live(300, LOUD); w.live(300);
+    assert.equal(cut(), true, `${out}: the count did not start anew`);
+  }
+});
+
+test('a noise made her drop her answer, and she answers what he had said: his words stand once in the thread', async () => {
+  const w = await world(), t: string[][] = [];
+  w.thread((v) => t.push(v.items.map((x) => x.text)));
+  w.think(); w.live(300); w.live(560, LOUD); w.say('words'); w.her({ type: 'done' }); w.her({ type: 'state', state: 'listening' }); w.live(1500);
+  w.her({ type: 'heard', text: 'how is the kiln', again: true }); w.her({ type: 'state', state: 'thinking' });
+  w.her({ type: 'sentence', id: 1, text: 'Two pots are left.', filler: false }); w.her({ type: 'state', state: 'speaking' }); for (let i = 1; i <= 8; i++) w.piece(1, i);
+  w.live(300);
+  assert.ok(w.sounding());
+  assert.deepEqual(t.at(-1), ['how is the kiln', 'Two pots are left.']);
 });
 
 test('a short sound in her first second: silent at once, and after 0.32 s of quiet she says that line again from its start', async () => {

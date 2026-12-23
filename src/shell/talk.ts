@@ -19,7 +19,7 @@ import type { Sound, SoundEvent } from '../sound/port.ts';
 import { MAX_FRAME, MAX_TEXT } from '../talk/lines.ts';
 import type { ErrorCode, Out } from '../talk/lines.ts';
 import type { NeedFromHer, NeedToHer } from '../talk/needs.ts';
-import { loudest, makeCutIn } from '../talk/cut-in.ts';
+import { FRAME_MS, THINK_MAX, loudest, makeCutIn } from '../talk/cut-in.ts';
 import type { CutIn, EarAt } from '../talk/cut-in.ts';
 import { FIRST_WAIT_MS, MAX_WAIT_MS, makeTalkLine, realClock } from '../talk/talk-line.ts';
 import type { Clock, Connect, Piece, TalkEvent } from '../talk/talk-line.ts';
@@ -29,6 +29,7 @@ import { FIRST_WAY_BACK, HISTORY_PAGE, applyWipe, callWayBack, isProvisionalLive
 import type { ThreadItem, ThreadView, TurnOrigin, WayBackFetch, WayBackState } from './thread.ts';
 
 export const RATE = 16_000;          // his sound: 16 kHz (the sound port)
+export const SENT_MS = 10_000;       // of his sound that went to her this much is kept until she says what she read: the end rule (3 s at most) and her reading
 export const PATIENCE_MS = 30_000;   // T11 c
 
 // the words of the notes (N1 to N6 and N11 are the words of her own page)
@@ -93,6 +94,7 @@ export function makeTalk(o: {
   const wipedIds = new Set<string>();
   let liveSeq = 0, turnOrigin: TurnOrigin = 'spoken';
   let turnHisId: string | null = null, turnHerId: string | null = null;
+  let turnBefore: string | null = null;   // his line of the turn before
   let lastHisId: string | null = null, lastHerId: string | null = null;
   let unSound: (() => void) | null = null;
 
@@ -101,19 +103,22 @@ export function makeTalk(o: {
   // plays began; heldAt: since when she is silent, where she was (null: she is not); firstAt: when her voice began in this turn
   // newer: the numbers of a new line that wait until his turn has taken his sound (undefined: none wait)
   let cutIn: CutIn | null = null, newer: EarAt | null | undefined, clean = false, linked = false, cutTurn = false, spoke = false;   // spoke: her voice came right before this turn of his
+  let sent: ArrayBuffer[] = [], sentN = 0;                    // his sound of this turn that went to her: the newest SENT_MS of it, and how many frames in all
   let take: Piece[] = [], headAt = 0, heldAt: number | null = null, firstAt: number | null = null;
   const loud = new WeakMap<Piece, number>();
   const lengthMs = (p: Piece) => (1000 * p.pcm.byteLength) / 2 / p.sampleRate;
   const hers = () => playing.some((p) => p.id > 0);
   const apart = () => out === 'earbuds' || (clean && speakerToo);   // her voice may play while he is heard
-  const still = () => clean && thinkToo && (heldAt !== null || (turn === 'on' && firstAt === null && (screen.state === 'thinking' || screen.state === 'speaking') && !playing.length));   // nothing of hers sounds: she is silent for him (also when her turn is over already), or she thinks
+  const thinks = () => screen.state === 'thinking' || (screen.state === 'listening' && !line.hearing());   // from the end of her listening on, also before her line says it
+  const still = () => clean && thinkToo && (heldAt !== null || (turn === 'on' && firstAt === null && (thinks() || screen.state === 'speaking') && !playing.length));   // nothing of hers sounds: she is silent for him (also when her turn is over already), or she thinks
   const watching = () => talk === 'on' && !!cutIn && !!o.sound.pause && (clean || out === 'earbuds') &&
     (cutIn.has() || ((front || o.behind === true) && (apart() ?
-      (row < rowMax && (hers() || (turn === 'on' && (screen.state === 'speaking' || (screen.state === 'thinking' && thinkToo))))) ||
+      (row < rowMax && (hers() || (turn === 'on' && screen.state === 'speaking'))) ||
+      (thinkRow < thinkMax && thinkToo && turn === 'on' && !hers() && thinks()) ||
       (turns > 0 && !hers() && (turn === 'asked' || turn === 'none'))   // between her turn and his
-      : row < rowMax && still())));
-  let thinkToo = false, speakerToo = false, row = 0, rowMax = 0;   // row: his cut-ins since she last came to the end of an answer (or his tap)
-  const tune = (at: EarAt | null) => { cutIn?.reset(); cutIn = at ? makeCutIn(at, clock, hands) : null; thinkToo = at?.think === true; speakerToo = at?.speaker === true; rowMax = at?.rowMax ?? 0; newer = undefined; };
+      : thinkRow < thinkMax && still())));
+  let thinkToo = false, speakerToo = false, row = 0, rowMax = 0, thinkRow = 0, thinkMax = 0;   // thinkRow: those while she only thought, since her voice last sounded. row: his cut-ins since she last came to the end of an answer (or his tap)
+  const tune = (at: EarAt | null) => { cutIn?.reset(); cutIn = at ? makeCutIn(at, clock, hands) : null; thinkToo = at?.think === true; speakerToo = at?.speaker === true; rowMax = at?.rowMax ?? 0; thinkMax = at?.thinkMax ?? THINK_MAX; newer = undefined; };
   // where she is: the sentence that plays and the ms of it that have sounded
   const where = () => {
     const p = playing[0] ?? take.at(-1);                        // nothing plays: she is at the end of what she said last
@@ -149,20 +154,27 @@ export function makeTalk(o: {
       halt();
       if (!mine()) line.hush(cut);
       else if (line.stop(cut)) turn = 'stopped';
-      if ((at?.ms ?? 0) > 0) row++;                           // only over her voice: a pause in the middle of his own thought is no cut-in of that kind
+      if ((at?.ms ?? 0) > 0) { row++; thinkRow = 0; } else thinkRow++;   // over her voice, or in a pause in the middle of his own thought
       linked = true;                                          // his turn follows on this line: her server ties the two together
       screen = { ...screen, state: 'idle' };
       settle();
     },
   };
 
+  // 20 ms of his sound into his turn
+  const say = (pcm: ArrayBuffer) => {
+    if (!line.frame(pcm)) return false;
+    sentN++; sent.push(pcm);
+    if (sent.length > SENT_MS / FRAME_MS) sent.shift();
+    return true;
+  };
   const onSound = (e: SoundEvent) => {
     if (talk !== 'on') return;
     if (e.type === 'frame') {
       const w = watching();
       if (mic && !w && !line.hearing()) return settle();        // she talks again, from the loudspeaker: the microphone shuts
       if (w) { const p = playing[0]; cutIn!.frame(e.pcm, p ? loud.get(p) ?? 0 : 0, firstAt === null ? 0 : now() - firstAt); }
-      else if (line.frame(e.pcm)) cutIn?.past(e.pcm);
+      else if (say(e.pcm)) cutIn?.past(e.pcm);
       return;
     }
     if (e.type === 'taken') return close(N8);
@@ -221,7 +233,7 @@ export function makeTalk(o: {
     if (talk === 'on' && turn === 'none' && !playing.length && !retry && (cutIn?.yours() ?? true) &&
       line.start({ mode: 'here', timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, out, ear: 'keyboard', rate: RATE, cutIn: linked && !!cutIn?.has() })) {
       turn = 'asked';
-      if (!linked && firstAt !== null) row = 0;                 // her answer before this one was heard to its end
+      if (!linked && firstAt !== null) row = thinkRow = 0;                 // her answer before this one was heard to its end
       spoke = firstAt !== null;
       cutTurn = !!cutIn?.has(); linked = false; firstAt = null; take = [];
       turnOrigin = 'spoken';
@@ -289,7 +301,7 @@ export function makeTalk(o: {
       draw();
       return;
     }
-    talk = 'on'; out = r.out; clean = r.clean === true; turns = 0; busy = 0; row = 0;
+    talk = 'on'; out = r.out; clean = r.clean === true; turns = 0; busy = 0; row = thinkRow = 0;
     o.sound.awake?.(true);                                    // a locked screen would shut the microphone for his cut-in
     unSound?.();
     unSound = o.sound.listen(onSound);
@@ -478,9 +490,10 @@ export function makeTalk(o: {
       screen = step(screen, e);
       if (e.type === 'state' && e.state === 'listening' && turn === 'asked') {
         turn = 'on'; if (talk === 'on') turns++; busy = 0; note = '';
-        if (talk === 'on') { const his = cutIn?.take() ?? []; if (his.length && spoke) cutTurn = true; his.forEach((pcm) => line.frame(pcm)); if (newer !== undefined) tune(newer); }   // his cut-in, or a sound that began before his turn: from its first word
+        if (talk === 'on') { const his = cutIn?.take() ?? []; if (his.length && spoke) cutTurn = true; sent = []; sentN = 0; his.forEach(say); if (newer !== undefined) tune(newer); }   // his cut-in, or a sound that began before his turn: from its first word
         turnHisId = null;
         turnHerId = null;
+        turnBefore = lastHisId ?? turnBefore;
         lastHisId = null;
         lastHerId = null;
         if (pending !== null) {
@@ -497,9 +510,11 @@ export function makeTalk(o: {
         }
       } else if (e.type === 'heard') {
         unheard = null;
+        if (talk === 'on' && typeof e.upTo === 'number' && e.upTo >= 0 && watching()) cutIn?.since(sent.slice(Math.max(0, Math.floor(e.upTo / FRAME_MS) - (sentN - sent.length))));
+        sent = [];
         if (e.cut) note = N14;
         const serverId = typeof e.lineId === 'string' && e.lineId ? e.lineId : null;
-        const id = serverId ?? `live-${++liveSeq}`;
+        const id = serverId ?? ((e.again && turnBefore) || `live-${++liveSeq}`);   // again: his words stand in the thread already
         if (wipedIds.has(id)) {
           screen = { ...screen, his: '' };
           turnHisId = null;
