@@ -6,6 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Sound, SoundEvent } from '../sound/port.ts';
 import type { EarAt, Say } from '../talk/cut-in.ts';
+import { THINK_MAX } from '../talk/cut-in.ts';
 import type { Out, ToHer } from '../talk/lines.ts';
 import type { Clock, Connect, LineSocket, Piece } from '../talk/talk-line.ts';
 import { N12, makeTalk } from './talk.ts';
@@ -346,6 +347,65 @@ test('other voices while she thinks: after thinkMax cuts with no word of hers be
     w.her({ type: 'state', state: 'listening' }); w.live(300, LOUD); w.live(300);
     assert.equal(cut(), true, `${out}: the count did not start anew`);
   }
+});
+
+test('a television that cuts her off now over her voice, now while she thinks: the turns of both come to an end (rowMax and thinkMax), and only an answer played to its end starts the counts anew; the talk goes on', async () => {
+  for (const out of ['earbuds', 'speaker'] as Out[]) {
+    const w = await world({ out, ear: { ...EAR, speaker: true } });
+    const next = () => { w.her({ type: 'done' }); w.her({ type: 'state', state: 'listening' }); w.live(300, LOUD); w.live(300); };
+    const cut = (over: boolean) => {
+      if (over) { w.answer(); w.live(1200); } else { w.think(); w.live(300); }
+      const n = w.peeks().length; w.live(560, LOUD);
+      if (w.peeks().length === n) return false;
+      w.say('words'); next(); return true;
+    };
+    const rest = () => { if (!w.sounding()) { w.her({ type: 'sentence', id: 1, text: 'Two pots are left.', filler: false }); w.her({ type: 'state', state: 'speaking' }); for (let i = 1; i <= 8; i++) w.piece(1, i); } w.her({ type: 'done' }); w.live(3500); w.her({ type: 'state', state: 'listening' }); w.live(300, LOUD); w.live(300); };
+    let cuts = 0;
+    for (let i = 1; i <= 7; i++) { assert.equal(cut(false), true); cuts++; }
+    assert.equal(cut(true), true, 'over her voice'); cuts++;
+    assert.equal(cut(false), true, `${out}: cut ${cuts + 1}`); cuts++;      // the eighth while she thinks
+    assert.equal(cut(false), false, `${out}: her voice that he did not let finish started the count anew`);
+    assert.equal(w.sent('stop').length, cuts);
+    rest();
+    assert.equal(w.views.at(-1)!.state !== 'idle' && w.mic(), true, `${out}: the talk ended`);
+    for (let i = 1; i <= 3; i++) assert.equal(cut(i % 2 === 0), true, `${out}: the count did not start anew after a whole answer`);
+  }
+});
+
+test('a television that never stops talking: eight cuts while she thinks, one over her voice, and so on: at most rowMax + thinkMax paid turns before she says one answer to its end', async () => {
+  const w = await world({ ear: { ...EAR, speaker: true } });
+  let cuts = 0, whole = false;
+  for (let turn = 1; turn <= 120 && !whole; turn++) {
+    w.think();
+    const before = w.played.length, over = turn % 9 === 0, stops = w.sent('stop').length;
+    const talks = () => { const n = w.peeks().length; w.live(560, LOUD); if (w.peeks().length > n && w.sent('stop').length === stops) w.say('words'); };
+    if (!over) talks();
+    if (w.sent('stop').length === stops) {                    // she may answer; the television talks on over all of it
+      w.her({ type: 'sentence', id: 1, text: 'Two pots are left.', filler: false }); w.her({ type: 'state', state: 'speaking' }); for (let i = 1; i <= 8; i++) w.piece(1, i);
+      w.live(1100);
+      for (let i = 0; i < 6 && w.sent('stop').length === stops; i++) { talks(); w.live(300); }
+      whole = w.sent('stop').length === stops && w.played.length - before === 8;
+    }
+    cuts = w.sent('stop').length;
+    w.her({ type: 'done' }); w.her({ type: 'state', state: 'listening' }); w.live(300, LOUD); w.live(300);
+  }
+  assert.equal(whole, true, 'she never got to say an answer');
+  assert.equal(cuts, EAR.rowMax + THINK_MAX);
+});
+
+test('nothing of his sound stays in memory after End, an error of hers, a call, or a line that dropped', async () => {
+  const over: [string, (w: World) => void][] = [['End', (w) => w.m.end()], ['her error', (w) => w.her({ type: 'error', code: 'ears' })], ['a call', (w) => w.sound({ type: 'taken' })], ['the app closes', (w) => w.m.close()], ['the line dropped', (w) => w.last().onclose?.()]];
+  for (const [name, end] of over) {
+    const w = await world();                                  // he has spoken 0.4 s in this turn
+    assert.ok(w.m.holds() > 0, name);
+    end(w); await flush();
+    assert.equal(w.m.holds(), 0, name);
+  }
+  const w = await world();                                    // the line drops while he has the floor: his sound waits for the next line, and goes when the talk ends
+  w.answer(); w.live(1200); w.live(560, LOUD); w.last().onclose?.();
+  assert.ok(w.m.holds() > 0);
+  w.live(31_000);
+  assert.equal(w.m.holds(), 0, '30 s with no line');
 });
 
 test('a noise made her drop her answer, and she answers what he had said: his words stand once in the thread', async () => {

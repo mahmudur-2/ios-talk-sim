@@ -117,7 +117,7 @@ export function makeTalk(o: {
       (thinkRow < thinkMax && thinkToo && turn === 'on' && !hers() && thinks()) ||
       (turns > 0 && !hers() && (turn === 'asked' || turn === 'none'))   // between her turn and his
       : thinkRow < thinkMax && still())));
-  let thinkToo = false, speakerToo = false, row = 0, rowMax = 0, thinkRow = 0, thinkMax = 0;   // thinkRow: those while she only thought, since her voice last sounded. row: his cut-ins since she last came to the end of an answer (or his tap)
+  let thinkToo = false, speakerToo = false, row = 0, rowMax = 0, thinkRow = 0, thinkMax = 0;   // row: his cut-ins over her voice, thinkRow: those while she only thought; both since an answer of hers last played to its end (row also since his tap)
   const tune = (at: EarAt | null) => { cutIn?.reset(); cutIn = at ? makeCutIn(at, clock, hands) : null; thinkToo = at?.think === true; speakerToo = at?.speaker === true; rowMax = at?.rowMax ?? 0; thinkMax = at?.thinkMax ?? THINK_MAX; newer = undefined; };
   // where she is: the sentence that plays and the ms of it that have sounded
   const where = () => {
@@ -154,7 +154,7 @@ export function makeTalk(o: {
       halt();
       if (!mine()) line.hush(cut);
       else if (line.stop(cut)) turn = 'stopped';
-      if ((at?.ms ?? 0) > 0) { row++; thinkRow = 0; } else thinkRow++;   // over her voice, or in a pause in the middle of his own thought
+      if ((at?.ms ?? 0) > 0) row++; else thinkRow++;   // over her voice, or in a pause in the middle of his own thought
       linked = true;                                          // his turn follows on this line: her server ties the two together
       screen = { ...screen, state: 'idle' };
       settle();
@@ -277,6 +277,7 @@ export function makeTalk(o: {
   function close(n: string) {
     if (talk === 'off') return;
     if (mine() && line.stop()) turn = 'stopped';
+    sent = []; sentN = 0;
     if (talk === 'on') { unSound?.(); unSound = null; cutIn?.reset(); playing = []; take = []; heldAt = null; firstAt = null; linked = cutTurn = false; o.sound.awake?.(false); o.sound.close(); }   // an open that has not come back yet is closed when it comes (open)
     talk = 'off'; note = n; mic = false;
     retry?.(); retry = undefined;
@@ -478,7 +479,7 @@ export function makeTalk(o: {
       if (loadingHistory) { loadingHistory = false; drawThread(); }
       if (shutOut !== null) shutOut++;
       doorNote = shutOut !== null && e.refused ? N18 : (shutOut ?? 0) > 1 || (e.retryMs === null && !shut && !e.opened) ? N17 : '';
-      linked = false; firstAt = null;
+      linked = false; firstAt = null; sent = []; sentN = 0;
       if (talk !== 'on') tune(null);
       if (talk === 'on') { halt(); if (cutIn?.hold()) newer = null; else tune(null); note = doorNote || N7; }
       else if (pending !== null) note = doorNote || N7;
@@ -627,6 +628,7 @@ export function makeTalk(o: {
     // send a needs-protocol frame (e.g., yes/no/history/dropped) over the same /companion/voice line
     sendNeed: (j: NeedToHer) => line.need(j),
     isVoiceOpen: () => talk !== 'off',
+    holds: () => sent.length + (cutIn?.holds() ?? 0),            // frames of his sound in memory: none once the talk is over
     // append or update an in-memory thread entry (e.g., a tossed job or its returned result)
     appendItem(item: ThreadItem) {
       if (wipedIds.has(item.id)) return;

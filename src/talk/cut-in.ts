@@ -225,6 +225,7 @@ export function makeCutIn(at: EarAt, clock: Clock, hands: Hands) {
     // as at the start, her voice too; only the echo's share stays
     reset() { gone = word = null; forget(); check?.(); check = null; guard?.(); guard = undefined; if (ducked) hands.volume(1); if (paused) hands.resume(); kept = []; state = 'quiet'; voice = quiet = asks = 0; long = deaf = first = ducked = paused = free = suspect = false; hushed = null; back = -BACK_MS; },
     has: () => state === 'cut',
+    holds: () => kept.length + (gone?.all.length ?? 0) + (word?.all.length ?? 0),   // frames of his sound in memory
   };
 }
 export type CutIn = ReturnType<typeof makeCutIn>;
