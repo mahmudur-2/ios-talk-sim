@@ -64,7 +64,7 @@ test('keep: only a green run whose commit also has a green newest ios-sim run (t
 
 test('the first steps of ios-sim after npm ci are the types, the app tests and the player test: a red one stops the run before the long build', () => {
   const yml = fs.readFileSync(path.join(import.meta.dirname, '..', '.github', 'workflows', 'ios-sim.yml'), 'utf8').replaceAll('\r\n', '\n');
-  const at = ['run: npm ci\n', 'run: npx tsc --noEmit\n', 'run: npm test\n', 'swiftc -O modules/sound/ios/Player.swift modules/sound/test/main.swift', 'run: npx expo prebuild'].map((x) => { assert.equal(yml.split(x).length, 2, x); return yml.indexOf(x); });
+  const at = ['run: npm ci\n', 'run: npx tsc --noEmit\n', 'run: npm test\n', 'swiftc -O modules/sound/ios/Player.swift modules/sound/ios/SoundIn.swift modules/sound/test/main.swift', 'run: npx expo prebuild'].map((x) => { assert.equal(yml.split(x).length, 2, x); return yml.indexOf(x); });
   assert.deepEqual(at, [...at].sort((a, b) => a - b));
   assert.ok(!/continue-on-error|if:/.test(yml.slice(at[0], at[4])), 'a red one would not stop the run');
 });

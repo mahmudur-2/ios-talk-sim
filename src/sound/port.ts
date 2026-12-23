@@ -1,17 +1,20 @@
 // src/sound/port.ts: the one door between the talk and the phone's sound. Types only.
 import type { Out } from '../talk/lines.ts';
 import type { Piece } from '../talk/talk-line.ts';
+import type { MicReport, Roads } from './roads.ts';
 
 export type SoundEvent =
   | { type: 'frame'; pcm: ArrayBuffer }                                       // 20 ms of his sound: 640 bytes, 16 kHz, 16 bit, mono, little-endian; only while the mic is on
   | { type: 'ended'; turn: number; id: number; seq: number }                  // this piece has played to its end
   | { type: 'dropped'; turn: number; id: number; seq: number; why: string }   // this piece could not be played; it gets no `ended`
   | { type: 'out'; out: Out; lost: boolean }                                  // the way out changed; lost: the earbuds went away
+  | { type: 'mic'; report: MicReport }                                        // the microphone runs another way now (roads.ts); the first report comes with open()
   | { type: 'taken' };                                                        // a call or another app took the sound
 // clean: Apple's voice processing runs, so the microphone does not hear her own voice from the loudspeaker
-export type Opened = { ok: true; out: Out; clean?: boolean } | { ok: false; why: 'microphone' | 'sound' | 'busy'; detail: string };
+export type Opened = { ok: true; out: Out; clean?: boolean; mic?: MicReport } | { ok: false; why: 'microphone' | 'sound' | 'busy'; detail: string };
 export type Sound = {
-  open(): Promise<Opened>;                          // a talk opens: the session and the engine on. Called only while the app is in front
+  open(hers?: boolean): Promise<Opened>;            // a talk opens: the session and the engine on. Called only while the app is in front. hers: a talk with her, on her roads
+  roads?(r: Roads | null): void;                    // her line's word on the roads of his microphone (null: she gave none)
   close(): void;                                    // the talk closes: frames off, queue empty, engine off, session given back. Safe to call twice
   mic(on: boolean): void;                           // frames come while on; the engine runs for the whole talk either way
   play(p: Piece): void;                             // behind the pieces that wait; a piece that follows another joins it with no gap

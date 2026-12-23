@@ -1,5 +1,6 @@
 // The lines of her talk line (/companion/voice, her contract "Voice socket" and "The door contract"), as types, with its limits.
 // Wire shapes only: no logic here.
+import type { MicReport } from '../sound/roads.ts';
 
 export const PROTOCOL = 'ae-voice';
 export const MAX_FRAME = 64 * 1024;   // a frame of 64 KiB at most (a bigger one closes the socket, code 1009)
@@ -30,6 +31,7 @@ export type ToHer =
   | ({ type: 'stop'; played: number } & Partial<Cut>)                                           // his stop; played: her last sentence that his phone played (0: none).
                                                                                // A stop with no `played` is a line that dropped, to her: no done follows it
   | { type: 'played'; id: number }
+  | ({ type: 'mic' } & MicReport)                                              // how his microphone runs: after a talk opens and after each change of it; only to a line that gave micRoads
   | { type: 'peek'; n: number; short: boolean; at?: Where };                               // what is this sound of his? One binary frame follows (cut-in.ts)
 
 // her -> phone (each 'audio' line is followed by one binary frame of 16-bit mono PCM)

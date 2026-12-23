@@ -1,6 +1,7 @@
 // The offline test of her player (unit B2, check S 2): Player.swift, the app's own scheduling code, on a Mac with no sound
 // device. AVAudioEngine renders offline (manual rendering); 4 pieces of a made-up tone go through the player.
-//   swiftc modules/sound/ios/Player.swift modules/sound/test/main.swift -o player-offline && ./player-offline
+// Then the two rules for his sound (SoundIn.swift), and her loudness and pause on a new engine.
+//   swiftc modules/sound/ios/Player.swift modules/sound/ios/SoundIn.swift modules/sound/test/main.swift -o player-offline && ./player-offline
 // Each check prints one line "player-offline ok: ..." or "player-offline FAIL: ..." (then exit 1); the last line is
 // "player-offline: PASS".
 import AVFoundation
@@ -142,5 +143,30 @@ check(still.allSatisfy { $0 == 0 }, "the sound changed its way in a pause: the n
 e.queue.sync { e.player.resume() }
 let onward = try e.render(pieceFrames)
 check(onward.contains { $0 != 0 }, "and it sounds after resume")
+
+// 5. a new engine in the middle of a talk: silent for him and as loud as the player before it
+let f = try Rig(), g = try Rig()
+f.queue.sync { f.player.pause(); f.player.volume(0.25) }
+g.queue.sync { g.player.like(f.player) }
+g.play(1, pcm(1))
+let waits = try g.render(pieceFrames)
+check(waits.allSatisfy { $0 == 0 }, "a new engine in a pause: her piece waits there too")
+g.queue.sync { g.player.resume() }
+let quieter = try g.render(pieceFrames)[2000...].map { abs($0) }.max() ?? 0
+check(quieter > 0 && abs(quieter / full - 0.25) < 0.02, "and then she is as loud as before: \(quieter / full)")
+
+// 6. his sound on a road without call processing: is there any, and the first of two channels
+let two = AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 2)!, one = AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 1)!
+func sound(_ left: Float, _ right: Float) -> AVAudioPCMBuffer {   // 0.5 s
+  let b = AVAudioPCMBuffer(pcmFormat: two, frameCapacity: 24000)!
+  b.frameLength = 24000
+  for i in 0..<24000 { b.floatChannelData![0][i] = i % 2 == 0 ? left : -left; b.floatChannelData![1][i] = i % 2 == 0 ? right : -right }
+  return b
+}
+let dead = FirstSound(limit: 2)
+check((0..<8).map { _ in dead.hear(sound(0, 0)) } == [nil, nil, nil, false, nil, nil, nil, false], "only zeros: said after 2 s, and after 2 s more")
+check(dead.hear(sound(0, 0.00001)) == true && dead.hear(sound(0, 0)) == nil, "the softest hiss in any channel: there is sound, said once")
+let left = firstChannel(sound(0.5, -0.5), one)
+check(left?.frameLength == 24000 && left!.floatChannelData![0][0] == 0.5 && left!.floatChannelData![0][1] == -0.5, "two channels that would cancel each other: the first one, whole")
 
 print("player-offline: PASS")

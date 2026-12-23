@@ -16,7 +16,10 @@ function fakeNative(opened: Opened | Error = { ok: true, out: 'speaker' }) {
   const on: { [K in keyof NativeEvents]?: NativeEvents[K] } = {};
   let throwOnPlay = false;
   const native: Native = {
-    async open() { calls.push('open'); if (opened instanceof Error) throw opened; return opened; },
+    async open(road) { calls.push(road === 'call' ? 'open' : `open ${road}`); if (opened instanceof Error) throw opened; return opened; },
+    async move() { return { ok: false, why: 'sound', detail: 'no road here' }; },
+    async ears() { return false; },
+    roads: () => null,
     close() { calls.push('close'); },
     mic(m) { calls.push(`mic ${m}`); },
     play(turn, id, seq, sampleRate, pcm) {

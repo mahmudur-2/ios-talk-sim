@@ -23,6 +23,7 @@ import { parseEar } from './cut-in.ts';
 import type { EarLine } from './cut-in.ts';
 import { parseNeed } from './needs.ts';
 import type { NeedFromHer, NeedToHer } from './needs.ts';
+import type { MicReport } from '../sound/roads.ts';
 
 export const FIRST_WAIT_MS = 500, MAX_WAIT_MS = 30_000;   // opening again: 0.5 s, 1 s, 2 s, ... at most 30 s
 export const QUIET_MS = 8_000;                            // a turn with no line of hers for this long: is the line alive?
@@ -210,6 +211,8 @@ export function makeTalkLine(o: TalkLineOptions) {
       (ws as unknown as Wire).send(pcm);
       return true;
     },
+    // how his microphone runs (roads.ts)
+    mic: (report: MicReport) => put({ type: 'mic', ...report }),
     // the player has played this piece to its end; its sentence's `played` goes out when the rule above holds (see tell)
     played(p: Piece) { if (p.turn === turn && unplayed.delete(key(p))) tell(p.id); },
     // rows 10, 12, 13: send a needs-protocol message (yes/no/history/dropped) on the same /companion/voice socket

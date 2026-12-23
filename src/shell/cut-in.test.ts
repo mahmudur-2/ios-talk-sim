@@ -5,8 +5,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Sound, SoundEvent } from '../sound/port.ts';
+import type { MicReport, Roads } from '../sound/roads.ts';
 import type { EarAt, Say } from '../talk/cut-in.ts';
-import { THINK_MAX } from '../talk/cut-in.ts';
+import { MOST, OWN, THINK_MAX, gainOf, learn } from '../talk/cut-in.ts';
 import type { Out, ToHer } from '../talk/lines.ts';
 import type { Clock, Connect, LineSocket, Piece } from '../talk/talk-line.ts';
 import { N12, makeTalk } from './talk.ts';
@@ -24,7 +25,7 @@ const markOf = (b: ArrayBuffer) => new Int16Array(b)[0];
 const hers = (level = 0.2) => { const a = new Int16Array(6000); for (let i = 0; i < a.length; i++) a[i] = Math.round(level * 32767) * (i % 2 ? 1 : -1); return a.buffer; };
 
 type Sock = LineSocket & { sent: ToHer[]; bins: ArrayBuffer[]; log: string[] };
-type Opt = { ear?: EarAt | null; clean?: boolean; bare?: boolean; level?: number; behind?: boolean; out?: Out };   // out: earbuds when not given
+type Opt = { ear?: EarAt | null; clean?: boolean; bare?: boolean; level?: number; behind?: boolean; out?: Out; mic?: MicReport; roads?: Roads; voice?: number; room?: number };   // out: earbuds when not given
 async function world(o: Opt = {}) {
   let now = 0;
   const waits: { at: number; f: () => void; on: boolean }[] = [];
@@ -35,7 +36,7 @@ async function world(o: Opt = {}) {
   const played: { id: number; seq: number }[] = [], heard: { at: number; volume: number }[] = [];   // heard: each 20 ms in which she sounded
   const lengthMs = (p: Piece) => (1000 * p.pcm.byteLength) / 2 / p.sampleRate;
   const sound: Sound = {
-    open: () => Promise.resolve({ ok: true, out: o.out ?? 'earbuds', ...(o.clean === false ? {} : { clean: true }) }), close: () => { queue = []; }, mic: (x) => { mic = x; },
+    open: () => Promise.resolve({ ok: true, out: o.out ?? 'earbuds', ...(o.clean === false ? {} : { clean: true }), ...(o.mic ? { mic: o.mic } : {}) }), close: () => { queue = []; }, mic: (x) => { mic = x; },
     play: (p) => { queue.push(p); if (queue.length === 1) left = lengthMs(p); }, halt: () => { queue = []; paused = false; },
     listen: (f) => { on = f; return () => { on = null; }; },
     ...(o.bare ? {} : { volume: (v: number) => { volume = v; }, pause: () => { paused = true; }, resume: () => { paused = false; } }),
@@ -52,10 +53,10 @@ async function world(o: Opt = {}) {
   };
   const m = makeTalk({ door: { address: 'https://door.example', clientId: 'made-up-id.access', clientSecret: 'made-up-secret' }, connect, sound, outside: { take: () => false, listen: () => () => {} }, show: (v) => views.push(v), onThread: (v) => onThread(v), clock, now: () => now, ...(o.behind ? { behind: true } : {}) });
   const last = () => sockets.at(-1)!, her = (j: object) => last().onmessage?.({ data: JSON.stringify(j) });
-  const up = (ear: EarAt | null = o.ear === undefined ? EAR : o.ear) => { last().onopen?.(); her({ type: 'line', hold: true, stopCall: true, ...(ear ? { liveEar: ear } : {}) }); };
+  const up = (ear: EarAt | null = o.ear === undefined ? EAR : o.ear) => { last().onopen?.(); her({ type: 'line', hold: true, stopCall: true, ...(ear ? { liveEar: ear } : {}), ...(o.roads ? { micRoads: o.roads } : {}) }); };
   let marks = 0, frames = true, echo = 0;
   // ms of life: her player, the waits, and his sound (level) as the microphone hears it, with her echo in it
-  const live = (ms: number, level = SOFT) => {
+  const live = (ms: number, level = o.room ?? SOFT) => {
     const first = marks + 1;
     for (let t = 0; t < ms; t += 20) {
       now += 20;
@@ -97,7 +98,7 @@ async function world(o: Opt = {}) {
   up();
   await m.talk();
   her({ type: 'state', state: 'listening' });
-  live(400, LOUD); live(300);
+  live(400, o.voice ?? LOUD); live(300);
   return w;
 }
 type World = Awaited<ReturnType<typeof world>>;
@@ -772,4 +773,64 @@ test('the app goes to the background while she talks: the microphone closes and 
   const v = await world({ behind: true });
   v.answer(); v.live(1200); v.m.front(false);
   assert.equal(v.mic(), true);
+});
+
+// the roads of his microphone (sound/roads.ts): earbuds without Apple's call processing, where he is much quieter
+const mic = (road: MicReport['road'], more: Partial<MicReport> = {}): MicReport => ({ road, asked: road, fell: null, in: 'bluetooth', out: 'earbuds', rate: 48_000, channels: 1, processing: road === 'call', mode: 'standard', muted: false, delayMs: 12, ...more });
+const ROADS: Roads = { earbuds: 'plain', speaker: 'call' };
+for (const [db, voice] of [[0, LOUD], [20, LOUD / 10], [34, LOUD / 50]] as const) {
+  test(`earbuds with no call processing, his voice ${db} dB quieter: he cuts her off as before, and the quiet room does not`, async () => {
+    const w = await world({ clean: false, mic: mic('plain'), roads: ROADS, voice, room: voice / 30 });
+    w.answer(); w.live(1300);
+    assert.deepEqual([w.volume(), w.peeks().length], [1, 0], 'the room counted as his voice');
+    w.live(120, voice);
+    assert.equal(w.volume(), 0.3, 'not quieter after 0.12 s');
+    w.live(600, voice);
+    w.say('words');
+    assert.equal(stopped(w).at?.id, 1);
+  });
+}
+
+test('the call road weighs his sound as it always did, also when he is quiet', async () => {
+  const w = await world({ mic: mic('call'), roads: ROADS, voice: 0.012 });
+  w.answer(); w.live(1300); w.live(1000, 0.012);
+  assert.deepEqual([w.volume(), w.peeks().length], [1, 0]);
+});
+
+test('how much louder: his words say it, not one click, a silence teaches nothing, and there is a most', () => {
+  const quiet = Array.from({ length: 50 }, () => frame(0.0001, 0)), words = [...quiet, ...Array.from({ length: 10 }, () => frame(OWN / 10, 0)), frame(0.9, 0), frame(0.9, 0)];
+  assert.ok(Math.abs(gainOf(learn(0, words)) - 10) < 0.3, String(gainOf(learn(0, words))));
+  assert.equal(learn(0.05, []), 0.05);
+  assert.deepEqual([gainOf(0), gainOf(0.5), gainOf(1e-6)], [1, 1, MOST]);
+  assert.ok(Math.abs(learn(0.1, words) - Math.sqrt(0.1 * (OWN / 10))) < 1e-3, 'halfway with what was known');
+});
+
+test('how his microphone runs goes to a line that gave roads: at the opening, at each change, and again on a new line; to any other line nothing', async () => {
+  const w = await world({ mic: mic('plain'), roads: ROADS });
+  assert.deepEqual(w.sent('mic'), [{ type: 'mic', ...mic('plain') }]);
+  w.sound({ type: 'mic', report: mic('call', { asked: 'plain', fell: 'zeros' }) });
+  assert.deepEqual(w.sent('mic').at(-1), { type: 'mic', ...mic('call', { asked: 'plain', fell: 'zeros' }) });
+  w.last().onclose?.(); w.live(1000); w.up();
+  assert.deepEqual(w.last().sent.filter((j) => j.type === 'mic'), [{ type: 'mic', ...mic('call', { asked: 'plain', fell: 'zeros' }) }]);
+  w.m.end();
+  const old = await world({ mic: mic('call') });
+  old.sound({ type: 'mic', report: mic('call', { out: 'speaker' }) });
+  assert.equal(old.sent('mic').length, 0);
+});
+
+test('a talk that moves from the loudspeaker to earbuds with no call processing: from then on he can talk over her', async () => {
+  const w = await world({ out: 'speaker', mic: mic('call', { in: 'phone', out: 'speaker' }), roads: ROADS });
+  w.answer(); w.live(1000);
+  assert.equal(w.mic(), false, 'on the loudspeaker the microphone is shut while she talks');
+  w.sound({ type: 'mic', report: mic('plain') });
+  assert.equal(w.mic(), true);
+  w.live(120, LOUD);
+  assert.equal(w.volume(), 0.3);
+  w.sound({ type: 'mic', report: mic('plain', { out: 'speaker' }) });
+  assert.equal(w.mic(), false, 'the loudspeaker again');
+  const loud = await world({ ...LOUDSPEAKER, mic: mic('call', { in: 'phone', out: 'speaker' }), roads: ROADS });
+  loud.answer(); loud.live(1000);
+  assert.equal(loud.mic(), true, 'her line allows the loudspeaker, and her own sound is taken out');
+  loud.sound({ type: 'mic', report: mic('plain', { out: 'speaker' }) });
+  assert.equal(loud.mic(), false, 'nothing takes her own sound out any more: the microphone is shut while she talks');
 });

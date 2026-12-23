@@ -61,9 +61,9 @@ jobs:
 
       - name: The offline test of her player (unit B2), 4 pieces of a made-up tone and no sound device
         run: |
-          # modules/sound/ios/Player.swift is the app's own player; on this Mac AVAudioEngine renders offline, with no device.
+          # modules/sound/ios/Player.swift is the app's own player, and SoundIn.swift two rules for his sound; on this Mac AVAudioEngine renders offline, with no device.
           # Every check prints a line "player-offline ok: ..." or "player-offline FAIL: ..."; the last line is "player-offline: PASS".
-          swiftc -O modules/sound/ios/Player.swift modules/sound/test/main.swift -o "$RUNNER_TEMP/player-offline"
+          swiftc -O modules/sound/ios/Player.swift modules/sound/ios/SoundIn.swift modules/sound/test/main.swift -o "$RUNNER_TEMP/player-offline"
           "$RUNNER_TEMP/player-offline"
 
       - name: Make the native iOS project

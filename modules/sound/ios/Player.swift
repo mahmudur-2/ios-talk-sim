@@ -94,6 +94,12 @@ final class Player {
     node.volume = min(1, max(0, v))
   }
 
+  // A new engine took over in the middle of a talk: as loud as the player before it, and silent for him if that one was.
+  func like(_ before: Player) {
+    paused = before.paused
+    node.volume = before.node.volume
+  }
+
   func pause() {
     paused = true
     node.pause()

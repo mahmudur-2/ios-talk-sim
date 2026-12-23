@@ -4,6 +4,7 @@
 // - Enforces mutual exclusion on native audio hardware: while one port holds open()..close(), another port's open()
 //   is refused with why: 'busy' without touching base, and its mic/play/halt/close calls are ignored.
 import type { Piece } from '../talk/talk-line.ts';
+import type { Roads } from './roads.ts';
 import type { Opened, Sound, SoundEvent } from './port.ts';
 
 export function shareSound(base: Sound) {
@@ -20,14 +21,14 @@ export function shareSound(base: Sound) {
   function port(label = 'audio'): Sound {
     const id = Symbol(label);
     return {
-      async open(): Promise<Opened> {
+      async open(hers?: boolean): Promise<Opened> {
         if (holder !== null && holder !== id) {
           return { ok: false, why: 'busy', detail: 'The microphone is already in use.' };
         }
         holder = id;
         opening = id;
         canceledOpen.delete(id);
-        const r = await base.open();
+        const r = await base.open(hers);
         if (opening === id) opening = null;
         if (canceledOpen.has(id) || holder !== id) {
           canceledOpen.delete(id);
@@ -56,6 +57,7 @@ export function shareSound(base: Sound) {
       halt() {
         if (holder === id) base.halt();
       },
+      roads(r: Roads | null) { base.roads?.(r); },          // also while nobody holds the sound: it is for the next talk
       volume(v: number) {
         if (holder === id) base.volume?.(v);
       },

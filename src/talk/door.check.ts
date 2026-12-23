@@ -84,6 +84,20 @@ function phone(clientId = CLIENT, clientSecret = SECRET) {
   return { line, sent, events, raw, find, idle };
 }
 
+// how his microphone runs (sound/roads.ts): a line of its own that no server answers, and that a server which does not know it passes over
+test('the report on his microphone, before a turn and in it: the turn goes on as without it', async () => {
+  const p = phone();
+  await p.find('open');
+  const report = { road: 'plain', asked: 'plain', fell: null, in: 'bluetooth', out: 'earbuds', rate: 48_000, channels: 1, processing: false, mode: 'standard', muted: false, delayMs: 12 } as const;
+  assert.equal(p.line.mic(report), true);
+  assert.equal(p.line.start(START), true);
+  await p.find('state', 0, (e) => e.state === 'listening');
+  assert.equal(p.line.mic(report), true);
+  assert.equal(p.line.final('how is the kiln'), true);
+  await p.find('done'); await p.idle();
+  assert.equal(p.events.filter((e) => e.type === 'error' || e.type === 'closed').length, 0);
+});
+
 test('a turn with partials and a final: her answer in sentences and sound, done, idle; her brain is asked once, with what the ear knew', async () => {
   const p = phone(), before = asked().length;
   await p.find('open');

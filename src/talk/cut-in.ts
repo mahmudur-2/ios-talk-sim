@@ -20,6 +20,8 @@
 // - No answer in waitMs, or no line to ask on: no words are known, so it is as if her ear had found none: she talks on. Words that come
 //   late still stop her while his sound goes on. Paused and no frame comes any more: she talks on.
 // - speaker (used by the talk): also while her voice comes from the loudspeaker.
+import { parseRoads } from '../sound/roads.ts';
+import type { Roads } from '../sound/roads.ts';
 import type { Clock } from './talk-line.ts';
 
 export type EarAt = {
@@ -30,16 +32,17 @@ export type Say = 'words' | 'back' | 'none' | 'echo';
 const NUMBERS = ['floor', 'echo', 'duckMs', 'duck', 'stopMs', 'gapMs', 'headMs', 'firstMs', 'firstStopMs', 'againMs', 'sureMs', 'waitMs', 'rowMax'] as const;
 const SAYS: readonly unknown[] = ['words', 'back', 'none', 'echo'];
 
-// her two lines for this: { type: "line", liveEar } (the numbers; without them there is no cut-in) and { type: "peek", n, say }
-export type EarLine = { type: 'ear'; at: EarAt | null } | { type: 'peek'; n: number; say: Say };
+// her two lines for this: { type: "line", liveEar } (the numbers; without them there is no cut-in) and { type: "peek", n, say }. The first
+// one also carries micRoads (roads.ts); roads: only when she gave them
+export type EarLine = { type: 'ear'; at: EarAt | null; roads?: Roads } | { type: 'peek'; n: number; say: Say };
 export function parseEar(data: string): EarLine | null {
-  let j: { type?: unknown; liveEar?: Record<string, unknown>; n?: unknown; say?: unknown };
+  let j: { type?: unknown; liveEar?: Record<string, unknown>; micRoads?: unknown; n?: unknown; say?: unknown };
   try { j = JSON.parse(data); } catch { return null; }
   if (j?.type === 'peek') return Number.isInteger(j.n) && SAYS.includes(j.say) ? { type: 'peek', n: j.n as number, say: j.say as Say } : null;
   if (j?.type !== 'line') return null;
-  const e = j.liveEar;
+  const e = j.liveEar, roads = parseRoads(j.micRoads);
   const good = !!e && NUMBERS.every((k) => typeof e[k] === 'number' && Number.isFinite(e[k]) && (e[k] as number) >= 0);
-  return { type: 'ear', at: good ? ({ ...e, think: e.think === true, speaker: e.speaker === true } as EarAt) : null };
+  return { type: 'ear', at: good ? ({ ...e, think: e.think === true, speaker: e.speaker === true } as EarAt) : null, ...(roads ? { roads } : {}) };
 }
 
 export const THINK_MAX = 8;                             // thinkMax when her line gives none
@@ -58,6 +61,17 @@ export function loudest(pcm: ArrayBuffer, rate: number) {
   for (let i = 0; i < n; i += step) top = Math.max(top, loudness(pcm, i, step));
   return top;
 }
+// Without Apple's call processing his microphone is quieter, up to 36 dB, and his voice may never pass the floor. So on such a road his
+// sound is weighed louder, for the floor and the echo only; what goes to her stays as it is. How much his own words say: of each turn that
+// her ear found words in, the loudness that five of its frames reach (a click has fewer), halfway with what was known before. That becomes
+// OWN, as loud as his voice comes over the call road; never quieter than it is, and at most 36 dB louder. Nothing is learned from quiet,
+// so a silent room does not turn it up.
+export const OWN = 0.11, MOST = 63;
+export const learn = (before: number, frames: ArrayBuffer[]) => {
+  const now = frames.map((f) => loudness(f)).sort((a, b) => b - a)[4] ?? 0;
+  return !now ? before : before ? Math.sqrt(before * now) : now;
+};
+export const gainOf = (own: number) => (own ? Math.min(MOST, Math.max(1, OWN / own)) : 1);
 const join = (frames: ArrayBuffer[]) => {
   const all = new Uint8Array(frames.reduce((n, f) => n + f.byteLength, 0));
   let at = 0;
@@ -72,6 +86,7 @@ export type Hands = {
   again(): void;                                       // the line she was in, from its start
   ask(n: number, short: boolean, pcm: ArrayBuffer): boolean;   // what is this sound? false: the line is closed
   cut(): void;                                         // he has the floor; his sound waits in take()
+  gain?(): number;                                     // how much louder his sound is weighed (gainOf); none: 1
   ready(): void;                                       // his turn may be asked for now (yours said no)
 };
 
@@ -148,7 +163,7 @@ export function makeCutIn(at: EarAt, clock: Clock, hands: Hands) {
       if (state === 'cut') return;
       if (gone) { if (heard - gone.at > BACK_MS / FRAME_MS) gone = null; else gone.all.push(pcm); }
       level = Math.max(level, hers);
-      const loud = loudness(pcm) > Math.max(at.floor, leak * hers);
+      const loud = loudness(pcm) * (hands.gain?.() ?? 1) > Math.max(at.floor, leak * hers);
       if (free) {
         if (state === 'quiet') { if (!loud) return lead(); return void (state = 'sound'); }
         if (!check || wait || state === 'over') return;

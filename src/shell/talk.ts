@@ -11,15 +11,18 @@
 //   has the floor, his sound goes into his turn on the next line. From the end of her turn to the start of his the microphone stays on,
 //   so a word on her last word is not lost. After rowMax cut-ins in a row (a television) she finishes one answer. In the background
 //   only his own turn has the microphone, never her talk, unless he said yes to that (behind).
+// - The roads of his microphone (sound/roads.ts): her line's word on them goes to the phone's sound, and to a line that gave one each report
+//   on how the microphone runs goes back.
 // - The screen stays on while a talk is open.
 // - End, her errors, a call, the earbuds gone, 30 s with no start taken: the talk closes, with its note (T7, T9, T11 c, T12).
 // - Her state on the screen comes from her lines of a turn of this talk; idle while her sound still plays shows speaking.
 import type { Outside } from '../outside/port.ts';
 import type { Sound, SoundEvent } from '../sound/port.ts';
+import type { MicReport, Road } from '../sound/roads.ts';
 import { MAX_FRAME, MAX_TEXT } from '../talk/lines.ts';
 import type { ErrorCode, Out } from '../talk/lines.ts';
 import type { NeedFromHer, NeedToHer } from '../talk/needs.ts';
-import { FRAME_MS, THINK_MAX, loudest, makeCutIn } from '../talk/cut-in.ts';
+import { FRAME_MS, THINK_MAX, gainOf, learn, loudest, makeCutIn } from '../talk/cut-in.ts';
 import type { CutIn, EarAt } from '../talk/cut-in.ts';
 import { FIRST_WAIT_MS, MAX_WAIT_MS, makeTalkLine, realClock } from '../talk/talk-line.ts';
 import type { Clock, Connect, Piece, TalkEvent } from '../talk/talk-line.ts';
@@ -105,6 +108,11 @@ export function makeTalk(o: {
   let cutIn: CutIn | null = null, newer: EarAt | null | undefined, clean = false, linked = false, cutTurn = false, spoke = false;   // spoke: her voice came right before this turn of his
   let sent: ArrayBuffer[] = [], sentN = 0;                    // his sound of this turn that went to her: the newest SENT_MS of it, and how many frames in all
   let take: Piece[] = [], headAt = 0, heldAt: number | null = null, firstAt: number | null = null;
+  // report: how his microphone runs in this talk; asks: her line takes that report; own: how loud his words come, for each road without Apple's call processing
+  let report: MicReport | null = null, asks = false;
+  const own = new Map<Road, number>();
+  const quieter = () => (report && report.road !== 'call' ? report.road : null);
+  const runs = (r: MicReport) => { report = r; out = r.out; clean = r.processing; if (asks) line.mic(r); };
   const loud = new WeakMap<Piece, number>();
   const lengthMs = (p: Piece) => (1000 * p.pcm.byteLength) / 2 / p.sampleRate;
   const hers = () => playing.some((p) => p.id > 0);
@@ -148,6 +156,7 @@ export function makeTalk(o: {
       all.forEach(give);
     },
     ready: () => settle(),
+    gain: () => { const r = quieter(); return r ? gainOf(own.get(r) ?? 0) : 1; },
     ask: (n: number, short: boolean, pcm: ArrayBuffer) => line.peek(n, short, pcm, where()),
     cut: () => {
       const at = where(), cut = { voice: true, live: true, ...(at ? { at } : {}) } as const;
@@ -179,6 +188,7 @@ export function makeTalk(o: {
     }
     if (e.type === 'taken') return close(N8);
     if (e.type === 'out') { out = e.out; if (e.lost) close(N13); return; }
+    if (e.type === 'mic') { runs(e.report); return settle(); }
     const i = playing.findIndex((p) => p.turn === e.turn && p.id === e.id && p.seq === e.seq);
     if (i < 0) return;   // a piece that was halted
     const [p] = playing.splice(i, 1);
@@ -293,7 +303,7 @@ export function makeTalk(o: {
     restorePending();
     talk = 'opening'; opening = true; note = '';
     draw();
-    const r = await o.sound.open();
+    const r = await o.sound.open(true);
     opening = false;
     if (talk !== 'opening') { if (r.ok) o.sound.close(); return; }   // End came while the sound opened
     if (!r.ok) {
@@ -303,6 +313,8 @@ export function makeTalk(o: {
       return;
     }
     talk = 'on'; out = r.out; clean = r.clean === true; turns = 0; busy = 0; row = thinkRow = 0;
+    report = null;
+    if (r.mic) runs(r.mic);
     o.sound.awake?.(true);                                    // a locked screen would shut the microphone for his cut-in
     unSound?.();
     unSound = o.sound.listen(onSound);
@@ -453,6 +465,9 @@ export function makeTalk(o: {
     if (e.type === 'ear') {                                   // her numbers for his cut-in, first on each line; null: none, as before
       if (cutIn?.has()) newer = e.at;                         // he has the floor on a line that dropped: his turn takes his sound first
       else tune(e.at);
+      asks = !!e.roads;
+      o.sound.roads?.(e.roads ?? null);
+      if (asks && talk === 'on' && report) line.mic(report);  // a new line knows nothing of it yet
       return settle();
     }
     if (e.type === 'peek') return cutIn?.answer(e.n, e.say);
@@ -511,6 +526,8 @@ export function makeTalk(o: {
         }
       } else if (e.type === 'heard') {
         unheard = null;
+        const road = quieter();
+        if (talk === 'on' && road) own.set(road, learn(own.get(road) ?? 0, sent));
         if (talk === 'on' && typeof e.upTo === 'number' && e.upTo >= 0 && watching()) cutIn?.since(sent.slice(Math.max(0, Math.floor(e.upTo / FRAME_MS) - (sentN - sent.length))));
         sent = [];
         if (e.cut) note = N14;
