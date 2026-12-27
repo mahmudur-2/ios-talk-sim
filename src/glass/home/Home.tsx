@@ -4,7 +4,7 @@ import type { ViewStyle } from 'react-native';
 import { StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { page, press, sheet, talked } from '../../look/measures.ts';
-import { ABOUT, HOME, MIND, WORDS } from '../../look/words.ts';
+import { HOME, MIND, WORDS } from '../../look/words.ts';
 import { Looks } from '../behind/Looks.tsx';
 import { handlesOf } from '../handles.ts';
 import { useGlass, useHer } from '../here.ts';
@@ -13,7 +13,7 @@ import { appear } from '../move.ts';
 import { Words } from '../Words.tsx';
 import { says, sentences, useExchange } from './exchange.ts';
 import { Says } from './Says.tsx';
-import { homeSays } from './says.ts';
+import { homeIs, homeSays } from './says.ts';
 
 const fades = (ms: number) => ({ transitionProperty: 'opacity', transitionDuration: ms }) as const;
 
@@ -31,11 +31,11 @@ export function Home() {
   const [high, setHigh] = useState(0), needs = quiet || writing ? 0 : high, top = Math.min(size.under, writing ? size.under : size.height - size.above - high);   // too much for the screen: her light gives way, and where that is not enough, her words stand higher
   useEffect(() => { need(needs); }, [needs, need]);
   useEffect(() => () => need(0), [need]);
-  const opens = (n: number) => { const id = shows?.opens?.[n]; if (shows?.door) lay('about'); else if (id) g.open(id); else if (shows?.phone) g.phone.settings(); };   // the note under her sentence may lead to the iPhone's Settings, and her own words still to her thing
+  const opens = (n: number) => { const id = shows?.opens?.[n]; if (shows?.door) lay('door'); else if (id) g.open(id); else if (shows?.phone) g.phone.settings(); };   // the note under her sentence may lead to the iPhone's Settings, and her own words still to her thing
   return (
     <View style={StyleSheet.absoluteFill}>
       <Animated.View pointerEvents={writing ? 'none' : 'box-none'} style={[styles.name, { top: size.top + 8 - 11, left: size.width / 2 - 110, opacity: writing ? 0 : 1 }, fades(page.quickMs)]}>
-        <Press testID="name" label={WORDS.name} value={now.home === 'open' ? ABOUT.answers : ABOUT.silent} onPress={() => lay(now.holds.minds?.length ? 'names' : 'about')} style={styles.nameTouch}><T as="name" numberOfLines={1}>{her.name}{wakes ? ` · ${wakes.name} ${MIND.wakes}` : mind ? <> × <T as="name" colour="ink">{mind.name}</T></> : null}</T></Press>
+        <Press testID="name" label={WORDS.name} value={homeIs(now)} onPress={() => lay(now.holds.minds?.length ? 'names' : 'about')} style={styles.nameTouch}><T as="name" numberOfLines={1}>{her.name}{wakes ? ` · ${wakes.name} ${MIND.wakes}` : mind ? <> × <T as="name" colour="ink">{mind.name}</T></> : null}</T></Press>
       </Animated.View>
       {g.caption ? <Animated.View key={g.caption} pointerEvents="none" style={[styles.middle, { top: size.top + 34 }, appear(300)]}><T as="caption">{g.caption}</T></Animated.View> : null}
       <Animated.View pointerEvents={quiet ? 'none' : 'box-none'} accessibilityElementsHidden={quiet} importantForAccessibility={quiet ? 'no-hide-descendants' : 'auto'} style={[styles.middle, { top: 0, transform: [{ translateY: top }], opacity: quiet ? 0 : 1, transitionProperty: ['opacity', 'transform'], transitionDuration: [talked.hidesMs, still ? 0 : 420] } as ViewStyle]}>

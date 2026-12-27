@@ -1,8 +1,12 @@
 // Teach: what she can do, what she can reach, and where she ends; each line opens. As long as her side has no hands and no doors she sends no
 // such list, and two headings stand here from the app's own sentences: a line of the first is a way to start, a line of the second is plain.
+import { useState } from 'react';
+import Animated from 'react-native-reanimated';
+import { page } from '../../look/measures.ts';
 import { FIRST_LINES, TAUGHT, TEACH } from '../../look/words.ts';
 import type { Teach as Taught } from '../../contract/things.ts';
 import { useGlass, useHer } from '../here.ts';
+import { appear } from '../move.ts';
 import { Line, List } from './List.tsx';
 import { Page } from './Page.tsx';
 import { teachOf } from './teach.ts';
@@ -23,13 +27,16 @@ function Whole({ teach }: { teach: Taught }) {
   );
 }
 
-// everything she can do today she does in a talk: when she does not name the talk, there is none of it
+// everything she can do today she does in a talk: when she does not name the talk, there is none of it. Both lists come as one, once it is known what she can,
+// and anew in one fade when home answers later: nothing that he reads is pushed away under his eyes
 function Today() {
-  const { now } = useHer(), { talk } = useGlass(), [first] = FIRST_LINES.teach, { can, ends } = teachOf(now.can), known = now.home === 'open' || now.away;
+  const { now } = useHer(), { talk } = useGlass(), [first] = FIRST_LINES.teach, { can, ends } = teachOf(now.can), is = can.length ? 'both' : now.unsure.includes('talk') ? 'waits' : 'ends', [was] = useState(is);
   return (
     <Page id="teach" first={first}>
-      {can.length ? <List first label={TEACH.can[0]}>{can.map((x) => <Line key={x.says} says={x.says} testID={`can-${x.by}`} onPress={() => talk()} />)}</List> : null}
-      {known ? <List first={!can.length} label={TEACH.ends[0]}>{ends.map((x) => <Line key={x.says} says={x.says} testID={`ends-${x.until}`} />)}</List> : null}
+      {is === 'waits' ? null : <Animated.View key={is} style={is === was ? null : appear(page.comesMs)}>
+        {can.length ? <List first label={TEACH.can[0]}>{can.map((x) => <Line key={x.says} says={x.says} testID={`can-${x.by}`} onPress={() => talk()} />)}</List> : null}
+        <List first={!can.length} label={TEACH.ends[0]}>{ends.map((x) => <Line key={x.says} says={x.says} testID={`ends-${x.until}`} />)}</List>
+      </Animated.View>}
     </Page>
   );
 }

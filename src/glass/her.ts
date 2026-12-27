@@ -4,6 +4,7 @@
 import { NOTHING } from '../contract/things.ts';
 import type { Act, Held, Side } from '../contract/things.ts';
 import { page } from '../look/measures.ts';
+import { PLACES } from '../look/places.ts';
 import { ABOUT, HOME, NOTES } from '../look/words.ts';
 import type { Outside } from '../outside/port.ts';
 import type { Given } from '../phone/port.ts';
@@ -25,6 +26,7 @@ export type Now = {
   away: boolean;                                         // it has not answered for a while
   keeps: boolean;                                        // what he says then is kept on this phone and taken home later (no build can do it yet)
   can: readonly string[];                                // what she named when the line opened, as far as this build can open it: nothing else is shown
+  unsure: readonly string[];                             // what she may still name in a moment, of what this build can open: until then nothing says that she cannot do it yet
   open: boolean;                                         // a talk is open ...
   ear: 'open' | 'shut' | 'none';                         // ... and whether she may hear him (none: this build cannot shut it)
   thinksOn: boolean;                                     // she thinks on, and that answer comes later
@@ -40,6 +42,8 @@ export type Now = {
 // her name out of the one under the app's icon: its first word. A build that stands beside his daily app has a second word there, which tells the two
 // apart on his home screen and is no part of her name
 export const herName = (icon?: string | null): string => icon?.trim().split(/\s+/)[0] || 'Her';
+// the phone has no way to her: he has not given it yet, or the phone does not give it back
+export const lost = (n: Pick<Now, 'door'>) => n.door === 'none' || n.door === 'unread';
 export type Hear = { his: (level: number) => void; hers: (v: HerVoice) => void };
 export type Her = {
   name: string;
@@ -84,9 +88,12 @@ export function makeHer(o: { name: string; opens?: readonly string[]; keeps: Kee
   const seen = new Set<(n: Now) => void>(), ears = new Set<Hear>(), gate = makeTalkGate();
   let view = core.FIRST_VIEW, thread: ThreadView = FIRST_THREAD, talk: core.Talk | null = null, front = o.front ?? true, acts = 0, last: Now | null = null;
   let door: Door | null = null, doorIs: Now['door'] = 'reading', draft = o.keeps.words?.read() ?? '', owes = o.keeps.owes?.read() ?? false, opened = o.keeps.opened?.read() ?? false, late = '', stood = false, away = false, waits: ReturnType<typeof setTimeout> | null = null;
+  // One clock, once: from the start she has a breath to name what she can, of what this build can open. Not without a way home
+  let may: readonly string[] = o.opens ?? ['talk', ...PLACES.flatMap((p) => p.ability ?? [])];
+  const breath = setTimeout(() => { may = []; tell(); }, page.unsureMs);
   const gone = () => away && view.line === 'closed', note = () => (view.note === core.N17 && opened ? '' : noteOf(view.note)) || (gone() && talk?.isVoiceOpen() && !o.takesAnyway ? HOME.away : '');   // what he says into an open talk then goes nowhere
   const now = (): Now => last ??= {
-    door: doorIs, home: view.line, away: gone(), keeps: o.takesAnyway ?? false, can: (thread.abilities ?? []).filter((a) => o.opens?.includes(a) ?? true), open: talk?.isVoiceOpen() ?? false, ear: !o.mute ? 'none' : talk?.isMuted() ? 'shut' : 'open', thinksOn: talk?.thinksOn() ?? false,
+    door: doorIs, home: view.line, away: gone(), keeps: o.takesAnyway ?? false, can: (thread.abilities ?? []).filter((a) => o.opens?.includes(a) ?? true), unsure: thread.abilities || lost({ door: doorIs }) ? [] : may, open: talk?.isVoiceOpen() ?? false, ear: !o.mute ? 'none' : talk?.isMuted() ? 'shut' : 'open', thinksOn: talk?.thinksOn() ?? false,
     news: owes && waitsToTell(thread.items), late, state: view.state, his: view.his, her: view.her, note: note(),
     earlier: { lines: thread.items, more: thread.more, loading: thread.loadingHistory }, draft, fresh: Date.now() - since < FRESH_MS, holds: o.side?.now() ?? NOTHING, wayBack: wayBackOf(thread.wayBack),
   };
@@ -147,7 +154,7 @@ export function makeHer(o: { name: string; opens?: readonly string[]; keeps: Kee
     theDoor: () => door,
     wayBack: () => { void talk?.wayBack(); },
     front: (on) => { front = on; talk?.front(on); tell(); },
-    close: () => { seen.clear(); talk?.close(); talk = null; if (waits) clearTimeout(waits); unSide?.(); },
+    close: () => { seen.clear(); talk?.close(); talk = null; if (waits) clearTimeout(waits); clearTimeout(breath); unSide?.(); },
   };
 }
 export const DOOR_WORDS = { address: ABOUT.wrongAddress, key: ABOUT.missingKey, phone: ABOUT.notKept } as const;

@@ -79,8 +79,12 @@ test('from the first moment a touch on her talks, and what she does can be read 
   assert.ok(root.indexOf('{hers}') > root.indexOf('accessibilityLabel={WORDS.close}'), 'over the part that closes his field, so that this one does not take her touch');
   assert.match(root, /onPress=\{touched\}/);
   // its one soft tick goes out with the touch, before the sound opens (T1): an iPhone keeps ticks silent while its microphone is open. (The first draft
-  // of the glass gave it when she began to listen: nobody would ever have felt it.) Whoever has given her no door begins no talk, and feels none
-  assert.match(root, /if \(n\.open\) return; if \(n\.door === 'kept'\) phone\.tick\('soft'\); her\.touch\(by\); \}/);
+  // of the glass gave it when she began to listen: nobody would ever have felt it.) Whoever has given her no door begins no talk;
+  // before, he felt none, for nothing came of his touch. Now it leads to the page where he gives it, and has the same tick. So does a line he sends:
+  // before, its arrow and Return did nothing at all, and a man who did not know why took them for dead
+  assert.match(root, /if \(n\.open\) return; if \(n\.door !== 'reading'\) phone\.tick\('soft'\); if \(lost\(n\)\) \{ waits\.current = writing; lay\('door'\); \} else her\.touch\(by\); \}/);
+  assert.match(text(`${GLASS}/home/WritingLine.tsx`), /const send = \(\) => \{ if \(!words\) return; [^\n]*if \(lost\(now\)\) \{ talk\(\); return; \} if \(her\.write\(text, given\)\)/, 'his line goes out as before wherever she has a door');
+  assert.match(root, /if \(over === 'door' \|\| !waits\.current\) return; waits\.current = false; if \(over === null\) setWriting\(true\); \}, \[over\]\);/, 'and the line he was writing is there again when her door has gone');
   assert.match(root, /else if \(!now\.open \|\| \(writing && listens\)\) talk\(\); else/, 'a touch on her begins it by the same way');
   assert.equal(root.match(/tick\('soft'\)/g)?.length, 1);
   assert.equal(root.match(/\{hers\}/g)?.length, 1, 'her touch area stands at one place of the tree, so that a finger never loses it');
@@ -88,7 +92,7 @@ test('from the first moment a touch on her talks, and what she does can be read 
   // before: onLongPress stood in Bar.tsx itself. Now the hold is part of one rule for every touch of the bar (bar/finger.ts), and bar/finger.test.ts
   // drives that rule on React Native's own press code
   assert.match(bar, /onSeat, holds: talk \? undefined : onHold/);
-  assert.match(bar, /onAccessibilityAction=\{holds\} \{\.\.\.finger\.on\(\{ does, holds, onPressIn \}\)\}/);
+  assert.match(bar, /onAccessibilityAction=\{holds\} \{\.\.\.finger\.on\(\{ does, holds, onPressIn, onPressOut \}\)\}/);
   for (const file of tsx) assert.doesNotMatch(text(file), /<Modal\b/, `${file}: nothing of hers stands in a window of its own`);
   // before: voice.state was a word on the screen. Now her light says it, and these words are its value for a voice that reads the screen (and for the flows)
   assert.match(root, /const says = WORDS\.states\[now\.away \? 'away' : now\.state\]/);
@@ -117,11 +121,23 @@ test('the keyboard covers neither what he writes nor the way to keep her address
   assert.match(root, /writing \? <Pressable accessibilityLabel=\{WORDS\.close\} style=\{StyleSheet\.absoluteFill\} onPress=\{\(\) => write\(false\)\} \/> : null/);
 });
 
+test('whatever rises over a page can be left from wherever a thumb lies, one step at a time', () => {
+  // before: only the strip at a sheet's upper edge and its foot took the pull, and a page without a button of its own was a trap to a man who did not know that
+  const root = text(`${GLASS}/Glass.tsx`), own = (fs.readdirSync(GLASS, { recursive: true }) as string[]).filter((f) => f.endsWith('.tsx') && /<Sheet [^\n]*onPast=/.test(text(`${GLASS}/${f}`))).map((f) => f.replaceAll('\\', '/'));
+  assert.match(text(`${GLASS}/Sheet.tsx`), /onPast=\{onPast \?\? pulled\}/);
+  assert.deepEqual(own, ['behind/About.tsx'], 'the page about her alone does something else first: it folds her sentence that is open');
+  assert.match(root, /lifts = over !== null && over !== 'stand' && !FOLDS\.includes\(over\)/, 'and by her small light over it');
+  assert.match(root, /if \(over !== null && \(FOLDS\.includes\(over\) \|\| lost\(now\)\) && !now\.open\) lay\(null\);/, 'where she has no way home, a touch on it is that step too: she cannot hear him there, so it can only mean "back to her"');
+  assert.match(root, /setOver\(\(was\) => \(o === null && was === 'about-door' \? 'about' : o\)\)/, 'her door goes back to the page it was opened from, and to no page that he did not open');
+  assert.match(text(`${GLASS}/home/Home.tsx`), /shows\?\.door\) lay\('door'\)/);
+  assert.match(text(`${GLASS}/behind/About.tsx`), /<Sheet [^\n]*under=\{door\}/, 'while her door lies over that page, a finger beside her light is for the door; the page under it took it before, and was left standing where the finger let go');
+});
+
 test('the writing line as he knows it: Return sends, nothing is corrected behind his back, the field stays his after Send; and a talk that the Action button opens is never hidden behind it', () => {
   const line = text(`${GLASS}/home/WritingLine.tsx`);
   assert.match(line, /<TextInput [^\n]* multiline [^\n]*onSubmitEditing=\{send\} submitBehavior="submit" returnKeyType="send" autoCorrect=\{false\}/);
   assert.match(line, /const send = \(\) => \{ if \(!words\) return; [^\n]*field\.current\?\.focus\(\); \};/);
-  assert.match(text(`${GLASS}/Glass.tsx`), /useEffect\(\(\) => \{ if \(now\.open\) setWriting\(false\); else setNames\(false\); \}, \[now\.open\]\);/);
+  assert.match(text(`${GLASS}/Glass.tsx`), /useEffect\(\(\) => \{ if \(now\.open\) \{ setWriting\(false\); waits\.current = false; \} else setNames\(false\); \}, \[now\.open\]\);/, 'nor does a line that waited under her door come back over it');
   // before: the pen ended a talk. A line that he writes in one is its next turn, and she answers it aloud (talk.ts, T4)
   const pen = /const write = useCallback\(([^\n]*)/.exec(text(`${GLASS}/Glass.tsx`))?.[1] ?? '';
   assert.match(pen, /setWriting\(on\)/); assert.doesNotMatch(pen, /\.end\(/, 'the pen ends no talk');

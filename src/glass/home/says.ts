@@ -4,6 +4,9 @@ import { ABOUT, HOME, NOTES } from '../../look/words.ts';
 import { handlesOf } from '../handles.ts';
 import type { Now } from '../her.ts';
 
+// How home is, in a sentence: the value of her name, and the last line of the page behind it
+export const homeIs = (n: Pick<Now, 'door' | 'home'>) => (n.door === 'none' ? ABOUT.lost : n.door === 'unread' ? ABOUT.notRead : n.home === 'open' ? ABOUT.answers : ABOUT.silent);
+
 // quiet: written in `sub`; free: her own words, in which a bracket is a bracket; its handle leads to her door, or to the iPhone's Settings
 export type HomeSays = Says & { quiet?: true; free?: true; door?: true; phone?: true };
 export function homeSays(n: Now): HomeSays | null {

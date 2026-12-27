@@ -363,10 +363,10 @@ export function Bar({ width, safe, look, at, closed = [], signals = [], answers,
   const layer = (style: object, children: ReactNode) => <Animated.View style={[styles.layer, { width: pillWidth }, style]}>{children}</Animated.View>;
   const drop = (own: object | null, style: object, inner: object) => <Animated.View style={[styles.clip, own, { backgroundColor: look.bubble }, style]}>{layer(inner, row(true))}</Animated.View>;
   const sign = (k: number, node: ReactNode) => <View key={k} style={{ position: 'absolute', left: place(k) - bar.sign / 2, top: MID - bar.sign / 2 }}>{node}</View>;
-  type Act = Acts & { onPressOut?: () => void; accessibilityRole: 'tab' | 'button'; accessibilityState?: { selected: boolean }; 'aria-valuetext'?: string };
-  const touch = (key: string, x: number, wide: number, label: string, { does, holds, onPressIn, ...act }: Act) => (
+  type Act = Acts & { accessibilityRole: 'tab' | 'button'; accessibilityState?: { selected: boolean }; 'aria-valuetext'?: string };
+  const touch = (key: string, x: number, wide: number, label: string, { does, holds, onPressIn, onPressOut, ...act }: Act) => (
     <Pressable key={key} accessibilityLabel={label} testID={`bar-${key}`} style={[styles.touch, { left: x - wide / 2, width: wide }]} delayLongPress={bar.holdMs} {...AT_ONCE} {...act}
-      accessibilityActions={holds ? [{ name: 'longpress', label: WORDS.light.rest }] : undefined} onAccessibilityAction={holds} {...finger.on({ does, holds, onPressIn })} />
+      accessibilityActions={holds ? [{ name: 'longpress', label: WORDS.light.rest }] : undefined} onAccessibilityAction={holds} {...finger.on({ does, holds, onPressIn, onPressOut })} />
   );
   const three = parts === 3 ? 1 : 0;
 

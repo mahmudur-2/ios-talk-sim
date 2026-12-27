@@ -11,6 +11,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { bar, gives, page, talked } from '../../look/measures.ts';
 import { GIVES, HOME, WORDS } from '../../look/words.ts';
 import type { Given } from '../../phone/port.ts';
+import { lost } from '../her.ts';
 import { useGlass, useHer } from '../here.ts';
 import { Press, T, useLook } from '../look.tsx';
 import { appear } from '../move.ts';
@@ -22,7 +23,7 @@ const returns = (send: () => void) => Platform.OS === 'web' ? (e: TextInputKeyPr
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
 export function WritingLine({ onLines }: { onLines: (n: number) => void }) {
-  const { her, now } = useHer(), { phone, write, asks, goes } = useGlass(), l = useLook(), { c } = l, field = useRef<ComponentRef<typeof TextInput>>(null);
+  const { her, now } = useHer(), { phone, write, asks, goes, talk } = useGlass(), l = useLook(), { c } = l, field = useRef<ComponentRef<typeof TextInput>>(null);
   const [own, setOwn] = useState(''), text = goes ? own : now.draft, words = text.trim();       // goes: these words are for a thing; what he had begun to write to her waits
   const [rows, setRows] = useState(1), [given, setGiven] = useState<readonly Given[]>([]), [menu, setMenu] = useState(false), [how, setHow] = useState(false), [records, setRecords] = useState<'no' | 'on' | 'away'>('no');
   // no voice note while a talk is open: she hears him there already
@@ -31,7 +32,7 @@ export function WritingLine({ onLines }: { onLines: (n: number) => void }) {
   useEffect(() => { field.current?.focus(); (field.current as { setSelectionRange?: (from: number, to: number) => void } | null)?.setSelectionRange?.(text.length, text.length); }, []);
   useEffect(() => { onLines(lines + (given.length ? TILE_HIGH / bar.fieldLine : 0)); }, [lines, given.length, onLines]);
   useEffect(() => { if (!how) return; const t = setTimeout(() => setHow(false), talked.copiedMs); return () => clearTimeout(t); }, [how]);
-  const send = () => { if (!words) return; if (goes) { goes(words); write(false); return; } if (her.write(text, given)) { setGiven([]); setMenu(false); } field.current?.focus(); };   // in a browser the touch on the sign has taken the field's focus
+  const send = () => { if (!words) return; if (goes) { goes(words); write(false); return; } if (lost(now)) { talk(); return; } if (her.write(text, given)) { setGiven([]); setMenu(false); } field.current?.focus(); };   // in a browser the touch on the sign has taken the field's focus
   const take = (from: (typeof FROM)[number]) => { setMenu(false); void pick?.(from).then((g) => { if (g) setGiven((all) => [...all, g]); field.current?.focus(); }); };
 
   const down = useMemo(() => Gesture.Pan().enabled(rows <= bar.fieldLines && !on).activeOffsetY([-10_000, gives.close]).onStart(() => { scheduleOnRN(write, false); }), [rows, on, write]);

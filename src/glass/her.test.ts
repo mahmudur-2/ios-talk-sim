@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
 import type { Held, Thing } from '../contract/things.ts';
+import { page } from '../look/measures.ts';
 import { closedTo, OPENS } from '../look/places.ts';
 import { ABOUT, CLOSED, FIRST_LINES, HOME, NOTES, TEACH } from '../look/words.ts';
 import type { Door } from '../shell/shell.ts';
@@ -81,6 +82,21 @@ test('whatever her side names, this build opens only what stands on its own list
   assert.deepEqual(r.her.now().can, ['history'], 'the list opens nothing that she does not name');
   assert.deepEqual([...OPENS], ['talk', 'history']);
   assert.match(fs.readFileSync('App.tsx', 'utf8'), /makeHer\(\{[\s\S]*\bopens: OPENS\b[\s\S]*\}\);/, 'and the app gives its list');
+});
+
+test('nothing says too early that she cannot do it yet: with a way home she has a breath from the start, once, to name what this build can open; without one nothing is waited for', async () => {
+  const none = rig({ door: null }), locked = rig({ door: 'locked' }), sleeps = rig({ kept: { opened: true } }), quick = rig(), built = rig({ opens: OPENS }), all = 'talk think see make', own = 'talk history', unsure = () => [none, locked, sleeps, quick, built].map((r) => r.her.now().unsure.join(' '));
+  assert.deepEqual(unsure(), [all, all, all, all, own], 'her door is being read; a build that opens no place says from the start that they are closed');
+  await wait();
+  assert.deepEqual(unsure(), ['', '', all, all, own]);
+  quick.up(['talk', 'see']); built.up(['talk', 'see']);
+  assert.deepEqual([quick, built].map((r) => r.her.now().unsure), [[], []]);
+  assert.ok(!quick.seen.some((n) => !n.unsure.includes('see') && closedTo(n.can).includes('see')), 'a home that answers quickly: See never says that it is closed');
+  assert.ok(!built.seen.some((n) => !n.unsure.includes('talk') && !n.can.includes('talk')), 'nor does Teach say that she can do nothing');
+  await wait(page.unsureMs + 20);
+  assert.deepEqual(sleeps.seen.at(-1)!.unsure, [], 'the breath is over, and the screens hear of it');
+  sleeps.her.front(false); sleeps.her.front(true); sleeps.drop();
+  assert.deepEqual(sleeps.her.now().unsure, [], 'and it does not begin again when he comes back');
 });
 
 test('home does not answer: after a while she says so and rests; the first answer ends it. A door that never opened yet may be a wrong address, and that note stays', async () => {

@@ -4,14 +4,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Reminder, Stands, Thing } from '../../contract/things.ts';
-import { HOME, NOTES } from '../../look/words.ts';
+import { ABOUT, HOME, NOTES } from '../../look/words.ts';
 import type { ThreadItem } from '../../shell/thread.ts';
 import type { Now } from '../her.ts';
 import { kept, stretchesOf } from './days.ts';
 import { begins, follows, says, sentences, shown } from './exchange.ts';
 import type { Exchange } from './exchange.ts';
 import { layersOf } from './layers.ts';
-import { homeSays } from './says.ts';
+import { homeIs, homeSays } from './says.ts';
 
 const shows = (x: Exchange) => [x.older.map((a) => a.lines.join(' ')).join(' / '), x.his, x.hers?.lines.join(' ') ?? '', x.over ? 'over' : ''].join(' | ');
 const play = (steps: readonly [string, readonly string[]][], from: readonly string[] = []) => { let x = begins(from); return steps.map(([his, her]) => shows((x = follows(x, { his, her })))); };
@@ -84,6 +84,11 @@ test('Home says one thing: what is wrong before what is new, and nothing waits l
   assert.equal(homeSays({ ...NOW, holds: asks }), asks.says);
   assert.equal(text({ holds: asks, note: NOTES.N16, away: true }), NOTES.N16);
   assert.equal(text({ can: [] }), undefined, 'a build that names nothing she holds never says that nothing waits');
+});
+test('how home is, behind her name: it does not answer only where he has given her a way there', () => {
+  const is = (x: Partial<Now>) => homeIs({ door: 'kept', home: 'closed', ...x });
+  assert.deepEqual([is({ home: 'open' }), is({}), is({ door: 'none' }), is({ door: 'unread' })], [ABOUT.answers, ABOUT.silent, ABOUT.lost, ABOUT.notRead]);
+  assert.ok(HOME.noDoor.startsWith(ABOUT.lost), 'and it is what she says on Home');
 });
 test('after a silent talk, exactly one note stands on Home, and none beside her late answer', () => {
   const silent = begins([]), talked = follows(follows(silent, { his: 'One?', her: [] }), { his: '', her: ['A.'] }), hers = { says: { text: 'Hers?' }, things: [] };

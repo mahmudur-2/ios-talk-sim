@@ -145,29 +145,29 @@ jobs:
             sleep 1
           done
           echo; echo "stub: answers after $s s of waiting"
-          flows() { maestro test -e STUB="http://127.0.0.1:$STUB_PORT" -e STUB_ID="$STUB_ID" -e STUB_SECRET="$STUB_SECRET" -e BUILD="${GITHUB_SHA::7}" "$@"; }
+          # One flow with the tool's own folder of it: its steps, what stood on the glass at a red step, the simulator's own log. The folder of a red one is kept as
+          # a file of the run, and what it says about the red step is printed at once, before the next flow starts the app anew (.maestro/red.mjs).
+          exe=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP_PATH/Info.plist")
+          flow() {   # the flow, then the name of its folder
+            maestro test -e STUB="http://127.0.0.1:$STUB_PORT" -e STUB_ID="$STUB_ID" -e STUB_SECRET="$STUB_SECRET" -e BUILD="${GITHUB_SHA::7}" \
+              --debug-output "$RUNNER_TEMP/flows/$2" --test-output-dir "$RUNNER_TEMP/flows/$2" ".maestro/$1.yml" && return 0
+            mkdir -p "$RUNNER_TEMP/red-flows"; mv "$RUNNER_TEMP/flows/$2" "$RUNNER_TEMP/red-flows/$2"
+            node .maestro/red.mjs "$RUNNER_TEMP/red-flows/$2" "$exe" || echo "what this red flow left behind could not be read"
+            return 1
+          }
+          { declare -p exe; declare -f flow; } > "$RUNNER_TEMP/flow.sh"   # F10 has a step of its own, below, and takes both from there
           red=0
           # One Maestro call per flow, in this order (F8 saves the door, so it comes first). A call with several files prints only
           # a "[Passed]/[Failed] name" line per flow (its command lines go to Maestro's debug folder), so a red step cannot be read.
-          for f in f8 f1 f2 f3 f4 f5 f9; do flows ".maestro/$f.yml" || red=1; done
+          for f in f8 f1 f2 f3 f4 f5 f9; do flow "$f" "$f" || red=1; done
           # F6 is a try: two tries at most; when both fail, F6 is left out of the run, and that is not a red.
           for t in 1 2; do
             echo "== F6, try $t"
-            # Maestro's debug folder of each try (its log, the commands, a screenshot of a failed step) is kept as a file of the run
-            if flows --debug-output "$RUNNER_TEMP/f6-debug/try-$t" --test-output-dir "$RUNNER_TEMP/f6-debug/try-$t" .maestro/f6.yml; then f6="green in try $t"; break; fi
+            if flow f6 "f6-try-$t"; then f6="green in try $t"; break; fi
           done
           echo "F6: ${f6:-left out: the tool did not drive Spotlight in two tries (the claim stays P2)}"
-          flows .maestro/f7.yml || red=1
+          flow f7 f7 || red=1
           exit $red
-
-      - name: Keep Maestro's debug folder of F6 as a file of the run
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: f6-debug
-          path: ${{ runner.temp }}/f6-debug
-          retention-days: 7
-          if-no-files-found: warn
 
       - name: F7, no file of her sound in the app's data folder
         if: ${{ !cancelled() }}
@@ -213,6 +213,32 @@ jobs:
         run: |
           cat "$RUNNER_TEMP/stub.log" || true
           curl -fsS "http://127.0.0.1:$STUB_PORT/counts" || echo "the stub does not answer"
+
+      # F10 is a try: the pull in the middle of a sheet runs on an iPhone's own scrolling, and no other check has that. It comes after every flow that counts, it has
+      # two tries, and it can make this run neither red nor longer than the minutes it is given here.
+      - name: F10, a try that does not count (the pull in the middle of a sheet)
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 8
+        env:
+          MAESTRO_DRIVER_STARTUP_TIMEOUT: 120000
+          MAESTRO_CLI_NO_ANALYTICS: 1
+        run: |
+          . "$RUNNER_TEMP/flow.sh"
+          for t in 1 2; do
+            echo "== F10, try $t"
+            if flow f10 "f10-try-$t"; then echo "F10: green in try $t"; exit 0; fi
+          done
+          echo "F10: red in two tries, and it does not count; what stands above says why"
+
+      - name: Keep the tool's folder of every red flow as a file of the run
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: red-flows
+          path: ${{ runner.temp }}/red-flows
+          retention-days: 7
+          if-no-files-found: ignore
 
       - name: The press from outside (unit B5) is in the app's own list of intents
         if: ${{ !cancelled() }}

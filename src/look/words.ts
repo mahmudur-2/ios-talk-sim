@@ -11,6 +11,8 @@ export const WORDS = {
   name: 'Her name. How she looks, and her door', back: 'Back', send: 'Send', close: 'Close', older: 'Older lines',
 } as const;
 
+const LOST = 'I don’t know the way home yet.';
+
 // Home, while nothing is said
 export const HOME = {
   nothing: 'Nothing waits on you.',
@@ -22,7 +24,7 @@ export const HOME = {
   before: 'Nothing before this.',
   holding: 'I’m holding nothing. Say a thing and it’s mine.',
   slow: 'One moment.',
-  noDoor: 'I don’t know the way home yet. [Give me my address.]',
+  noDoor: `${LOST} [Give me my address.]`,
 } as const;
 
 // How each place begins: the words of hers, and the quiet line under them.
@@ -75,7 +77,7 @@ export const ABOUT = {
   look: 'How I look',
   rest: 'How I look, and the rest of me.',
   modes: { light: 'Light', dark: 'Dark' },
-  answers: 'Home answers.', silent: 'Home doesn’t answer.',
+  answers: 'Home answers.', silent: 'Home doesn’t answer.', lost: LOST,
   door: 'My door at home.',
   fields: { address: 'Address', clientId: 'Key, first part', clientSecret: 'Key, second part' },
   save: 'Keep it', wrongAddress: 'That is not an address I can use. It begins with https and has nothing behind the name.',

@@ -16,6 +16,7 @@ import { thin } from '../light/paint.ts';
 import { Press, T, useLook } from '../look.tsx';
 import { run } from '../move.ts';
 import { Fold } from '../places/Fold.tsx';
+import { OWN_STROKES } from '../Scroll.tsx';
 import { Words } from '../Words.tsx';
 import { Turn } from './Turn.tsx';
 
@@ -86,7 +87,7 @@ function Box({ box, i, at, w, room, on, touch }: { box: Drawn['boxes'][number]; 
   const stands = useAnimatedStyle(() => ({ transform: [{ translateX: at.value[2 * i] }, { translateY: at.value[2 * i + 1] }] }));
   return (
     <GestureDetector gesture={gesture}>
-      <Animated.View testID={`box-${box.id}`} accessible accessibilityRole="button" accessibilityLabel={box.words} accessibilityActions={[{ name: 'activate' }]} onAccessibilityAction={() => touch(box.id)}
+      <Animated.View {...OWN_STROKES} testID={`box-${box.id}`} accessible accessibilityRole="button" accessibilityLabel={box.words} accessibilityActions={[{ name: 'activate' }]} onAccessibilityAction={() => touch(box.id)}
         style={[{ position: 'absolute', left: 0, top: 0, width: w, height: deeper.high, paddingHorizontal: deeper.pad, borderRadius: l.shape.block, borderWidth: 1, borderColor: on ? l.c.accent : l.c.line, backgroundColor: l.ground, alignItems: 'center', justifyContent: 'center' }, stands]}>
         <T as="caption" colour={on ? 'ink' : 'sub'} numberOfLines={2} style={{ textAlign: 'center' }}>{box.words}</T>
       </Animated.View>

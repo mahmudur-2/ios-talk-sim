@@ -18,6 +18,7 @@ import type { Sound, SoundEvent } from '../sound/port.ts';
 import type { Piece } from '../talk/talk-line.ts';
 import { arc } from './arc.ts';
 import { balanced } from './balance.ts';
+import { edgeOf } from './edge.ts';
 import { groundAt } from './ground.ts';
 import { atoms, tied } from './handles.ts';
 import { noteOf } from './her.ts';
@@ -184,4 +185,14 @@ test('every word can be read: each colour that a hand or a screen writes in, and
     holds('her last words while she listens again', thin(c.ink, page.reads[mode]), grounds);
     holds('a name on the bar', thin(c.ink, bar.restInkAlpha[mode]), [over(c.raised, c.page)]);
   }
+});
+
+test('a pull past the edge of a list counts only where the list stood at that edge when the finger came', () => {
+  const far = 400, least = page.pull;
+  assert.equal(edgeOf(0, far, least + 1, least), 'start', 'from its top he pulls it down');
+  assert.equal(edgeOf(0, far, least, least), null, 'a shorter way is none');
+  assert.equal(edgeOf(300, far, 90, least), null, 'he draws a long page back to its top in one stroke, and further: he stays on it');
+  assert.equal(edgeOf(far, far, -least - 1, least), 'end', 'from its end he pushes it up');
+  assert.equal(edgeOf(300, far, -90, least), null);
+  assert.deepEqual([edgeOf(0, 0, 90, least), edgeOf(0, 0, -90, least)], ['start', 'end'], 'a page that needs no scrolling stands at both');
 });

@@ -1,0 +1,49 @@
+# F10, a try that does not count, like F6. Not in FLOWS-SLICE-1 (Dec 27): the ways out of a sheet that no other check can show. In a browser the page follows
+# the finger itself; on an iPhone the list goes past its top by the phone's own scrolling, and the sheet asks how far when the finger lifts (Scroll.tsx).
+# name stands on Home only, about-door on the page behind her name only, so each look says where he is. The swipes begin where a thumb lies.
+appId: com.example.appspike
+---
+# before each flow: /reset, and a new start of the app (data and Keychain kept)
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/reset"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "before F10: /reset answered 200"
+- launchApp:
+    stopApp: true
+    clearState: false
+    clearKeychain: false
+
+# 1. The page behind her name, pulled down in its middle: Home.
+- tapOn:
+    id: "name"
+- assertVisible:
+    id: "about-door"
+- swipe:
+    start: 50%, 62%
+    end: 50%, 88%
+- assertVisible:
+    id: "name"
+
+# 2. Her door over that page, pulled down in its middle: one step back, that page stands again.
+- tapOn:
+    id: "name"
+- tapOn:
+    id: "about-door"
+- assertVisible:
+    id: "settings.address"
+- swipe:
+    start: 50%, 62%
+    end: 50%, 88%
+- assertVisible:
+    id: "about-door"
+
+# 3. That page, pulled down by her small light: Home.
+- swipe:
+    start: 50%, 9%
+    end: 50%, 40%
+- assertVisible:
+    id: "name"

@@ -18,13 +18,15 @@ appId: com.example.appspike
     stopApp: true
     clearState: false
     clearKeychain: false
-# the first flow: she has no address yet and says so; a touch on her name leads straight to her door. The stub's address and its made-up token are typed and
+# the first flow: she has no address yet and says so; behind her name the last line leads to her door. The stub's address and its made-up token are typed and
 # kept, both sheets are pulled down again, and her name says that home answers
 - assertVisible:
     id: "says"
     text: 'I don’t know the way home yet\. Give me my address\.'
 - tapOn:
     id: "name"
+- tapOn:
+    id: "about-door"
 - tapOn:
     id: "settings.address"
 - inputText: ${STUB}

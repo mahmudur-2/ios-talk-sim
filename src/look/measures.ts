@@ -61,7 +61,7 @@ export const page = {
   comesMs: 220, leavesMs: 140, foldsMs: 80, quickMs: 120, shift: 12, stillMs: 200, swing: 12, grows: 1.3, side: 26, top: 59, bottom: 34, short: 760,
   words: 336, more: 300, place: 320, wordMs: 220, wordGapMs: 80, wordRise: 4,
   under: 6, gap: 14, quiet: 10, buttons: 24, talk: 24, dim: 0.7, last: 0.45, reads: { dark: 0.6, light: 0.68 }, longMs: 5000,
-  earlier: 170, written: 150, pull: 56, fade: 24, first: 16, below: 34, awayMs: 4000,
+  earlier: 170, written: 150, pull: 56, fade: 24, first: 16, below: 34, awayMs: 4000, unsureMs: 1000,
 } as const;
 export const press = { button: 46, wide: 52, pad: 22, tight: 10, slop: 12, gap: 10 } as const;      // tight: beside another one, each half the width
 export const sheet = { from: 146, side: 24, pad: 26, foot: 40, head: 72, letGo: 120, flick: 900, late: 60 } as const;
@@ -77,8 +77,8 @@ export const card = {
 } as const;
 
 // The places and what lies behind her name
-// pad: a line's room above and below; head: before the next heading; hello: a closed page waits this long for it; words: so high over the bar a place clears for what they say, and fades above it
-export const list = { pad: 13, shelf: 15, head: 30, hello: 120, words: 210, fades: 120, right: 44 } as const;
+// pad: a line's room above and below; head: before the next heading; words: so high over the bar a place clears for what they say, and fades above it
+export const list = { pad: 13, shelf: 15, head: 30, words: 210, fades: 120, right: 44 } as const;
 export const names = { top: 8, line: 32, rise: 6, apart: 40, back: 30, rest: 22, stays: 500 } as const;   // apart, back: ms from line to line, as they come and as they leave; stays: ms before they fold
 export const looks = { face: 34, apart: 44, fills: 0.88, ring: 1.5, off: 3, under: 10, words: 18, dot: 6, dotGap: 8, foot: 124 } as const;   // the row of her eight looks. apart: from middle to middle; fills: how much of its circle a body fills
 // foldsMs: a sheet that fell is gone after this

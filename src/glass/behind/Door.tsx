@@ -1,5 +1,5 @@
-// Her door: the address and the key that he gave her, and the way back, which works when the rest does not. A sheet over the page about her;
-// folded away, that page stands there again.
+// Her door: the address and the key that he gave her, and the way back, which works when the rest does not. A sheet over Home, or over the page about her; folded
+// away, he stands where he came from.
 import { useEffect, useRef, useState } from 'react';
 import { TextInput, View } from 'react-native';
 import Animated from 'react-native-reanimated';
@@ -17,10 +17,13 @@ import { Slide } from '../Slide.tsx';
 const FIELDS = ['address', 'clientId', 'clientSecret'] as const, NONE = { address: '', clientId: '', clientSecret: '' };
 const FAILED = { none: ABOUT.wayBackNone, refused: ABOUT.wayBackRefused, away: ABOUT.wayBackAway };
 
+let half = NONE;                                                           // what he typed and has not kept, for as long as the app runs and no door is kept: whoever leaves with one part missing finds the others again. It is written down nowhere
+
 export function Door() {
   const l = useLook(), { her, now } = useHer(), { phone, size } = useGlass(), kept = her.theDoor() ?? NONE;
-  const [typed, setTyped] = useState(kept), [said, setSaid] = useState<'kept' | keyof typeof DOOR_WORDS | null>(null), changed = FIELDS.some((f) => typed[f] !== kept[f]);
-  const keep = async () => { const r = await her.keepDoor(typed); setSaid(r); if (r === 'kept') setTyped(her.theDoor() ?? NONE); };
+  const [typed, setTyped] = useState(her.theDoor() ?? half), [said, setSaid] = useState<'kept' | keyof typeof DOOR_WORDS | null>(null), changed = FIELDS.some((f) => typed[f] !== kept[f]);
+  const types = (t: typeof NONE) => { half = t; setSaid(null); setTyped(t); };
+  const keep = async () => { const r = await her.keepDoor(typed); setSaid(r); if (r === 'kept') { half = NONE; setTyped(her.theDoor() ?? NONE); } };
   return (
     <Sheet testID="door">
       <T as="inside">{ABOUT.door}</T>
@@ -28,7 +31,7 @@ export function Door() {
       {FIELDS.map((f) => (
         <View key={f} style={{ marginTop: door.between, borderBottomWidth: 1, borderColor: l.c.line }}>
           <T as="caption">{ABOUT.fields[f]}</T>
-          <TextInput testID={`settings.${f}`} accessibilityLabel={ABOUT.fields[f]} value={typed[f]} onChangeText={(t) => { setSaid(null); setTyped({ ...typed, [f]: t }); }} secureTextEntry={f !== 'address'} keyboardType={f === 'address' ? 'url' : 'default'}
+          <TextInput testID={`settings.${f}`} accessibilityLabel={ABOUT.fields[f]} value={typed[f]} onChangeText={(t) => types({ ...typed, [f]: t })} secureTextEntry={f !== 'address'} keyboardType={f === 'address' ? 'url' : 'default'}
             autoCapitalize="none" autoCorrect={false} spellCheck={false} autoComplete="off" selectionColor={l.c.accent} maxFontSizeMultiplier={page.grows} style={[l.text('body'), { height: door.field, padding: 0 }]} />
         </View>
       ))}
