@@ -1,0 +1,31 @@
+name: player-measure
+
+# A measurement of her player at the seam between two pieces (modules/sound/measure/main.swift), started by hand only.
+# It judges nothing: it prints what came, over many runs and in several ways of feeding. No app is built, no secret of any kind.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    runs-on: macos-26
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false   # the run's token is not kept on the runner's disk for later steps
+
+      - name: What the player gives at a seam
+        run: |
+          swiftc -O modules/sound/ios/Player.swift modules/sound/ios/SoundIn.swift modules/sound/measure/main.swift -o "$RUNNER_TEMP/player-measure"
+          echo "fresh: the test's own first two engines, 40 times, each time in a new process (the number in front: how often that line came)"
+          for i in $(seq 40); do "$RUNNER_TEMP/player-measure" fresh || echo "fresh: broke off"; done | sort | uniq -c
+          # each way is a process of its own, so one that breaks off hides no other; prepare comes last, since nobody knows whether it can hang
+          for way in all wait held edge bare silent paced short last prepare; do
+            "$RUNNER_TEMP/player-measure" "$way" || echo "$way: broke off"
+          done
+          echo "player-measure: done"
