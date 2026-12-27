@@ -70,6 +70,13 @@ test('no build of the second app can be sent as the daily one, whatever is forgo
   assert.match(send('bbb', '--next'), /0 kept builds match bbb/); assert.match(send('back', '--next'), /nothing was sent yet/);
 });
 
+test('through a linked folder (a Mac\'s temp folder is one) the tool does the same: it never does nothing and ends well', () => {
+  const at = fs.mkdtempSync(path.join(tmp, 'linked-')), link = `${at}-link`;
+  fs.copyFileSync(path.join(import.meta.dirname, '..', 'app-device.mjs'), path.join(at, 'app-device.mjs')); fs.symlinkSync(at, link, 'junction');
+  const r = spawnSync(process.execPath, [path.join(link, 'app-device.mjs'), 'send'], { cwd: link, encoding: 'utf8' });
+  assert.equal(r.status, 1); assert.match(r.stderr, /no \.local\/device\.json/);
+});
+
 // gh as keep asks it: the run's own answer, the ios-sim runs of a commit (newest first), and a download that writes the build
 function gh(o: { conclusion?: string; sims?: string[]; other?: string[] } = {}) {
   const asked: string[] = [];

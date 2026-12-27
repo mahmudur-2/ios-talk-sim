@@ -24,7 +24,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 const dir = path.dirname(fileURLToPath(import.meta.url));
 const minutes = 10; // how long a build is served
@@ -239,7 +239,7 @@ export async function serve({ ipa, id, name, version, onSent, tunnel: start = qu
   });
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (import.meta.main) {                              // node's own word for it: a path compared as text is not itself behind a link, and the tool would do nothing and end well
   const [cmd, ...more] = process.argv.slice(2), next = more.includes('--next'), [arg, odd] = more.filter((x) => x !== '--next');
   try {
     if (odd !== undefined) fail(`"${odd}" is no word of this tool`);
