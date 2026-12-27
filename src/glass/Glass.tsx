@@ -1,0 +1,199 @@
+// The root of the screens. It holds what is one thing everywhere: the page's fill, her light (one body that travels between the page, the top
+// of a sheet and her seat in the bar), the bar, and what lies over a page. Every screen stands in its own folder and takes what it needs from
+// three hooks: useLook (look.tsx), useHer and useGlass (here.ts).
+import { createElement, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
+import type { ViewStyle } from 'react-native';
+import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
+import Animated, { useAnimatedReaction, useAnimatedStyle, useDerivedValue, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { scheduleOnRN } from 'react-native-worklets';
+import { BODIES } from '../look/bodies.ts';
+import { bar, light, page } from '../look/measures.ts';
+import { closedTo, PLACES } from '../look/places.ts';
+import type { PlaceId, Where } from '../look/places.ts';
+import type { Look as Chosen } from '../look/store.ts';
+import { WORDS } from '../look/words.ts';
+import { pressTransform } from '../look/motion.ts';
+import type { Phone } from '../phone/port.ts';
+import { Bar } from './bar/Bar.tsx';
+import type { BarLook } from './bar/Bar.tsx';
+import { pillBottomOffset, slotCentres } from './bar/geometry.ts';
+import { About } from './behind/About.tsx';
+import { Names } from './behind/Names.tsx';
+import { useBorn } from './born.ts';
+import { Flights, useFly } from './Fly.tsx';
+import type { HerPlace } from './Fly.tsx';
+import type { Her, Now } from './her.ts';
+import { GlassHere, HerHere } from './here.ts';
+import type { Glass as Whole, HerSpot, Over } from './here.ts';
+import { Answer } from './home/Answer.tsx';
+import { Earlier } from './home/Earlier.tsx';
+import { Exchange } from './home/Exchange.tsx';
+import { Holds } from './home/Holds.tsx';
+import { Home } from './home/Home.tsx';
+import { WritingLine } from './home/WritingLine.tsx';
+import { Open } from './kinds/Open.tsx';
+import { Receipt } from './kinds/Receipt.tsx';
+import { Light, stateIndex } from './light/Light.tsx';
+import type { LightState } from './light/Light.tsx';
+import { over as laidOn, thin } from './light/paint.ts';
+import { LookOf, useLook } from './look.tsx';
+import type { HerVoice } from './loud.ts';
+import { comes, leaves, run } from './move.ts';
+import { usePoints } from './points.ts';
+import { Place } from './places/Place.tsx';
+import { Stand } from './stand/Stand.tsx';
+
+const OVERS = { earlier: Earlier, holds: Holds, answer: Answer, names: Names, about: About, stand: Stand };
+const FOLDS: readonly Over[] = ['earlier', 'holds', 'names'];                  // a touch on her light folds these away; over anything else it speaks to her
+const ORDER: readonly Where[] = [PLACES[0].id, PLACES[1].id, 'home', PLACES[2].id, PLACES[3].id];   // as they stand on the bar
+type Shown = { at: Where; n: number; side: number; leaves?: true };
+
+// at, over, writing: where it opens. The app opens on Home; a picture or a message of hers may open it elsewhere. children: what the start file lays
+// over everything (the mockup's own signs); they can use the three hooks. The app lays nothing
+export type GlassProps = { her: Her; phone: Phone; at?: Where; over?: Over; writing?: boolean; caption?: string; children?: ReactNode };
+export function Glass(p: GlassProps) {
+  const [look, setLook] = useState<Chosen>(p.phone.look.now), still = useReducedMotion(), choose = useCallback((l: Chosen) => { setLook(l); p.phone.look.keep(l); }, [p.phone]);
+  const [stands, onStand] = useState(p.over === 'stand');                  // on the stand it is always dark
+  return <GestureHandlerRootView style={styles.full}><SafeAreaProvider><LookOf id={look.id} mode={stands ? 'dark' : look.mode} still={still} choose={choose}><Screen {...p} onStand={onStand} /></LookOf></SafeAreaProvider></GestureHandlerRootView>;
+}
+
+function Screen({ her, phone, at: first = 'home', over: lies = null, writing: writes = false, caption, children, onStand }: GlassProps & { onStand: (on: boolean) => void }) {
+  const l = useLook(), { c, d, mode, t, still } = l, { enter, move } = t.motion;
+  const { width, height } = useWindowDimensions(), insets = useSafeAreaInsets(), top = insets.top || page.top, safe = insets.bottom || page.bottom;
+  const [now, setNow] = useState<Now>(her.now), [pages, setPages] = useState<readonly Shown[]>([{ at: first, n: 0, side: 0 }]), at = pages[pages.length - 1].at;
+  const [over, setOver] = useState<Over>(lies), [laid, setLaid] = useState<Over>(lies), [writing, setWriting] = useState(writes), [asks, setAsks] = useState<string>(), [lines, setLines] = useState(1), [keys, setKeys] = useState(0);
+  const [words, setWords] = useState(''), lay = useCallback((o: Over, all = '') => { setOver(o); setWords(all); }, []);
+  const [names, setNames] = useState(false), [landed, setLanded] = useState(true), [needs, need] = useState(0), [goes, setGoes] = useState<(words: string) => void>(), [lent, put] = useState<HerSpot | null>(null);          // names: the four names are back while a talk goes on
+  useEffect(() => { setNow(her.now()); return her.watch(setNow); }, [her]);
+  useEffect(() => phone.keyboard(setKeys), [phone]);
+  useEffect(() => { her.writes(writing); }, [her, writing]);
+  useEffect(() => { if (now.open) setWriting(false); else setNames(false); }, [now.open]);   // the Action button opens a talk also while he writes: no writing line may hide that she hears him
+  useEffect(() => { if (pages.length < 2) return; const x = setTimeout(() => setPages((ps) => ps.slice(-1)), page.leavesMs + 20); return () => clearTimeout(x); }, [pages]);
+  useEffect(() => { if (over !== null) { setLaid(over); return; } const x = setTimeout(() => setLaid(null), 420); return () => clearTimeout(x); }, [over]);   // what lay there folds away before it goes
+  useEffect(() => { onStand(over === 'stand'); if (over !== 'stand') put(null); }, [over, onStand]);
+  const listens = now.open && now.state === 'listening';
+
+  // her light: her state, his loudness and hers
+  const state = useSharedValue(0), his = useSharedValue(0), voice = useSharedValue<HerVoice>(null), dim = useSharedValue(1);
+  useEffect(() => her.hear({ his: (n) => { his.value = n; }, hers: (v) => { voice.value = v; } }), [her, his, voice]);
+  const shows: LightState = now.away ? 'away' : now.state === 'idle' ? 'rest' : now.state;
+  useEffect(() => { state.value = stateIndex(shows); }, [shows, state]);
+  useEffect(() => { dim.value = withTiming(now.open && now.ear === 'shut' ? 0.55 : 1, { duration: 200 }); }, [now.open, now.ear, dim]);
+
+  // where she is: on the page at one of three spots, or in her seat (seat 1); corner: while he writes in a place the pill is a field, and she waits at the top right
+  // on a short phone, or over a sentence that needs the room, she is smaller, before anything lies on anything; her upper edge stays where it is
+  const pill = pillBottomOffset(safe, bar.bottomTuck, bar.bottomMin), upper = Math.round(height * light.homeAt) - light.stage / 2, room = height - pill - bar.height - page.talk - needs - page.under - upper;
+  const cornerX = width - page.side - light.seat / 2, cornerY = top + page.first + 17;
+  const whole = Math.max(light.least, Math.min(1, height / page.short, room / light.stage)), under = Math.round(upper + light.stage * whole), stageY = Math.round(upper + (light.stage * whole) / 2), seatY = height - pill - bar.height / 2, small = light.seat / BODIES[d.body].seat;
+  const spot = lent ? 'lent' : over === 'names' ? 'names' : over !== null || (writing && at === 'home') ? 'small' : 'home', sits = at !== 'home' && over === null;
+  const [down, size] = height < page.short ? light.names.short : [light.names.down, light.names.size];
+  const spotY = lent ? lent.y : spot === 'names' ? stageY + down : spot === 'small' ? light.smallAt : stageY, spotX = lent ? lent.x - width / 2 : 0, dots = lent !== null && 'dot' in lent;
+  const spotScale = lent ? ('dot' in lent ? lent.dot / BODIES[d.body].seat : lent.stage / light.stage) : spot === 'names' ? size : spot === 'small' ? light.small : whole;
+  const seat = useSharedValue(sits ? 1 : 0), pageY = useSharedValue(spotY), pageScale = useSharedValue(spotScale), corner = useSharedValue(writing && sits ? 1 : 0), pull = useSharedValue(0);
+  const pageX = useSharedValue(spotX), dot = useSharedValue(dots ? 1 : 0), form = useDerivedValue(() => Math.max(seat.value, dot.value));   // form: she is drawn as she is in her seat, also as the smallest dot
+  const seatX = useSharedValue(0), seatScale = useSharedValue(1), wet = useSharedValue(first === 'home' ? 1 : 0), covered = useSharedValue(0), rises = useSharedValue(0);
+  const was = useRef({ sits, spotX, spotY, spotScale }), slow = lent?.ms;
+  useEffect(() => {
+    const before = was.current;
+    was.current = { sits, spotX, spotY, spotScale };
+    if (before.sits !== sits) {                                            // a sheet lifts her out of her seat, or lets her down into it; Home does it in go()
+      if (!sits) { pageX.value = spotX; pageY.value = spotY; pageScale.value = spotScale; }     // where she rises to
+      if (at !== 'home') seat.value = run(sits ? 1 : 0, sits ? move : enter, seatY - spotY, still);
+    } else if (before.spotX !== spotX || before.spotY !== spotY || before.spotScale !== spotScale) {
+      const m = spot === 'home' ? move : enter, far = Math.abs(before.spotY - spotY), to = (v: number) => (slow && !still ? withTiming(v, { duration: slow }) : run(v, m, far, still));
+      pageX.value = to(spotX); pageY.value = to(spotY); pageScale.value = to(spotScale); dot.value = to(dots ? 1 : 0);
+    }
+  }, [at, sits, spot, spotX, spotY, spotScale, dots, slow, seatY, enter, move, still, seat, pageX, pageY, pageScale, dot]);
+  useEffect(() => { corner.value = run(writing && sits ? 1 : 0, move, seatY, still); }, [writing, sits, move, seatY, still, corner]);
+
+  const go = useCallback((to: Where) => {
+    if (to === at) return;
+    const side = ORDER.indexOf(to) > ORDER.indexOf(at) ? 1 : -1;
+    setPages((ps) => { const p = ps[ps.length - 1]; return [{ ...p, side, leaves: true }, { at: to, n: p.n + 1, side }]; });
+    setLanded(to !== 'home'); setOver(null); setWriting(false); rises.value = to === 'home' ? 1 : 0;
+    if (at === 'home') seat.value = run(1, move, seatY - stageY, still);
+  }, [at, seat, rises, move, seatY, stageY, still]);
+  // coming Home she rises out of her seat once the drop has reached it, and her sentence comes when she has landed
+  useAnimatedReaction(() => rises.value === 1 && wet.value > 0.98, (is, before) => { if (is && !before) { rises.value = 0; seat.value = run(0, enter, seatY - stageY, still); } }, [enter, seatY, stageY, still]);
+  useAnimatedReaction(() => seat.value < 0.04 && rises.value === 0, (is, before) => { if (is && before === false) scheduleOnRN(setLanded, true); }, []);
+  const travels = useAnimatedStyle(() => {
+    const s = seat.value, k = corner.value, x = seatX.value * (1 - k) + (cornerX - width / 2) * k, y = seatY + (cornerY - seatY) * k;
+    return {
+      opacity: dim.value * (1 - Math.min(1, Math.max(0, s)) * Math.min(1, Math.max(0, covered.value)) * (1 - k)),
+      transform: [{ translateX: pageX.value * (1 - s) + x * s }, { translateY: (pageY.value + pull.value) * (1 - s) + y * s }, { scale: pageScale.value + (small * (k + (1 - k) * seatScale.value) - pageScale.value) * s }],
+    };
+  });
+  // where she is, for the point that travels to her or comes out of her: on the page the place of its string, in her seat her middle
+  const herPlace = useDerivedValue<HerPlace>(() => { const s = seat.value; return { x: width / 2 + pageX.value * (1 - s) + seatX.value * s, y: (pageY.value + pull.value) * (1 - s) + seatY * s, k: pageScale.value * (1 - s) }; });
+  const signs = useMemo(() => { const c = slotCentres(width - 2 * bar.sideInset, ORDER.length), y = seatY - (bar.labelGap + bar.labelLine) / 2; return Object.fromEntries(PLACES.map((p) => [p.id, [bar.sideInset + c[ORDER.indexOf(p.id)], y]])) as unknown as Record<PlaceId, readonly [number, number]>; }, [width, seatY]);
+  const { fly, flights } = useFly(signs), [answers, setAnswers] = useState<{ id: PlaceId }>();
+
+  // on Home a finger pulls the page: up to what she holds, down to the earlier talk. She follows at half its speed, and the finger may begin on her
+  const { rewind } = t.motion, holds = now.can.includes('holds'), pulls = at === 'home' && over === null && !writing;
+  const drag = useMemo(() => Gesture.Pan().enabled(pulls).activeOffsetY([-12, 12]).failOffsetX([-24, 24])
+    .onUpdate((e) => { pull.value = (e.translationY < 0 && !holds ? 0.12 : 0.5) * e.translationY; })
+    .onEnd((e) => { const y = e.translationY; pull.value = run(0, rewind, page.pull, still); if (y > page.pull) scheduleOnRN(setOver, 'earlier'); else if (y < -page.pull && holds) scheduleOnRN(setOver, 'holds'); }), [pulls, holds, rewind, still, pull]);
+
+  // every touch that begins a talk. Its soft tick comes before the microphone opens, for an iPhone keeps ticks silent as long as that is open
+  const talk = useCallback((by?: string) => { setNames(false); setWriting(false); const n = her.now(); if (n.open) return; if (n.door === 'kept') phone.tick('soft'); her.touch(by); }, [her, phone]);
+  const open = useCallback((id: string, as?: 'receipt') => { if (id === 'home' || PLACES.some((x) => x.id === id)) go(id as Where); else setOver(as ? { thing: id, receipt: true } : { thing: id }); }, [go]);
+  const write = useCallback((on: boolean, words?: string, to?: (words: string) => void) => { setWriting(on); setAsks(words); setGoes(() => to); if (!on) setLines(1); }, []);   // an open talk goes on: his line is its next turn
+  const earlier = useCallback(() => { if (Math.abs(pull.value) <= 2 && her.now().earlier.lines.length) lay('earlier'); }, [her, pull, lay]);      // a pull that began on her words is no touch, and before their first talk there is nothing to open
+  const glass: Whole = useMemo(() => ({
+    at, go, over, lay, earlier, whole: words, open, writing, write, asks, goes, talk, phone, landed, pull, need, fly, put, caption,
+    size: { width, height, top, safe, keys, under: spot === 'small' ? page.written : under + page.under, line: spot === 'small' ? page.written : under + page.talk, above: pill + bar.height + bar.fieldLine * (writing ? lines - 1 : 0) + page.talk + (writing && keys ? keys + bar.overKeys - pill : 0), words: Math.min(page.words, width - 2 * page.side) },
+  }), [at, go, over, lay, earlier, words, open, writing, write, asks, goes, talk, phone, landed, pull, fly, caption, width, height, top, safe, keys, lines, spot, under, pill]);
+  const both = useMemo(() => ({ her, now }), [her, now]);
+
+  const look: BarLook = useMemo(() => ({
+    bubble: c.accent, ink: c.onAccent, rest: laidOn(thin(c.ink, bar.restInkAlpha[mode]), l.ground), strong: c.ink, ground: l.ground, rim: d.rim[mode], edge: d.edge[mode], shadow: d.shadow[mode], signal: c.signal, foot: l.foot, letters: d.letters, press: pressTransform(t.motion.press, true, still),
+  }), [c, d, t, mode, still, l.ground, l.foot]);
+  const signals = useMemo(() => now.holds.things.flatMap((x) => (x.stands === 'yes' && x.lives ? [x.lives] : [])), [now.holds]), talks = now.open && !names && !writing;
+  const born = useBorn(now.holds.things, { said: now.his !== '' && over === null, his: [width / 2, at === 'home' ? glass.size.line + page.talk / 2 : height - glass.size.above - page.talk / 2], names: !talks && !writing && over === null, home: !sits, fly, answers: (id) => setAnswers({ id }) });
+  const points = usePoints(now.holds.things, now.news, laid, [...born, ...flights.flatMap((f) => (f.of ? [f.of] : []))]);
+
+  // where a finger meets her. A pull that began on her is no touch. While he writes, a touch on her leads back to talking: she stops for it, or hears him (again)
+  const touched = () => { if (Math.abs(pull.value) > 2) return; if (FOLDS.includes(over) && !now.open) setOver(null); else if (!now.open || (writing && listens)) talk(); else { setWriting(false); her.touch(); } };
+  const says = WORDS.states[now.away ? 'away' : now.state];
+  const [herX, herY, reach] = sits ? [cornerX, cornerY, light.seat] : [width / 2, spotY, Math.max(88, 280 * spotScale)];
+  // in a place her seat in the bar takes the touch; while he writes there the pill is his field, and she takes it in her corner
+  const hers = (sits && !writing) || over === 'stand' ? null : <Pressable testID="light" accessibilityRole="button" accessibilityLabel={!now.open || (listens && writing) ? WORDS.light.rest : listens ? WORDS.light.talking : WORDS.light.cutIn} aria-valuetext={says}
+    onPress={touched} style={{ position: 'absolute', left: herX - reach / 2, top: herY - reach / 2, width: reach, height: reach, borderRadius: reach / 2 }} />;
+
+  const folds = laid === 'holds' || laid === 'earlier';                    // two texts in one spot never cross: Home's words wait until the list is gone
+  return (
+    <HerHere.Provider value={both}><GlassHere.Provider value={glass}>
+      <View style={[styles.full, { backgroundColor: c.page }]}>
+        {d.fill[mode] ? <View style={[StyleSheet.absoluteFill, { backgroundImage: d.fill[mode] } as ViewStyle]} /> : null}
+        <GestureDetector gesture={drag}><View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
+          <Animated.View pointerEvents={over === null ? 'box-none' : 'none'} style={[StyleSheet.absoluteFill, { opacity: over === null ? 1 : 0, transitionProperty: 'opacity', transitionDuration: over !== null ? page.quickMs : folds ? page.comesMs - page.foldsMs : page.comesMs, transitionDelay: over === null && folds ? page.foldsMs : 0 }]}>
+          {pages.map((p) => (
+            <Animated.View key={p.n} pointerEvents={p.leaves ? 'none' : 'box-none'} style={[StyleSheet.absoluteFill, p.leaves ? leaves(p.side, still) : p.n ? comes(p.side, still) : null]}>
+              {p.at === 'home' ? <Home /> : <Place id={p.at} />}
+            </Animated.View>
+          ))}
+          <Exchange />
+          </Animated.View>
+          {laid === null ? null : typeof laid === 'string' ? createElement(OVERS[laid]) : laid.receipt ? <Receipt id={laid.thing} /> : <Open id={laid.thing} />}
+          {writing ? <Pressable accessibilityLabel={WORDS.close} style={StyleSheet.absoluteFill} onPress={() => write(false)} /> : null}
+          {hers}
+        </View></GestureDetector>
+        <Bar width={width} safe={safe} look={look} at={at} closed={closedTo(now.can)} signals={signals} answers={answers} still={still} aside={over !== null && !FOLDS.includes(over)} fades={at !== 'home' || over !== null}
+          talk={talks ? { ear: now.ear } : null} says={says} field={writing ? { lines, node: <WritingLine onLines={setLines} /> } : null} lift={writing && keys ? keys + bar.overKeys - pill : 0}
+          seatX={seatX} seatScale={seatScale} wet={wet} covered={covered}
+          onPlace={(to) => { phone.tick('tap'); go(to); }} onHome={() => go('home')} onSeat={() => { phone.tick('tap'); if (now.open && !names) setNames(true); else if (at !== 'home') go('home'); else write(true); }}
+          onHold={() => { if (now.open) setNames(false); else talk(); }} onEar={() => her.ear?.(now.ear === 'shut')} onPen={() => write(true)} onEnd={her.end} />
+        <Animated.View pointerEvents="none" style={[{ position: 'absolute', left: width / 2 - light.stage / 2, top: -light.stage / 2 }, travels]}>
+          <Light body={d.body} mode={mode} state={state} his={his} voice={voice} seat={form} points={points} still={still} />
+        </Animated.View>
+        <Flights all={flights} her={herPlace} />
+        {children}
+      </View>
+    </GlassHere.Provider></HerHere.Provider>
+  );
+}
+
+const styles = StyleSheet.create({ full: { flex: 1 } });

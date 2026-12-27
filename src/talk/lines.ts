@@ -42,7 +42,7 @@ export type FromHer =
                                                                                // again: a noise made her drop her answer to these words, and she answers them now
   | { type: 'sentence'; id: number; text: string; filler: boolean; lineId?: string }
   | { type: 'audio'; id: number; seq: number; sampleRate: number }
-  | ({ type: 'done'; costUsd?: number; model?: string; engine?: string; lineId?: string; hisLineId?: string; herLineId?: string } & Partial<Counts>)
+  | ({ type: 'done'; costUsd?: number; model?: string; engine?: string; lineId?: string; hisLineId?: string; herLineId?: string; deepPending?: boolean } & Partial<Counts>)   // deepPending: she thinks on, and that answer comes later
   | ({ type: 'error'; code: ErrorCode; lineId?: string; hisLineId?: string; herLineId?: string } & Partial<Counts>);
 
 const TYPES: readonly string[] = ['state', 'heard', 'sentence', 'audio', 'done', 'error'];

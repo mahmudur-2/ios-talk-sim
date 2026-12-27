@@ -1,0 +1,64 @@
+# F9: the way back, the one slide of his yes that the first build has. Let go in the middle of its track the knob springs back and nothing goes out;
+# slid to its end it goes out once, and she says so. Made-up values only, given by the workflow with -e (STUB, STUB_ID, STUB_SECRET).
+# name is her name on Home; about-door is the line at the foot of the page about her; wayback.slide is the track, whose knob lies at its left end.
+appId: com.example.appspike
+---
+# before each flow: /reset, and a new start of the app (data and Keychain kept)
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/reset"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "before F9: /reset answered 200"
+- launchApp:
+    stopApp: true
+    clearState: false
+    clearKeychain: false
+
+# 1. Her door, behind her name: the way back opens under its three lines.
+- tapOn:
+    id: "name"
+- tapOn:
+    id: "about-door"
+- tapOn:   # the words themselves: their sentence stands beside them, empty and as wide as the page
+    id: "wayback.open-0"
+- assertVisible:
+    id: "wayback.slide"
+    text: "Slide to send me back"
+
+# 2. The knob let go in the middle of its track: it is still there, and her side has got nothing. (76 %: the middle of the track on the iPhone 16 that
+# the workflow takes first, 393 x 852; on 402 x 874 still on it; on a larger one the flow would be red for the place alone.)
+- swipe:
+    start: 13%, 76%
+    end: 50%, 76%
+- assertVisible:
+    id: "wayback.slide"
+    text: "Slide to send me back"
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/counts"
+- assertTrue:
+    condition: "${output.j.wayBacks == 0}"
+    label: "F9 2: let go early, nothing went out"
+
+# 3. Slid to its end: she says that it is sent, and her side has got it once.
+- swipe:
+    start: 13%, 76%
+    end: 95%, 76%
+- extendedWaitUntil:
+    visible:
+      id: "wayback.status"
+      text: 'Sent\..*'
+    timeout: 30000
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/counts"
+- assertTrue:
+    condition: "${output.j.wayBacks == 1}"
+    label: "F9 3: the way back went out once"

@@ -5,13 +5,18 @@
 //   node app-device.mjs request                  make the key and the certificate request (once; a key is never overwritten)
 //   node app-device.mjs keep <run-id>            keep the unsigned build of a green cloud run, under its commit id
 //                                                (refused unless ios-sim was green for the same commit)
+//   ... keep <run-id> --next                     the same, for the second app. With one set up, a build comes to the daily app only after it stood there
 //   node app-device.mjs send [<commit> | back]   sign a kept build (the newest, the one named, or the one before the
 //                                                last one sent) with the current key and profile, and serve it
+//   ... send [<commit> | back] --next            the same build as a second app that stands beside his daily one
 // Everything private comes from .local/device.json (git-ignored), never from this file:
 //   { "key": "<the private key, in her keys folder>", "profile": "<the .mobileprovision from Apple>",
 //     "name": "<the app's real name>", "bundleId": "<the real bundle id>",
 //     "zsign": "<zsign.exe>", "zsignSha256": "<its hash, from the log of the zsign-windows run>",
 //     "builds": "<the folder of kept builds, outside every repository>" }
+// The second app has its own .local/device-next.json with its own "name", "bundleId" and "profile"; all else is the first one's. The lists of
+// what is kept and what was sent (kept.txt, sent.txt; kept-next.txt, sent-next.txt, beside the builds) are each app's own: no build of the second
+// app can be sent as the daily one, whatever is forgotten or mistyped, and "back" goes back in that app alone.
 // Never used: zsign's -C (it asks Apple's OCSP server) and -i (it installs over a cable).
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -33,12 +38,24 @@ const exec = (cmd, args, opts = {}) => {
   return r.stdout;
 };
 
-function config(...keys) {
-  const file = path.join(dir, '.local', 'device.json');
-  if (!fs.existsSync(file)) fail('no .local/device.json; its fields are in the head of this file');
-  const cfg = JSON.parse(fs.readFileSync(file, 'utf8'));
+// next: the second app. To an iPhone two apps with one id are one app: the new one would take the place of the one he uses every day
+export function config(keys, next = false, at = path.join(dir, '.local')) {
+  const read = (name) => {
+    const file = path.join(at, name);
+    if (!fs.existsSync(file)) fail(`no .local/${name}; its fields are in the head of this file`);
+    return JSON.parse(fs.readFileSync(file, 'utf8'));
+  };
+  const first = read('device.json'), own = next ? read('device-next.json') : first, cfg = { ...first, ...own };
   for (const k of keys) if (!cfg[k]) fail(`set "${k}" in .local/device.json`);
-  return cfg;
+  if (next) {
+    if (!first.bundleId) fail('set "bundleId" in .local/device.json: the second app must not have it');
+    for (const k of ['name', 'bundleId', 'profile']) if (!own[k]) fail(`set "${k}" in .local/device-next.json: the second app has its own`);
+    const same = (k) => own[k].trim().toLowerCase() === first[k]?.trim().toLowerCase();
+    if (same('bundleId')) fail('the second app has the bundle id of the first and would take its place on the iPhone');
+    if (same('name')) fail('the second app has the name of the first: two icons that nobody can tell apart');
+  }
+  const list = (name) => path.join(cfg.builds ?? '', name), its = next ? '-next' : '';
+  return { ...cfg, kept: list(`kept${its}.txt`), sent: list(`sent${its}.txt`), stood: !next && fs.existsSync(path.join(at, 'device-next.json')) ? list('sent-next.txt') : '' };   // stood: where a build must have stood before the daily app takes it
 }
 
 // A ledger file: one line per event, "<time> <commit> [<run id>]".
@@ -79,7 +96,7 @@ export function entitlements(profile, id) {
   if (!team || !ends || !ent) fail('the profile lacks its team, its end date or its entitlements');
   if (ent.indexOf('<dict>', 1) > 0) fail('the profile has a dict inside its entitlements; this script does not read that');
   const app = ent.match(/<key>application-identifier<\/key>\s*<string>([^<]+)<\/string>/)?.[1];
-  if (app !== `${team}.${id}`) fail('the profile is not for the bundle id of .local/device.json');
+  if (app !== `${team}.${id}`) fail('the profile is not for the bundle id in the settings of this app');
   if (Date.parse(ends) < Date.now()) fail(`the profile ended on ${ends}; Apple makes a new one (Edit, Generate)`);
   const own = ent.replaceAll(`<string>${team}.*</string>`, `<string>${team}.${id}</string>`);
   return `<?xml version="1.0" encoding="UTF-8"?>
@@ -91,7 +108,7 @@ ${own}
 }
 
 function request() {
-  const { key } = config('key');
+  const { key } = config(['key']);
   if (fs.existsSync(key)) fail('a key is there already; it is never overwritten');
   const csr = path.join(path.dirname(key), `${path.basename(key, path.extname(key))}.csr`);
   exec('openssl', ['req', '-new', '-newkey', 'rsa:2048', '-noenc', '-keyout', key, '-out', csr, '-subj', '/CN=app signing'], {
@@ -102,24 +119,24 @@ function request() {
 
 // A build is kept only when the app's own checks were green for the very same commit: the newest ios-sim run of it (types, app tests,
 // player test, flows). The run that makes the build holds none of them.
-export function keep(run, gh = /** @type {(args: string[]) => any} */ ((args) => exec('gh', args, { encoding: 'utf8' })), { builds } = config('builds')) {
+export function keep(run, gh = /** @type {(args: string[]) => any} */ ((args) => exec('gh', args, { encoding: 'utf8' })), { builds, kept = path.join(builds, 'kept.txt'), stood = '' } = config(['builds'])) {
   if (!/^\d+$/.test(run ?? '')) fail('usage: node app-device.mjs keep <run-id>');
   const { headSha, conclusion } = JSON.parse(gh(['run', 'view', run, '--json', 'headSha,conclusion']));
   if (conclusion !== 'success') fail(`run ${run} is ${conclusion || 'not finished'}; only the build of a green run is kept`);
   const [sim] = JSON.parse(gh(['run', 'list', '--workflow', 'ios-sim.yml', '--commit', headSha, '--limit', '1', '--json', 'conclusion']));
   if (sim?.conclusion !== 'success') fail(sim ? `ios-sim of ${headSha.slice(0, 7)} is ${sim.conclusion || 'not finished'}; the build is not kept` : `no ios-sim run of ${headSha.slice(0, 7)}; the build is not kept`);
-  const to = path.join(builds, headSha);
-  if (fs.existsSync(path.join(to, 'unsigned.ipa'))) return console.log(`device: ${headSha.slice(0, 7)} is kept already`);
-  gh(['run', 'download', run, '-n', 'unsigned-ipa', '-D', to]);
-  if (!fs.existsSync(path.join(to, 'unsigned.ipa'))) fail(`run ${run} gave no unsigned.ipa`);
-  fs.appendFileSync(path.join(builds, 'kept.txt'), `${new Date().toISOString()} ${headSha} ${run}\n`);
+  if (ledger(kept).includes(headSha)) return console.log(`device: ${headSha.slice(0, 7)} is kept already`);
+  if (stood && !ledger(stood).includes(headSha)) fail(`${headSha.slice(0, 7)} has not stood beside the daily app yet: keep it with --next, send it with --next, and keep it for the daily app when he says so`);
+  const to = path.join(builds, headSha), there = () => fs.existsSync(path.join(to, 'unsigned.ipa'));
+  if (!there()) gh(['run', 'download', run, '-n', 'unsigned-ipa', '-D', to]);
+  if (!there()) fail(`run ${run} gave no unsigned.ipa`);
+  fs.appendFileSync(kept, `${new Date().toISOString()} ${headSha} ${run}\n`);
   console.log(`device: kept ${headSha.slice(0, 7)} (run ${run})`);
 }
 
-async function send(which) {
-  const cfg = config('key', 'profile', 'name', 'bundleId', 'zsign', 'zsignSha256', 'builds');
-  const sentFile = path.join(cfg.builds, 'sent.txt');
-  const commit = pick(ledger(path.join(cfg.builds, 'kept.txt')), ledger(sentFile), which);
+async function send(which, next) {
+  const cfg = config(['key', 'profile', 'name', 'bundleId', 'zsign', 'zsignSha256', 'builds'], next);
+  const commit = pick(ledger(cfg.kept), ledger(cfg.sent), which);
   const hash = crypto.createHash('sha256').update(fs.readFileSync(cfg.zsign)).digest('hex');
   if (hash !== cfg.zsignSha256.toLowerCase()) fail('zsign.exe differs from the hash of its cloud build; it is not run');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'app-device-'));
@@ -132,7 +149,7 @@ async function send(which) {
     exec(cfg.zsign, args, { stdio: 'inherit' });
     const { version } = JSON.parse(fs.readFileSync(path.join(dir, 'app.json'), 'utf8')).expo;
     console.log(`device: ${commit.slice(0, 7)} signed`);
-    await serve({ ipa, id: cfg.bundleId, name: cfg.name, version, onSent: () => fs.appendFileSync(sentFile, `${new Date().toISOString()} ${commit}\n`) });
+    await serve({ ipa, id: cfg.bundleId, name: cfg.name, version, onSent: () => fs.appendFileSync(cfg.sent, `${new Date().toISOString()} ${commit}\n`) });
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
@@ -223,12 +240,13 @@ export async function serve({ ipa, id, name, version, onSent, tunnel: start = qu
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const [cmd, arg] = process.argv.slice(2);
+  const [cmd, ...more] = process.argv.slice(2), next = more.includes('--next'), [arg, odd] = more.filter((x) => x !== '--next');
   try {
+    if (odd !== undefined) fail(`"${odd}" is no word of this tool`);
     if (cmd === 'request') request();
-    else if (cmd === 'keep') keep(arg);
-    else if (cmd === 'send') await send(arg);
-    else fail('usage: node app-device.mjs request | keep <run-id> | send [<commit> | back]');
+    else if (cmd === 'keep') keep(arg, undefined, config(['builds'], next));
+    else if (cmd === 'send') await send(arg, next);
+    else fail('usage: node app-device.mjs request | keep <run-id> [--next] | send [<commit> | back] [--next]');
   } catch (e) {
     console.error(`device: ${e.message}`);
     process.exitCode = 1;

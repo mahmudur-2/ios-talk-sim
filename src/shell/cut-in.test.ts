@@ -10,7 +10,7 @@ import type { EarAt, Say } from '../talk/cut-in.ts';
 import { MOST, OWN, THINK_MAX, gainOf, learn } from '../talk/cut-in.ts';
 import type { Out, ToHer } from '../talk/lines.ts';
 import type { Clock, Connect, LineSocket, Piece } from '../talk/talk-line.ts';
-import { N12, makeTalk } from './talk.ts';
+import { N12, N14, N7, makeTalk } from './talk.ts';
 import type { View } from './talk.ts';
 import type { ThreadView } from './thread.ts';
 
@@ -479,6 +479,25 @@ test('the line drops in the middle: his sound is kept and goes first into his tu
   assert.deepEqual(got.slice(-(b - a + 1)), range(a, b), 'his sentence is not whole');
 });
 
+test('the line drops after her done while she still plays: her answer plays to its end; the numbers of the new line wait for his turn; if he was over her voice, he keeps the floor', async () => {
+  const w = await world();
+  w.answer(); w.her({ type: 'done' }); w.her({ type: 'state', state: 'idle' }); w.live(1200);
+  w.last().onclose?.(); w.live(600); w.up(); w.live(1300, LOUD);
+  assert.deepEqual([w.played, w.last().sent.map((j) => j.type), w.volume()], [whole, ['start'], 1]);
+  w.her({ type: 'state', state: 'listening' }); w.live(200, LOUD);
+  assert.ok(w.turnFrames().length > 0);
+  w.answer(); w.live(1200);
+  assert.equal(w.mic(), true, 'he can cut in again on the new line');
+  const v = await world();
+  v.answer(); v.her({ type: 'done' }); v.her({ type: 'state', state: 'idle' }); v.live(1200);
+  const [a] = v.live(560, LOUD);
+  v.last().onclose?.();
+  assert.equal(v.sounding(), false, 'she talks over him');
+  v.live(600, LOUD); v.up(); v.live(60, LOUD); v.her({ type: 'state', state: 'listening' });
+  const [, b] = v.live(100, LOUD), got = v.turnFrames();
+  assert.deepEqual(got.slice(-(b - a + 1)), range(a, b), 'his sentence is not whole');
+});
+
 test('the line drops between two sounds: nothing is left over; the new line has no numbers (an older server): the microphone is off while she talks', async () => {
   const w = await world();
   w.answer(); w.live(1200); w.last().onclose?.(); w.live(600); w.up(null);
@@ -843,4 +862,109 @@ test('a talk that moves from the loudspeaker to earbuds with no call processing:
   assert.equal(loud.mic(), true, 'her line allows the loudspeaker, and her own sound is taken out');
   loud.sound({ type: 'mic', report: mic('plain', { out: 'speaker' }) });
   assert.equal(loud.mic(), false, 'nothing takes her own sound out any more: the microphone is shut while she talks');
+});
+
+test('her ear is shut: his voice makes her neither quieter nor silent, no sound of his is asked about or kept, and she says all of it', async () => {
+  const w = await world();
+  w.answer(); w.live(600);
+  w.m.mute(true);
+  assert.equal(w.mic(), false);
+  w.live(900, LOUD);
+  assert.deepEqual([w.volume(), w.sounding(), w.peeks().length, w.m.holds()], [1, true, 0, 0]);
+  untouched(w);
+  assert.equal(w.sent('start').length, 1, 'no turn of his begins');
+  w.m.mute(false);
+  assert.equal(w.sent('start').length, 2);
+});
+
+test('her ear is shut in the middle of a sound of his: she plays on from there, at her full voice', async () => {
+  const w = await world();
+  w.answer(); w.live(1300);
+  w.live(200, LOUD);
+  assert.equal(w.volume(), 0.3);
+  w.m.mute(true);
+  assert.deepEqual([w.volume(), w.sounding(), w.mic()], [1, true, false]);
+  w.live(300, LOUD);
+  untouched(w);
+});
+
+test('her ear is shut while he has the floor: what he had said by then is his turn and she answers it, and after that nothing of his begins; the same when the line drops in between', async () => {
+  for (const drops of [false, true]) {
+    const w = await world();
+    w.answer(); w.live(1200);
+    const [a] = w.live(560, LOUD); w.say('words'); const [, b] = w.live(40, LOUD), held = w.m.holds();
+    if (drops) w.last().onclose?.();
+    w.m.mute(true);
+    assert.deepEqual([w.m.holds(), w.mic()], [held, false], 'his words went away with the ear');
+    w.live(600, LOUD);
+    if (drops) w.up(); else { w.her({ type: 'done' }); w.her({ type: 'state', state: 'idle' }); }
+    w.her({ type: 'state', state: 'listening' });
+    const got = w.turnFrames();
+    assert.deepEqual(got.slice(-(b - a + 1)), range(a, b), 'his sentence is not whole, or something after the ear was shut is in it');
+    assert.deepEqual([w.last().log.at(-1), w.mic(), w.views.at(-1)!.note], ['end', false, '']);
+    const n = w.sent('start').length;
+    w.answer(); w.her({ type: 'done' }); w.her({ type: 'state', state: 'idle' }); w.live(9000, LOUD);
+    assert.deepEqual([w.sent('start').length, w.m.isMuted(), w.m.isVoiceOpen(), w.sounding()], [n, true, true, false], 'a turn of his began with her ear shut');
+    w.m.close();
+  }
+});
+
+test('her ear is shut after his turn was asked for and before she listens: a word he had begun by then is in it, and it ends there', async () => {
+  const w = await world();
+  w.answer(); w.her({ type: 'done' }); w.her({ type: 'state', state: 'idle' }); w.live(3000);
+  assert.equal(w.sent('start').length, 2, 'his turn is asked for');
+  const [a, b] = w.live(240, LOUD);
+  w.m.mute(true); w.live(300, LOUD);
+  w.her({ type: 'state', state: 'listening' });
+  assert.deepEqual(w.turnFrames().slice(-(b - a + 1)), range(a, b));
+  assert.deepEqual([w.last().log.at(-1), w.mic(), w.views.at(-1)!.note], ['end', false, '']);
+  const v = await world();
+  v.answer(); v.her({ type: 'done' }); v.her({ type: 'state', state: 'idle' }); v.live(3000);
+  v.m.mute(true); v.live(300, LOUD); v.her({ type: 'state', state: 'listening' });
+  assert.deepEqual([v.turnFrames(), v.last().log.at(-1)], [[], 'end'], 'nothing said before, nothing sent');
+});
+
+test('her ear is shut in the middle of his words, before anybody knows what they are: N14, until she hears him again; a cough before it, or quiet, is nothing', async () => {
+  const note = (w: World) => w.views.at(-1)!.note;
+  const w = await world();
+  w.think(); w.live(300); w.live(300, LOUD);
+  w.m.mute(true);
+  assert.deepEqual([w.m.holds(), note(w)], [0, N14]);
+  w.her({ type: 'sentence', id: 1, text: 'Two pots.', filler: false }); w.her({ type: 'state', state: 'speaking' }); w.piece(1, 1); w.her({ type: 'done' }); w.her({ type: 'state', state: 'idle' }); w.live(400);
+  w.m.mute(false); w.her({ type: 'state', state: 'listening' });
+  assert.equal(note(w), N14, 'he can say it now');
+  w.live(400, LOUD); w.her({ type: 'heard', text: 'and the glaze' });
+  assert.equal(note(w), '');
+  const v = await world();
+  v.answer(); v.live(1200); v.live(80, LOUD); v.live(600);
+  v.m.mute(true);
+  assert.equal(note(v), '');
+});
+
+test('the line drops in the middle of his words, before she was silent for them: N7 while it is down, then N14 until she hears him again; not for a sound that is no word, and not when his words are kept', async () => {
+  const note = (w: World) => w.views.at(-1)!.note, back = (w: World) => { w.live(600); w.up(); w.live(60); w.her({ type: 'state', state: 'listening' }); };
+  const w = await world();
+  w.answer(); w.live(1200); w.live(300, LOUD);
+  w.last().onclose?.();
+  assert.equal(note(w), N7);
+  back(w);
+  assert.equal(note(w), N14);
+  w.live(400, LOUD); w.her({ type: 'heard', text: 'and the glaze' });
+  assert.equal(note(w), '');
+  const short = await world();
+  short.answer(); short.live(1200); short.live(240, LOUD); short.live(240); short.last().onclose?.(); back(short);
+  assert.equal(note(short), N14, 'a short word that had just ended, and her ear had not said yet what it was');
+  const click = await world();
+  click.answer(); click.live(1200); click.live(60, LOUD); click.last().onclose?.(); back(click);
+  assert.equal(note(click), '');
+  const noise = await world();
+  noise.answer(); noise.live(1200); noise.live(600, LOUD); noise.say('none'); noise.live(600, LOUD); noise.say('none'); noise.live(100, LOUD); noise.last().onclose?.(); back(noise);
+  assert.equal(note(noise), '', 'a noise that goes on: her ear has said twice that no word is in it');
+  const kept = await world();
+  kept.answer(); kept.live(1200); kept.live(560, LOUD); kept.last().onclose?.(); back(kept);
+  assert.equal(note(kept), '');
+  const ended = await world();
+  ended.answer(); ended.live(1200); ended.live(300, LOUD); ended.last().onclose?.(); back(ended); ended.m.end();
+  await ended.m.talk(); ended.her({ type: 'done' }); ended.her({ type: 'state', state: 'listening' });
+  assert.equal(note(ended), '', 'a new talk begins with nothing missed');
 });

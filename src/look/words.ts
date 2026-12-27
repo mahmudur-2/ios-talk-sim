@@ -1,0 +1,138 @@
+// The app's own words, each once. (What she says of herself comes from her.) A screen types none itself. The list is the truth for what is
+// built; the design page is corrected from here. [Square brackets] make a handle: words he can touch.
+export const VERSION = 1;
+
+// what a control is called: read aloud by the phone, never drawn
+export const WORDS = {
+  seat: { home: 'Write to her', place: 'Home', talk: 'Show the places' },
+  talk: { ear: 'Close her ear', earShut: 'Open her ear', write: 'Write instead', end: 'End' },
+  light: { rest: 'Talk to her', talking: 'Done speaking', cutIn: 'Stop her and talk' },
+  states: { idle: 'She rests', listening: 'She listens', thinking: 'She thinks', speaking: 'She speaks', away: 'She can’t be reached' },
+  name: 'Her name. How she looks, and her door', back: 'Back', send: 'Send', close: 'Close', older: 'Older lines',
+} as const;
+
+// Home, while nothing is said
+export const HOME = {
+  nothing: 'Nothing waits on you.',
+  news: 'I have something to tell you.',
+  away: 'I can’t reach home right now.',
+  awayKeeps: 'Say it anyway. I’ll keep it and take it home.',               // only where the phone truly keeps it
+  hint: 'Touch her and talk.', hintNamed: 'Touch her, or say her name.',    // the second only on a phone that hears her name
+  write: 'Write to her',
+  before: 'Nothing before this.',
+  holding: 'I’m holding nothing. Say a thing and it’s mine.',
+  slow: 'One moment.',
+  noDoor: 'I don’t know the way home yet. [Give me my address.]',
+} as const;
+
+// How each place begins: the words of hers, and the quiet line under them.
+export const FIRST_LINES = {
+  think: ['[Say all of it]. I won’t cut in.', 'Or ask me to [explain something], or to [test an idea].'],
+  see: ['Show me.', 'Or [a file].'],
+  make: ['[What should exist?]', null],
+  teach: ['Teach me something.', 'Give me [a link], [a program at home], or say what I should keep.'],
+} as const;
+
+// A place that is not open yet: what she cannot do, what opens it, and what she says once on the day it opens
+export const CLOSED = {
+  think: ['I can’t take a long talk yet.', 'It opens when nothing you say can get lost on the way home.', 'I can take a long talk now. Say all of it.'],
+  see: ['I can’t look yet.', 'It opens when home can take a picture from you.', 'I can look now. Show me something.'],
+  make: ['I can’t make things yet.', 'It opens when I have hands at home.', 'I have hands now. Tell me what should exist.'],
+} as const;
+
+// Teach, as long as her side has no hands and no doors: what she can do, and where she ends. by: the ability she names, or the tool in her
+// code, that makes the sentence true. shows: only while that place is closed
+export const TEACH = {
+  can: ['WHAT I CAN DO', [
+    { says: 'We talk, and you can cut me off.', by: 'talk' },
+    { says: 'You write, and I write back.', by: 'talk' },
+    { says: 'I keep our earlier talk.', by: 'history' },
+    { says: 'I look things up and tell you where I found them.', by: 'look_up' },
+    { says: 'I calculate. I don’t guess.', by: 'calculate' },
+    { says: 'I say what waits on you.', by: 'what_waits' },
+    { says: 'I write down what you decide.', by: 'write_down' },
+    { says: 'I think on something and tell you later.', by: 'think_deeper' },
+  ]],
+  ends: ['WHERE I END', [
+    { says: 'I can’t look at a picture or a file yet. A road for them at home opens that.', until: 'see' },
+    { says: 'I can’t make or change things yet. Hands at home open that.', until: 'make' },
+    { says: 'I can’t bring you news on a locked phone yet. A door at home opens that.', until: 'push' },
+    { says: 'I can’t ring you yet. Until then I tell you a reminder at your next word.', until: 'ring' },
+    { says: 'I can’t take a long talk yet. It opens when nothing you say can get lost on the way home.', until: 'think' },
+  ]],
+} as const;
+
+// Think and Teach, once her side opens them
+export const THOUGHTS = { older: '[Older]', label: 'Guesses', right: 'You’re right', wrong: 'Wrong', own: '[Make a guess of your own.]', settled: '[Settled]' } as const;
+export const TAUGHT = {
+  can: 'What I can do', reach: 'What I can reach', ends: 'Where I end', fresh: 'new', short: '[Or pick from a short list]', gives: 'A link or a command',
+  rules: { may: 'May', asks: 'Asks first', never: 'Never' }, nothing: 'Nothing.', tries: 'Try it', letGo: 'Let it go', gone: 'Let go. [Undo]', undo: 'Undo',
+  reaches: 'It reaches', away: '[Take it away]', later: 'Later', read: 'What I read', wants: 'It wants to:',
+} as const;
+
+// Behind her name
+export const ABOUT = {
+  look: 'How I look',
+  rest: 'How I look, and the rest of me.',
+  modes: { light: 'Light', dark: 'Dark' },
+  answers: 'Home answers.', silent: 'Home doesn’t answer.',
+  door: 'My door at home.',
+  fields: { address: 'Address', clientId: 'Key, first part', clientSecret: 'Key, second part' },
+  save: 'Keep it', wrongAddress: 'That is not an address I can use. It begins with https and has nothing behind the name.',
+  missingKey: 'One part of the key is missing.', notKept: 'The phone did not keep it. Try again.', notRead: 'The phone did not give my address back.',
+  wayBack: 'The way back',
+  wayBackSays: 'If I am wrong since the last change at home, this sends me back to the version before.',
+  wayBackSlide: 'Slide to send me back', wayBackSent: 'Sent. I’m returning to the version before.',
+  wayBackNone: 'I’m going back already, or there is no version before this one.', wayBackRefused: 'My door refused that.', wayBackAway: 'I can’t reach home to ask for that.',
+  phoneSettings: 'Open the iPhone’s Settings',
+  build: 'Build',
+  waitsNone: 'Nothing waits on this phone.', waitsOne: 'One thing waits on this phone.', kept: 'Kept.',
+} as const;
+
+// The notes of the talk (shell/talk.ts, N1 to N19), as she says them in this app. The talk keeps its own words, because the window on the
+// PC reads them there; a note that has no sentence here is a red test.
+export const NOTES = {
+  N1: 'I heard nothing. Touch me and try again.', N2: 'I’m still answering.', N3: 'My ears aren’t ready. Try again.', N4: 'My voice didn’t come through. My words are here.',
+  N5: 'I have no room to answer right now. Try again in a while.', N6: 'I couldn’t answer that. Ask again.', N7: 'The line to home dropped. I’m opening it again.',
+  N8: 'A call or another app took the sound. Touch me to go on.', N9: 'The microphone is off for me. [Turn it on in the iPhone’s Settings.]', N10: 'The phone’s sound didn’t start. Touch me and try again.',
+  N11: 'The line to home dropped. Touch me again.', N12: 'I heard nothing more, so I stopped listening.', N13: 'Your earbuds went away. Touch me to go on.', N14: 'I didn’t get the end of that. Say or write the rest again.',
+  N15: 'That’s too long to send while we talk. End the talk, then send it.', N16: 'The line to home is closed. Your words are still here: send them again in a moment.',
+  N17: 'My door at home didn’t open. Check your internet, then my address behind my name.', N18: 'My door at home refused this phone. Check the two parts of the key behind my name.',
+  N19: 'The line to home dropped. Send it again.',
+} as const;
+
+// Her card on the lock screen. One line at a time; none names a thing, because the phone is locked
+export const CARD = {
+  hands: 'One thing is in my hands.', ready: 'One thing is ready.', one: 'One thing waits for you.', two: 'Two things wait for you.',
+  yes: 'Yes', first: 'Waiting for the first sentence.',
+} as const;
+
+// A long answer of hers, what he hands her while he writes, his voice note, the days of the earlier talk
+export const TALKED = {
+  whole: 'Here is [the whole answer].', copy: 'Copy all of it', copied: 'Copied',
+  days: { today: 'Today', night: 'Last night', yesterday: 'Yesterday' },
+  week: { Sun: 'Sunday', Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday', Sat: 'Saturday' },
+} as const;
+export const GIVES = {
+  plus: 'Give her something', photo: 'Photo', camera: 'Camera', file: 'File', out: 'Take it out',
+  note: 'Hold to say a voice note', cancel: 'Let go to cancel',
+} as const;
+// A thing, open. (What it asks and what became of it are her words.)
+export const THING = {
+  undo: 'Undo', takeBack: 'Slide to take it back', receipt: '[The receipt]', picture: 'His picture', close: 'Close the picture', deeper: 'Go deeper', back: 'Go back',
+  came: { said: 'You said', wrote: 'You wrote', shared: 'You shared', showed: 'You showed' }, to: 'To',
+  heard: 'What I heard in it', yours: 'Yours', leave: 'Leave it',
+} as const;
+// What she did for it, and what he can do about that
+export const RECEIPT = { did: 'What I did', touched: 'What I touched', lies: 'Where it lies', proof: 'Proof', back: 'Take it back', keep: 'Keep this', steps: '[Show every step]', first: '[The receipt]' } as const;
+// What she holds, in its three layers
+export const HOLDS = {
+  needs: 'Needs you', motion: 'In motion', done: 'Done',
+  reminder: { done: 'Done', hour: 'In an hour' },
+  more: ['and one more', 'and two more', 'and three more', 'and four more', 'and five more', 'and more'],
+  gone: 'Let go. [Undo]',
+} as const;
+// After a mind's name, beside her name on Home, while it wakes
+export const MIND = { wakes: 'is waking' } as const;
+// See: the three ways in, and where he is in a guide
+export const SEE = { newest: 'Your newest screenshot', shots: 'Screenshots', camera: 'Camera', photos: 'Photos', step: ['Step', 'of'] } as const;

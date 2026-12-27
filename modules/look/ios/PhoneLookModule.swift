@@ -1,6 +1,9 @@
 // Native theme preference storage (synchronous UserDefaults for no-flash startup) and iOS frosted glass view.
 // - PhoneLookModule reads/writes the selected theme id and light/dark page colours synchronously so both
 //   AppDelegate's customize(_ rootView:) and JavaScript's first render start in the chosen theme with no flash.
+// - getName is the name under the app's icon. It is given when the build is signed, so no file of this public repository holds it.
+// - tick is one short tap under his finger, copy puts a text where Paste finds it. An iPhone keeps ticks silent while the
+//   microphone is open; that is left so, until a try on the phone shows that her ear does not hear them.
 // - PhoneGlassView renders a leaf UIVisualEffectView (no React children mounted inside it) respecting
 //   UIAccessibility.isReduceTransparencyEnabled.
 import ExpoModulesCore
@@ -121,6 +124,24 @@ public class PhoneLookModule: Module {
           }
         }
       }
+    }
+
+    Function("getName") { () -> String? in
+      (Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") ?? Bundle.main.object(forInfoDictionaryKey: "CFBundleName")) as? String
+    }
+
+    Function("tick") { (kind: String) in
+      DispatchQueue.main.async {
+        switch kind {
+        case "yes": UINotificationFeedbackGenerator().notificationOccurred(.success)
+        case "soft": UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+        default: UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        }
+      }
+    }
+
+    Function("copy") { (text: String) in
+      DispatchQueue.main.async { UIPasteboard.general.string = text }
     }
 
     View(PhoneGlassView.self) {

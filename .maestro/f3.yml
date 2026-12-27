@@ -1,6 +1,8 @@
-# F3 of slice 1: her errors in plain words. Every row and assert of FLOWS-SLICE-1 F3, in its order. Each row: tap composer.talk,
-# see listening and thread.note empty; the stub call; then see idle and the note. The notes are the app's words N1 to N6, matched
+# F3 of slice 1: her errors in plain words. Every row and assert of FLOWS-SLICE-1 F3, in its order. Each row: touch her light,
+# see listening and no note; the stub call; then see idle and the note. The notes are the app's words N1 to N6, matched
 # whole. Made-up values only, given by the workflow with -e (STUB, STUB_ID, STUB_SECRET).
+# The controls are those of the glass (src/glass): light is her light, a touch on it begins, and its value is what she does; his, hers and note are the
+# lines under it; name is her name, and its value says whether home answers; bar-end is End in the bar.
 appId: com.example.appspike
 ---
 # before each flow: /reset, and a new start of the app (data and Keychain kept)
@@ -19,12 +21,12 @@ appId: com.example.appspike
 
 # row 1: /quiet, must show N1
 - tapOn:
-    id: "composer.talk"
+    id: "light"
 - assertVisible:
-    id: "voice.state"
-    text: "listening"
-- assertNotVisible:   # empty: no thread.note with any text
-    id: "thread.note"
+    id: "light"
+    text: "She listens"
+- assertNotVisible:   # empty: no note with any text
+    id: "note"
     text: ".+"
 - runScript:
     file: stub.js
@@ -35,20 +37,20 @@ appId: com.example.appspike
     condition: "${output.status == 200}"
     label: "F3 row 1: /quiet answered 200"
 - assertVisible:
-    id: "voice.state"
-    text: "idle"
+    id: "light"
+    text: "She rests"
 - assertVisible:
-    id: "thread.note"
-    text: 'I heard nothing\. Tap Talk and try again\.'
+    id: "note"
+    text: 'I heard nothing\. Touch me and try again\.'
 
 # row 2: /fail?code=ears, must show N3
 - tapOn:
-    id: "composer.talk"
+    id: "light"
 - assertVisible:
-    id: "voice.state"
-    text: "listening"
+    id: "light"
+    text: "She listens"
 - assertNotVisible:
-    id: "thread.note"
+    id: "note"
     text: ".+"
 - runScript:
     file: stub.js
@@ -59,20 +61,20 @@ appId: com.example.appspike
     condition: "${output.status == 200}"
     label: "F3 row 2: /fail?code=ears answered 200"
 - assertVisible:
-    id: "voice.state"
-    text: "idle"
+    id: "light"
+    text: "She rests"
 - assertVisible:
-    id: "thread.note"
-    text: 'Her ears are not ready\. Try again\.'
+    id: "note"
+    text: 'My ears aren’t ready\. Try again\.'
 
-# row 3: /fail?code=brain, must show voice.said = H1; N6
+# row 3: /fail?code=brain, must show his = H1; N6
 - tapOn:
-    id: "composer.talk"
+    id: "light"
 - assertVisible:
-    id: "voice.state"
-    text: "listening"
+    id: "light"
+    text: "She listens"
 - assertNotVisible:
-    id: "thread.note"
+    id: "note"
     text: ".+"
 - runScript:
     file: stub.js
@@ -83,23 +85,23 @@ appId: com.example.appspike
     condition: "${output.status == 200}"
     label: "F3 row 3: /fail?code=brain answered 200"
 - assertVisible:
-    id: "voice.state"
-    text: "idle"
+    id: "light"
+    text: "She rests"
 - assertVisible:
-    id: "voice.said"
+    id: "his"
     text: "how is the kiln"
 - assertVisible:
-    id: "thread.note"
-    text: 'She could not answer\. Ask again\.'
+    id: "note"
+    text: 'I couldn’t answer that\. Ask again\.'
 
 # row 4: /fail?code=plan_limit, must show N5
 - tapOn:
-    id: "composer.talk"
+    id: "light"
 - assertVisible:
-    id: "voice.state"
-    text: "listening"
+    id: "light"
+    text: "She listens"
 - assertNotVisible:
-    id: "thread.note"
+    id: "note"
     text: ".+"
 - runScript:
     file: stub.js
@@ -110,20 +112,20 @@ appId: com.example.appspike
     condition: "${output.status == 200}"
     label: "F3 row 4: /fail?code=plan_limit answered 200"
 - assertVisible:
-    id: "voice.state"
-    text: "idle"
+    id: "light"
+    text: "She rests"
 - assertVisible:
-    id: "thread.note"
-    text: 'Her plan has no room right now\.'
+    id: "note"
+    text: 'I have no room to answer right now\. Try again in a while\.'
 
-# row 5: /fail?code=voice, must show voice.words = S1; N4
+# row 5: /fail?code=voice, must show hers = S1; N4
 - tapOn:
-    id: "composer.talk"
+    id: "light"
 - assertVisible:
-    id: "voice.state"
-    text: "listening"
+    id: "light"
+    text: "She listens"
 - assertNotVisible:
-    id: "thread.note"
+    id: "note"
     text: ".+"
 - runScript:
     file: stub.js
@@ -134,23 +136,23 @@ appId: com.example.appspike
     condition: "${output.status == 200}"
     label: "F3 row 5: /fail?code=voice answered 200"
 - assertVisible:
-    id: "voice.state"
-    text: "idle"
+    id: "light"
+    text: "She rests"
 - assertVisible:
-    id: "voice.words"
+    id: "hers"
     text: 'Two screens are left\.'
 - assertVisible:
-    id: "thread.note"
-    text: 'Her voice did not come through\. Her words are above\.'
+    id: "note"
+    text: 'My voice didn’t come through\. My words are here\.'
 
 # row 6: /fail?code=zzz, must show N6
 - tapOn:
-    id: "composer.talk"
+    id: "light"
 - assertVisible:
-    id: "voice.state"
-    text: "listening"
+    id: "light"
+    text: "She listens"
 - assertNotVisible:
-    id: "thread.note"
+    id: "note"
     text: ".+"
 - runScript:
     file: stub.js
@@ -161,11 +163,11 @@ appId: com.example.appspike
     condition: "${output.status == 200}"
     label: "F3 row 6: /fail?code=zzz answered 200"
 - assertVisible:
-    id: "voice.state"
-    text: "idle"
+    id: "light"
+    text: "She rests"
 - assertVisible:
-    id: "thread.note"
-    text: 'She could not answer\. Ask again\.'
+    id: "note"
+    text: 'I couldn’t answer that\. Ask again\.'
 
 # At the end /counts: turns = 6 (no start follows an error by itself).
 - runScript:

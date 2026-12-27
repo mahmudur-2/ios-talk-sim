@@ -261,7 +261,7 @@ test('end-to-end against door-stub (needs): history, typed + spoken turns, live 
   // 3. Always-shown way-back hits POST /companion/way-back
   const wb = await a.m.wayBack();
   assert.equal(wb.status, 'ok');
-  assert.equal((await needOf()).wayBacks, 1);
+  assert.equal(((await get('/counts')) as { wayBacks: number }).wayBacks, 1);
 
   // 4. Standalone typed turn + spoken turn appear together in the thread
   assert.equal(a.m.send('typed question'), true);

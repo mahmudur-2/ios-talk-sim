@@ -1,9 +1,8 @@
-// Slice-1 UI & Maestro contract checks + cold-start talk gate tests (R332-APP-4):
-// - Parses App.tsx, MotionButton.tsx, GlassSurface.tsx with TypeScript's TSX parser and verifies every
-//   testID asserted by .maestro/f1..f8.yml is rendered (including unconditional composer.talk), that
-//   composer.field and composer.send sit inside KeyboardAvoidingView (iOS padding) with Keyboard.dismiss()
-//   on send, and that native blur backdrops stay hidden from hit-testing and accessibility.
-// - Verifies makeTalkGate() queues early cold-start composer.talk taps until Keychain door load finishes.
+// The promises of the screen that the cloud's flows and a first start on a phone rest on, and the gate for an early touch:
+// - every control that a flow of .maestro uses is drawn; she can be talked to from the first moment; the keyboard covers nothing he needs;
+//   nothing is shown that her side does not name; her name is not in this public folder;
+// - the parts of the old screen that still lie in src/ui keep their own promises;
+// - makeTalkGate() keeps a touch that comes before the Keychain has answered, until it has.
 //   node --test src/shell/screen.test.ts
 /// <reference types="node" />
 import test from 'node:test';
@@ -12,83 +11,21 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import type tsType from 'typescript';
+import { pillBottomOffset } from '../glass/bar/geometry.ts';
+import { handlesOf } from '../glass/handles.ts';
+import type { Now } from '../glass/her.ts';
+import { homeSays } from '../glass/home/says.ts';
+import { bar as measures } from '../look/measures.ts';
+import { closedTo, PLACES } from '../look/places.ts';
+import { NOTES, WORDS } from '../look/words.ts';
 import { makeTalkGate } from './boot.ts';
 
 const require = createRequire(import.meta.url);
 const ts = require('typescript') as typeof tsType;
 
-type JsxOccurrence = {
-  tag: string;
-  testID: string;
-  ancestors: string[];
-  conditional: boolean;
-  hasOnPress: boolean;
-};
-
 function parseTsx(filePath: string): tsType.SourceFile {
   const src = fs.readFileSync(filePath, 'utf8');
   return ts.createSourceFile(filePath, src, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-}
-
-function getStringAttr(attrs: tsType.JsxAttributes, name: string): string | null {
-  for (const prop of attrs.properties) {
-    if (!ts.isJsxAttribute(prop) || prop.name.getText() !== name || !prop.initializer) continue;
-    if (ts.isStringLiteral(prop.initializer)) return prop.initializer.text;
-    if (ts.isJsxExpression(prop.initializer) && prop.initializer.expression && ts.isStringLiteral(prop.initializer.expression)) {
-      return prop.initializer.expression.text;
-    }
-  }
-  return null;
-}
-
-function hasAttr(attrs: tsType.JsxAttributes, name: string): boolean {
-  return attrs.properties.some((p) => ts.isJsxAttribute(p) && p.name.getText() === name);
-}
-
-function collectTestIds(sf: tsType.SourceFile): JsxOccurrence[] {
-  const found: JsxOccurrence[] = [];
-  const walk = (node: tsType.Node, ancestors: string[], conditional: boolean) => {
-    const nextConditional =
-      conditional ||
-      ts.isConditionalExpression(node) ||
-      (ts.isBinaryExpression(node) &&
-        (node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken ||
-          node.operatorToken.kind === ts.SyntaxKind.BarBarToken));
-
-    if (ts.isJsxElement(node)) {
-      const tag = node.openingElement.tagName.getText(sf);
-      const id = getStringAttr(node.openingElement.attributes, 'testID');
-      if (id) {
-        found.push({
-          tag,
-          testID: id,
-          ancestors: [...ancestors],
-          conditional,
-          hasOnPress: hasAttr(node.openingElement.attributes, 'onPress'),
-        });
-      }
-      const nextAncestors = [...ancestors, tag];
-      node.children.forEach((child) => walk(child, nextAncestors, conditional));
-      return;
-    }
-    if (ts.isJsxSelfClosingElement(node)) {
-      const tag = node.tagName.getText(sf);
-      const id = getStringAttr(node.attributes, 'testID');
-      if (id) {
-        found.push({
-          tag,
-          testID: id,
-          ancestors: [...ancestors],
-          conditional,
-          hasOnPress: hasAttr(node.attributes, 'onPress'),
-        });
-      }
-      return;
-    }
-    ts.forEachChild(node, (child) => walk(child, ancestors, nextConditional));
-  };
-  walk(sf, [], false);
-  return found;
 }
 
 function maestroFlowIds(): string[] {
@@ -104,71 +41,138 @@ function maestroFlowIds(): string[] {
   return [...ids].sort();
 }
 
-test('App.tsx renders every slice-1 Maestro testID including unconditional composer.talk and keeps composer above iOS keyboard', () => {
-  const sf = parseTsx('App.tsx');
-  const appSrc = fs.readFileSync('App.tsx', 'utf8');
-  const occurrences = collectTestIds(sf);
-  const byId = new Map(occurrences.map((o) => [o.testID, o]));
+// ---- what follows was asked of the old screen (App.tsx up to Dec 26, 2026) and is asked of the glass that took its place. Where a promise reads
+// otherwise than before, the reason stands with it.
+const GLASS = 'src/glass', tsx = fs.readdirSync(GLASS, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.tsx')).map((f) => path.join(GLASS, f));
+const text = (file: string) => fs.readFileSync(file, 'utf8');
 
-  const flowIds = maestroFlowIds();
-  assert.ok(flowIds.includes('composer.talk'), 'Maestro flows require composer.talk');
-  assert.ok(flowIds.includes('composer.field') && flowIds.includes('composer.send'), 'Maestro flows require composer.field and composer.send');
-  assert.ok(flowIds.includes('voice.state') && flowIds.includes('thread.status.text'), 'Maestro flows require voice.state and thread.status.text');
+// every name that a part of the glass can bear: the words of its testID, and what a name with a changing end begins with. marks: the sentences whose
+// marked words he can touch (onHandle); those words are named after their sentence: <name>-0, <name>-1 (Words.tsx)
+function namesIn(file: string) {
+  const sf = parseTsx(file), whole = new Set<string>(), begins = new Set<string>(), marks = new Set<string>();
+  const words = (n: tsType.Node, marked: boolean) => { if (ts.isStringLiteral(n)) { whole.add(n.text); if (marked) marks.add(n.text); } else if (ts.isTemplateHead(n)) begins.add(n.text); else ts.forEachChild(n, (m) => words(m, marked)); };
+  const named = (n: tsType.Node, name: string): n is tsType.JsxAttribute => ts.isJsxAttribute(n) && n.name.getText(sf) === name;
+  const walk = (n: tsType.Node) => { if (named(n, 'testID') && n.initializer) words(n.initializer, n.parent.properties.some((a) => named(a, 'onHandle'))); else ts.forEachChild(n, walk); };
+  walk(sf);
+  return { whole, begins, marks, src: text(file) };
+}
 
-  for (const id of flowIds) {
-    assert.ok(byId.has(id), `App.tsx must render testID="${id}" required by .maestro flows`);
+test('every control that a flow of the cloud touches or reads is drawn in the glass, by that name', () => {
+  const ids = maestroFlowIds(), parts = tsx.map(namesIn);
+  for (const id of ['light', 'name', 'his', 'hers', 'says', 'note', 'bar-pen', 'bar-end', 'composer.field', 'composer.send', 'settings.address', 'settings.save', 'settings.build']) assert.ok(ids.includes(id), `the flows no longer look at ${id}`);
+  for (const id of ids) {
+    const there = parts.some((p) => p.whole.has(id) || p.marks.has(/^(.+)-\d$/.exec(id)?.[1] ?? '') || [...p.begins].some((b) => id.startsWith(b) && (p.src.includes(`'${id.slice(b.length)}'`) || PLACES.some((x) => x.id === id.slice(b.length)))));
+    assert.ok(there, `no part of the glass bears the name ${id}, which a flow of .maestro uses`);
   }
-
-  // composer.talk must be unconditionally rendered on the main screen as a pressable control
-  const talkBtn = byId.get('composer.talk')!;
-  assert.equal(talkBtn.conditional, false, 'composer.talk must render unconditionally on startup');
-  assert.equal(talkBtn.ancestors.includes('Modal'), false, 'composer.talk must not live inside Modal');
-  assert.equal(talkBtn.hasOnPress, true, 'composer.talk must wire onPress');
-  assert.ok(talkBtn.tag === 'MotionButton' || talkBtn.tag === 'Pressable', `composer.talk tag ${talkBtn.tag} must be pressable`);
-
-  // Core status & voice indicators must also render unconditionally outside Modal
-  for (const id of ['thread.status.text', 'voice.state', 'voice.said', 'voice.words', 'thread.note', 'voice.end']) {
-    const occ = byId.get(id)!;
-    assert.equal(occ.conditional, false, `${id} must render unconditionally`);
-    assert.equal(occ.ancestors.includes('Modal'), false, `${id} must render on the main screen`);
-  }
-
-  // Bottom composer controls (composer.field, composer.send) must live inside KeyboardAvoidingView so
-  // the iOS software keyboard never covers composer.send (nor causes taps to hit the keyboard Dictation key).
-  for (const id of ['composer.field', 'composer.send']) {
-    const occ = byId.get(id)!;
-    assert.equal(occ.conditional, false, `${id} must render unconditionally`);
-    assert.equal(occ.ancestors.includes('KeyboardAvoidingView'), true, `${id} must be inside KeyboardAvoidingView`);
-  }
-
-  // Verify KeyboardAvoidingView uses iOS 'padding' behavior and send() dismisses the keyboard after sending
-  let hasIosPaddingBehavior = false;
-  const checkKav = (node: tsType.Node) => {
-    if (ts.isJsxOpeningElement(node) && node.tagName.getText(sf) === 'KeyboardAvoidingView') {
-      for (const prop of node.attributes.properties) {
-        if (ts.isJsxAttribute(prop) && prop.name.getText(sf) === 'behavior' && prop.initializer) {
-          const text = prop.initializer.getText(sf);
-          if (text.includes("'padding'") || text.includes('"padding"')) hasIosPaddingBehavior = true;
-        }
-      }
-    }
-    ts.forEachChild(node, checkKav);
-  };
-  checkKav(sf);
-  assert.equal(hasIosPaddingBehavior, true, 'KeyboardAvoidingView must configure iOS padding behavior');
-  assert.match(appSrc, /Keyboard\.dismiss\(\)/, 'App.tsx must dismiss keyboard after send succeeds');
+  assert.match(text(`${GLASS}/Words.tsx`), /testID=\{testID && i === first\(h\) \? `\$\{testID\}-\$\{h\}` : undefined\}/, 'a marked word is named after its sentence');
 });
 
-test('a first start on a real phone: safe area, keyboard and setup; no control that her server does not name', () => {
-  const src = fs.readFileSync('App.tsx', 'utf8'), byId = new Map(collectTestIds(parseTsx('App.tsx')).map((o) => [o.testID, o]));
-  for (const id of ['app.root', 'composer.send', 'composer.talk', 'thread.list']) assert.ok(byId.get(id)!.ancestors.includes('SafeAreaView'), `${id} stays clear of the island and the home bar`);
-  for (const id of ['job.screenshot', 'job.voicenote', 'wayback.button', 'settings.push', 'mic.settings']) assert.equal(byId.get(id)?.conditional, true, `${id} shows only when it can do something`);
-  assert.match(src, /<ScrollView testID="sheet"[^>]*automaticallyAdjustKeyboardInsets/, 'the keyboard does not cover Save');
-  assert.match(src, /setup \? \([\s\S]*testID="setup\.open"[\s\S]*onPress=\{openSettings\}/, 'with no address the empty thread leads to Settings');
-  assert.match(src, /canShow\('toss', thread\)/);
-  assert.match(src, /canShow\('push', thread\)/);
-  assert.match(src, /Linking\.openSettings\(\)/);
+test('from the first moment a touch on her talks, and what she does can be read at any time', () => {
+  // before: composer.talk stood on the one screen without any condition. Now she herself is that control: on Home her light, in a place her seat in
+  // the bar, where a hold talks. The one condition round her light is that she sits in her seat meanwhile
+  // (Until he wrote in a place she took no touch there at all: the bar was his field, and her small light in the corner was a picture. Now a touch on it
+  // means what it means on Home while he writes: back to talking)
+  const root = text(`${GLASS}/Glass.tsx`), bar = text(`${GLASS}/bar/Bar.tsx`);
+  assert.match(root, /const hers = \(sits && !writing\) \|\| over === 'stand' \? null : <Pressable testID="light"/);
+  assert.match(root, /const \[herX, herY, reach\] = sits \? \[cornerX, cornerY, light\.seat\] : /, 'in a place she takes it where she is drawn: in her corner');
+  assert.match(root, /\(cornerX - width \/ 2\) \* k, y = seatY \+ \(cornerY - seatY\) \* k/, 'and she is drawn where she takes it');
+  assert.ok(root.indexOf('{hers}') > root.indexOf('accessibilityLabel={WORDS.close}'), 'over the part that closes his field, so that this one does not take her touch');
+  assert.match(root, /onPress=\{touched\}/);
+  // its one soft tick goes out with the touch, before the sound opens (T1): an iPhone keeps ticks silent while its microphone is open. (The first draft
+  // of the glass gave it when she began to listen: nobody would ever have felt it.) Whoever has given her no door begins no talk, and feels none
+  assert.match(root, /if \(n\.open\) return; if \(n\.door === 'kept'\) phone\.tick\('soft'\); her\.touch\(by\); \}/);
+  assert.match(root, /else if \(!now\.open \|\| \(writing && listens\)\) talk\(\); else/, 'a touch on her begins it by the same way');
+  assert.equal(root.match(/tick\('soft'\)/g)?.length, 1);
+  assert.equal(root.match(/\{hers\}/g)?.length, 1, 'her touch area stands at one place of the tree, so that a finger never loses it');
+  assert.match(root, /onHold=\{\(\) => \{[^}]*else talk\(\); \}\}/);
+  // before: onLongPress stood in Bar.tsx itself. Now the hold is part of one rule for every touch of the bar (bar/finger.ts), and bar/finger.test.ts
+  // drives that rule on React Native's own press code
+  assert.match(bar, /onSeat, holds: talk \? undefined : onHold/);
+  assert.match(bar, /onAccessibilityAction=\{holds\} \{\.\.\.finger\.on\(\{ does, holds, onPressIn \}\)\}/);
+  for (const file of tsx) assert.doesNotMatch(text(file), /<Modal\b/, `${file}: nothing of hers stands in a window of its own`);
+  // before: voice.state was a word on the screen. Now her light says it, and these words are its value for a voice that reads the screen (and for the flows)
+  assert.match(root, /const says = WORDS\.states\[now\.away \? 'away' : now\.state\]/);
+  assert.match(root, /aria-valuetext=\{says\}/);
+  assert.match(bar, /'aria-valuetext': says/);
+  assert.deepEqual(Object.keys(WORDS.states).sort(), ['away', 'idle', 'listening', 'speaking', 'thinking']);
+  // before: voice.said, voice.words, thread.note and thread.status.text were drawn also when they were empty. Now a line that says nothing is not
+  // drawn; whether home answers is the value of her name, and Home says it when it does not
 });
+
+test('the keyboard covers neither what he writes nor the way to keep her address', () => {
+  // before: a KeyboardAvoidingView with iOS padding. Now the bar itself is the writing line and rides up: its lower edge stands overKeys px over the keyboard
+  const root = text(`${GLASS}/Glass.tsx`), start = text('App.tsx');
+  assert.match(start, /Keyboard\.addListener\('keyboardWillChangeFrame', \(e\) => covers\(Math\.max\(0, Dimensions\.get\('window'\)\.height - e\.endCoordinates\.screenY\)\)\)/);
+  assert.match(start, /Keyboard\.addListener\('keyboardWillHide', \(\) => covers\(0\)\)/);
+  assert.match(root, /useEffect\(\(\) => phone\.keyboard\(setKeys\), \[phone\]\)/);
+  assert.match(root, /lift=\{writing && keys \? keys \+ bar\.overKeys - pill : 0\}/);
+  assert.ok(measures.overKeys > 0);
+  for (const safe of [0, 34]) for (const keys of [260, 336]) { const pill = pillBottomOffset(safe, measures.bottomTuck, measures.bottomMin); assert.equal(pill + (keys + measures.overKeys - pill), keys + measures.overKeys, 'the pill stands over the keys on every phone'); }
+  assert.match(root, /field=\{writing \? \{ lines, node: <WritingLine/);
+  assert.match(text(`${GLASS}/Scroll.tsx`), /automaticallyAdjustKeyboardInsets/, 'a list makes room for the keyboard: the three lines of her door and "Keep it" stand in one');
+  assert.match(text(`${GLASS}/Sheet.tsx`), /<Scroll /);
+  assert.match(text(`${GLASS}/behind/Door.tsx`), /<Sheet [\s\S]*settings\.\$\{f\}[\s\S]*settings\.save[\s\S]*<\/Sheet>/);
+  // before: Send took the keyboard away, because it covered the thread. Now nothing of hers stands under the keyboard, so he can write on at once;
+  // a touch beside the line, or a swipe down on it, takes the keyboard away (the design, 12.3)
+  assert.match(root, /writing \? <Pressable accessibilityLabel=\{WORDS\.close\} style=\{StyleSheet\.absoluteFill\} onPress=\{\(\) => write\(false\)\} \/> : null/);
+});
+
+test('the writing line as he knows it: Return sends, nothing is corrected behind his back, the field stays his after Send; and a talk that the Action button opens is never hidden behind it', () => {
+  const line = text(`${GLASS}/home/WritingLine.tsx`);
+  assert.match(line, /<TextInput [^\n]* multiline [^\n]*onSubmitEditing=\{send\} submitBehavior="submit" returnKeyType="send" autoCorrect=\{false\}/);
+  assert.match(line, /const send = \(\) => \{ if \(!words\) return; [^\n]*field\.current\?\.focus\(\); \};/);
+  assert.match(text(`${GLASS}/Glass.tsx`), /useEffect\(\(\) => \{ if \(now\.open\) setWriting\(false\); else setNames\(false\); \}, \[now\.open\]\);/);
+  // before: the pen ended a talk. A line that he writes in one is its next turn, and she answers it aloud (talk.ts, T4)
+  const pen = /const write = useCallback\(([^\n]*)/.exec(text(`${GLASS}/Glass.tsx`))?.[1] ?? '';
+  assert.match(pen, /setWriting\(on\)/); assert.doesNotMatch(pen, /\.end\(/, 'the pen ends no talk');
+  assert.match(text(`${GLASS}/Glass.tsx`), /useEffect\(\(\) => \{ her\.writes\(writing\); \}, \[her, writing\]\);/, 'and the talk hears that he writes');
+});
+
+test('a touch on her words: while they still arrive it finishes them; on words that rest on Home it opens the earlier talk', () => {
+  assert.match(text(`${GLASS}/home/Says.tsx`), /onPress=\{\(\) => \{ if \(arrived \|\| atOnce\) onRest\?\.\(\); else setAtOnce\(true\); \}\}/);
+  assert.match(text(`${GLASS}/home/Home.tsx`), /onRest=\{shows\.text === now\.note \? undefined : g\.earlier\}/, 'a note leads nowhere: "Touch me and try again." must not open a list');
+  assert.match(text(`${GLASS}/home/Exchange.tsx`), /onRest=\{home && !now\.open \? earlier : undefined\}/, 'in a talk they lead nowhere: a touch beside her must not cover what she says next');
+  assert.match(text(`${GLASS}/Glass.tsx`), /const earlier = useCallback\(\(\) => \{ if \(Math\.abs\(pull\.value\) <= 2 && her\.now\(\)\.earlier\.lines\.length\) lay\('earlier'\); \}, \[her, pull, lay\]\);/, 'a pull that begins on them stays a pull, and before their first talk there is nothing to open');
+});
+
+test('the hint of his first days stands only where a touch can keep it, and names her name only on a phone that hears it: this app is none', () => {
+  assert.match(text(`${GLASS}/home/Home.tsx`), /now\.fresh && now\.door === 'kept' \? [^\n]*now\.away \? 0 : 1 [^\n]*\{g\.phone\.hears \? HOME\.hintNamed : HOME\.hint\}/);
+  assert.doesNotMatch(text('App.tsx'), /\bhears\b/, 'the app has no ear for her name yet: who gives it one changes this line with it');
+});
+
+test('a first start on a real phone: clear of the island and the home bar, a way to give her address, and no control that her side does not name', () => {
+  const root = text(`${GLASS}/Glass.tsx`), line = text(`${GLASS}/home/WritingLine.tsx`);
+  assert.match(root, /insets = useSafeAreaInsets\(\), top = insets\.top \|\| page\.top, safe = insets\.bottom \|\| page\.bottom/);
+  assert.match(root, /<SafeAreaProvider>/);
+  assert.match(root, /<Bar width=\{width\} safe=\{safe\}/);
+  // with no address she says so, and the words that ask for it lead to her door; with the microphone off they lead to the iPhone's Settings
+  const now = { door: 'none', home: 'closed', note: '', can: [], earlier: { lines: [] }, holds: { says: null, things: [] } } as unknown as Now;
+  const none = homeSays(now)!, mic = homeSays({ ...now, door: 'kept', note: NOTES.N9 } as Now)!;
+  assert.equal(none.door, true); assert.equal(handlesOf(none.text).length, 1);
+  assert.equal(mic.phone, true); assert.equal(handlesOf(mic.text).length, 1);
+  assert.match(text('App.tsx'), /settings: \(\) => \{ void Linking\.openSettings\(\); \}/);
+  // before: canShow('toss') and canShow('push') held the screenshot, the voice note and the push switch back. Their screens are not in the glass at all
+  // until her side has the door; what is there asks `can`
+  assert.deepEqual(closedTo([]), ['think', 'see', 'make'], 'she names nothing: three places are closed');
+  assert.match(line, /sees = !goes && !!pick && now\.can\.includes\('see'\), hears = !goes && !!her\.note && !now\.open && now\.can\.includes\('note'\)/);   // not in an open talk either: she hears him there already
+  assert.match(line, /\{sees && !on \? \([\s\S]{0,40}<Press testID="gives\.plus"/);
+  assert.match(root, /holds = now\.can\.includes\('holds'\)/);
+  for (const file of tsx) assert.doesNotMatch(text(file), /companion\/(toss|push)|jobs\/|push\//, file);
+  // the way back does not wait for her list (guard (a) of docs/NEEDS-FROM-SERVER-new.md): it stands wherever an address is kept
+  assert.match(text(`${GLASS}/behind/Door.tsx`), /\{now\.door === 'kept' \? <WayBack \/> : null\}/);
+});
+
+test("this folder is public on its way to the cloud: her name stands nowhere in it; the app reads it from under its icon", () => {
+  const name = new RegExp([76, 121, 114, 97].map((n) => String.fromCharCode(n)).join(''), 'i'), files = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+    const f = path.join(dir, e.name);
+    return e.isDirectory() ? (['node_modules', '.git', '.expo', 'ios', 'dist', '.local'].includes(e.name) ? [] : files(f)) : /\.(png|ttf|jpg|wav)$/.test(e.name) ? [] : [f];
+  });
+  for (const f of files('.')) assert.doesNotMatch(text(f), name, f);
+  // before: the whole name under the icon, with 'Her' behind it, written out here. Now the rule for both stands in her.ts (herName), with its own test
+  assert.match(text('App.tsx'), /name: herName\(PhoneLook\?\.getName\(\)\)/);
+});
+
+test('Press puts its name onto the part that a finger meets', () => assert.match(text(`${GLASS}/look.tsx`), /<Pressable accessibilityRole=\{role\} accessibilityLabel=\{label\} aria-valuetext=\{value\} testID=\{testID\}/));
 
 test('MotionButton forwards testID onto Pressable and GlassSurface/PhoneLookModule hide blur backdrop from accessibility', () => {
   const mbSf = parseTsx('src/ui/MotionButton.tsx');

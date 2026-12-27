@@ -178,11 +178,11 @@ test('14 push registration: token headers, idempotent POST, DELETE removes it, b
 });
 
 test('9 way-back endpoint: requires CF-Access headers and works even when abilities list is empty', async (t) => {
-  const { get, needOf, wayBack } = await stubOn(t);
+  const { get, wayBack } = await stubOn(t);
   await get('/abilities?list=');
   assert.deepEqual(await wayBack({ 'CF-Access-Client-Id': ID, 'CF-Access-Client-Secret': 'wrong' }), { status: 403, json: { error: 'refused' } });
   assert.deepEqual(await wayBack(), { status: 200, json: { ok: true, rolledBack: true } });
-  assert.equal((await needOf()).wayBacks, 1);
+  assert.equal((await get('/counts')).json.wayBacks, 1);
 });
 
 test('15 job results: /job emits job line for an accepted toss, adds to history, and refuses unknown or duplicate completion', async (t) => {
@@ -207,16 +207,17 @@ test('15 job results: /job emits job line for an accepted toss, adds to history,
   assert.equal(hist.lines.at(-1)?.text, 'All done');
 });
 
-test('without needs the stub is as before: no list on a line, no needs in /counts, no new routes', async (t) => {
+test('without needs the stub is as before: no list on a line, no needs in /counts, no new routes but the way back', async (t) => {
   const { get, toss, push, wayBack, phone } = await stubOn(t, false);
   const p = await phone();
   await sleep(100);
   assert.deepEqual(p.got, []);
-  assert.deepEqual(await get('/counts'), { status: 200, json: { lines: 1, refused: 0, unanswered: 0, busy: 0, turns: [] } });
+  assert.deepEqual(await get('/counts'), { status: 200, json: { lines: 1, refused: 0, unanswered: 0, busy: 0, wayBacks: 0, turns: [] } });
   for (const r of ['/abilities?list=x', '/ask?action=x&target=y', '/wipe?lines=all', '/job?id=t1&status=done']) assert.equal((await get(r)).status, 404, r);
   assert.equal((await toss({ key: 'k', kind: 'text', from: '', words: '', body: 'x' })).status, 404);
   assert.equal((await push('POST', { platform: 'ios', token: 'a1b2c3d4'.repeat(8) })).status, 404);
-  assert.equal((await wayBack()).status, 404);
+  // before: 404 here too, while only a plan named it. Her server has the way back now, so the stub has it always (flow F9)
+  assert.equal((await wayBack()).status, 200);
 });
 
 test('MAJOR parseNeed validates all required fields and ignores malformed lines without throwing', () => {

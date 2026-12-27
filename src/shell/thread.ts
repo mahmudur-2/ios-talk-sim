@@ -61,6 +61,13 @@ export const canShow = (ability: string, thread: Pick<ThreadView, 'abilities'>):
 
 export const isProvisionalLiveId = (id: string): boolean => /^(live|late)-\d+$/.test(id);
 
+// her answer alone, at the end of the thread: she found no open line for it, wrote it down, and tells him at his next word. Its id is the number of
+// his line with an a, and no line of his has that number
+export function waitsToTell(items: readonly ThreadItem[]): boolean {
+  const last = items.filter((i) => !isProvisionalLiveId(i.id) && !i.id.startsWith('job-')).at(-1), n = last?.who === 'her' ? /^(\d+)a$/.exec(last.id)?.[1] : undefined;
+  return n !== undefined && !items.some((i) => i.id === n);
+}
+
 export function oldestHistoryId(items: readonly ThreadItem[]): string | undefined {
   return items.find((item) => !isProvisionalLiveId(item.id) && !item.id.startsWith('job-'))?.id;
 }

@@ -130,7 +130,7 @@ jobs:
           MAESTRO_CLI_NO_ANALYTICS: 1
         run: maestro --version
 
-      - name: Start the stub of her door, then run the flows of slice 1 (F8, F1 to F5, F6 as a try, F7)
+      - name: Start the stub of her door, then run the flows of slice 1 (F8, F1 to F5, F6 as a try, F7) and the way back (F9)
         env:
           # The XCUITest driver can be slow to start on the public-repo Macs.
           MAESTRO_DRIVER_STARTUP_TIMEOUT: 600000
@@ -149,7 +149,7 @@ jobs:
           red=0
           # One Maestro call per flow, in this order (F8 saves the door, so it comes first). A call with several files prints only
           # a "[Passed]/[Failed] name" line per flow (its command lines go to Maestro's debug folder), so a red step cannot be read.
-          for f in f8 f1 f2 f3 f4 f5; do flows ".maestro/$f.yml" || red=1; done
+          for f in f8 f1 f2 f3 f4 f5 f9; do flows ".maestro/$f.yml" || red=1; done
           # F6 is a try: two tries at most; when both fail, F6 is left out of the run, and that is not a red.
           for t in 1 2; do
             echo "== F6, try $t"
@@ -230,6 +230,28 @@ jobs:
           echo "intent-list ok: TalkIntent is named in: $(basename -a $hits | tr '\n' ' ')"
           grep -ohE 'Talk (to|with)[^"]*' "$dirs"/* | sort -u | sed 's/^/intent-list note: phrase: /' || echo "intent-list note: no phrase \"Talk to/with\" in the data"
           echo "intent-list: PASS"
+
+      # No browser can show how her words grow with the phone's letters: Home in the largest setting, as a picture of the run. It judges nothing.
+      - name: A picture of Home in the phone's largest letters
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: |
+          id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP_PATH/Info.plist")
+          xcrun simctl ui booted content_size accessibility-extra-extra-extra-large
+          xcrun simctl launch --terminate-running-process booted "$id"
+          sleep 12
+          mkdir -p "$RUNNER_TEMP/letters"
+          xcrun simctl io booted screenshot "$RUNNER_TEMP/letters/home.png"
+
+      - name: Keep that picture as a file of the run
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: largest-letters
+          path: ${{ runner.temp }}/letters
+          retention-days: 7
+          if-no-files-found: warn
 
       - name: Shut the simulator down
         if: always()

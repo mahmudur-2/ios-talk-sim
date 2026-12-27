@@ -1,6 +1,8 @@
 # F7 of slice 1: a second start is clean. Every step and assert of FLOWS-SLICE-1 F7 on the screen, in its order; its last step
 # (0 files of her sound in the app's data folder) is a step of the workflow after this flow. Made-up values only, given by the
 # workflow with -e (STUB, STUB_ID, STUB_SECRET), and BUILD: the short commit id of the run, which the workflow also gave the build.
+# The controls are those of the glass (src/glass): light is her light, a touch on it begins, and its value is what she does; his, hers and note are the
+# lines under it; name is her name, and its value says whether home answers; bar-end is End in the bar.
 appId: com.example.appspike
 ---
 # before each flow: /reset, and a new start of the app (data and Keychain kept)
@@ -17,22 +19,24 @@ appId: com.example.appspike
     stopApp: true
     clearState: false
     clearKeychain: false
-# See open (the door was read back); voice.state = idle; voice.words empty; thread.note empty.
+# See open (the door was read back); light = idle; no hers; no note.
 - assertVisible:
-    id: "thread.status.text"
-    text: "connected"
+    id: "name"
+    text: 'Home answers\.'
 - assertVisible:
-    id: "voice.state"
-    text: "idle"
-- assertNotVisible:   # empty: no voice.words with any text
-    id: "voice.words"
+    id: "light"
+    text: "She rests"
+- assertNotVisible:   # empty: no words of hers
+    id: "hers"
     text: ".+"
-- assertNotVisible:   # empty: no thread.note with any text
-    id: "thread.note"
+- assertNotVisible:   # empty: no note with any text
+    id: "note"
     text: ".+"
-# Open the settings sheet: settings.build shows the short commit id of the run.
+# A touch on her name opens the page about her, the line at its foot her door: settings.build shows the short commit id of the run.
 - tapOn:
-    id: "settings.open"
+    id: "name"
+- tapOn:
+    id: "about-door"
 - assertVisible:
     id: "settings.build"
-    text: ${BUILD}
+    text: "Build ${BUILD}"

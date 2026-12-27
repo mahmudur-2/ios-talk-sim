@@ -2,6 +2,8 @@
 # (search for the app's stand-in name, tap its App Shortcut "Talk"). The workflow runs this flow at most twice; when both tries
 # fail, F6 is left out of the run (not a red of the unit) and the claim stays P2, beside the check of the build's own list of
 # intents (unit B5). Made-up values only, given by the workflow with -e (STUB, STUB_ID, STUB_SECRET).
+# The controls are those of the glass (src/glass): light is her light, a touch on it begins, and its value is what she does; his, hers and note are the
+# lines under it; name is her name, and its value says whether home answers; bar-end is End in the bar.
 appId: com.example.appspike
 ---
 # before each flow: /reset, and a new start of the app (data and Keychain kept)
@@ -33,12 +35,12 @@ appId: com.example.appspike
 # The app comes to the front; with no tap in the app, wait for listening.
 - extendedWaitUntil:   # tool: a limit for the wait
     visible:
-      id: "voice.state"
-      text: "listening"
+      id: "light"
+      text: "She listens"
     timeout: 30000
-# Tap voice.end.
+# Touch bar-end.
 - tapOn:
-    id: "voice.end"
+    id: "bar-end"
 # Then put the app behind (Home), run the shortcut again,
 - pressKey: Home
 - swipe:
@@ -50,11 +52,11 @@ appId: com.example.appspike
     text: "app-spike"
 - tapOn:
     text: "Talk.*"
-# and wait for listening again; tap voice.end.
+# and wait for listening again; touch bar-end.
 - extendedWaitUntil:
     visible:
-      id: "voice.state"
-      text: "listening"
+      id: "light"
+      text: "She listens"
     timeout: 30000
 - tapOn:
-    id: "voice.end"
+    id: "bar-end"

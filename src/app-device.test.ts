@@ -4,11 +4,11 @@
 /// <reference types="node" />
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { entitlements, keep, pick, serve } from '../app-device.mjs';
+import { config, entitlements, keep, pick, serve } from '../app-device.mjs';
 
 const A = 'a'.repeat(40), B = 'b'.repeat(40), B2 = 'b1'.padEnd(40, '0'), C = 'c'.repeat(40);
 const TEAM = 'MADEUP0000', ID = 'com.example.madeup';
@@ -25,6 +25,49 @@ test('pick: the newest kept build; the one a commit prefix names; for back, the 
   assert.throws(() => pick([A, B], [], 'd'), /0 kept builds match d/);
   assert.throws(() => pick([A, B], [], 'back'), /nothing was sent yet/);
   assert.throws(() => pick([A, B], [A], 'back'), /no kept build before aaaaaaa/);
+});
+
+test('a second app beside his daily one: its own name, id and profile, its own list of what was sent, all else the first one\'s; an id that is not its own is refused', () => {
+  const at = fs.mkdtempSync(path.join(tmp, 'local-')), puts = (name: string, j: object) => fs.writeFileSync(path.join(at, name), JSON.stringify(j)), KEYS = ['key', 'profile', 'name', 'bundleId', 'builds'];
+  const first = { key: 'k', profile: 'p', name: 'Mina', bundleId: ID, zsign: 'z', builds: 'made-up' }, own = { name: 'Mina Two', bundleId: `${ID}.two`, profile: 'p2' };
+  assert.throws(() => config(KEYS, false, at), /no \.local\/device\.json/);
+  puts('device.json', first);
+  assert.deepEqual(config(KEYS, false, at), { ...first, kept: path.join('made-up', 'kept.txt'), sent: path.join('made-up', 'sent.txt'), stood: '' });
+  assert.throws(() => config(KEYS, true, at), /no \.local\/device-next\.json/);
+  puts('device-next.json', own);
+  assert.deepEqual(config(KEYS, true, at), { ...first, ...own, kept: path.join('made-up', 'kept-next.txt'), sent: path.join('made-up', 'sent-next.txt'), stood: '' });
+  assert.deepEqual(config(KEYS, false, at), { ...first, kept: path.join('made-up', 'kept.txt'), sent: path.join('made-up', 'sent.txt'), stood: path.join('made-up', 'sent-next.txt') }, 'from now on the daily app takes only what stood beside it');
+  for (const k of ['name', 'bundleId', 'profile'] as const) {               // left out, the first one\'s would be taken, and with it his daily app\'s place
+    puts('device-next.json', { ...own, [k]: undefined });
+    assert.throws(() => config(KEYS, true, at), new RegExp(`set "${k}" in \\.local/device-next\\.json`));
+  }
+  puts('device-next.json', { ...own, bundleId: ID.toUpperCase() });
+  assert.throws(() => config(KEYS, true, at), /would take its place/);
+  puts('device-next.json', { ...own, name: ' mina ' });
+  assert.throws(() => config(KEYS, true, at), /two icons that nobody can tell apart/);
+  puts('device-next.json', own); puts('device.json', { ...first, bundleId: undefined });
+  assert.throws(() => config(['builds'], true, at), /set "bundleId" in \.local\/device\.json: the second app must not have it/);
+  puts('device.json', { ...first, key: '' });
+  assert.throws(() => config(KEYS, false, at), /set "key" in \.local\/device\.json/);
+});
+
+// the tool itself, copied into a folder of its own with made-up settings. Its signing program is not there: whoever gets past the choice of the build ends at that
+test('no build of the second app can be sent as the daily one, whatever is forgotten or mistyped: each app has its own list of what is kept', () => {
+  const at = fs.mkdtempSync(path.join(tmp, 'tool-')), builds = path.join(at, 'builds'), puts = (name: string, j: object) => fs.writeFileSync(path.join(at, '.local', name), JSON.stringify(j));
+  fs.mkdirSync(path.join(at, '.local')); fs.mkdirSync(builds);
+  fs.copyFileSync(path.join(import.meta.dirname, '..', 'app-device.mjs'), path.join(at, 'app-device.mjs'));
+  fs.writeFileSync(path.join(builds, 'kept.txt'), `t ${A} 1\nt ${B} 2\n`); fs.writeFileSync(path.join(builds, 'sent.txt'), `t ${B}\n`); fs.writeFileSync(path.join(builds, 'kept-next.txt'), `t ${C} 3\n`);
+  const run = (...words: string[]) => { const r = spawnSync(process.execPath, [path.join(at, 'app-device.mjs'), ...words], { cwd: at, encoding: 'utf8' }); assert.equal(r.status, 1); return r.stderr; }, send = (...more: string[]) => run('send', ...more);
+  puts('device.json', { key: 'k', profile: 'p', name: 'Mina', bundleId: ID, zsign: path.join(at, 'no-such-program'), zsignSha256: 'x', builds });
+  assert.match(run('keep', '12', '--next'), /no \.local\/device-next\.json/, 'kept for a second app that is not set up');
+  for (const next of [null, { name: 'Mina Two', bundleId: `${ID}.two`, profile: 'p2' }]) {          // also before the second app is set up
+    if (next) puts('device-next.json', next);
+    for (const more of [[], ['back'], ['bbb']]) assert.match(send(...more), /no-such-program/, 'the daily app: as before');
+    assert.match(send('ccc'), /0 kept builds match ccc/, 'a forgotten --next');
+    for (const odd of ['--nxt', '-next', '\u2014next']) assert.match(send('ccc', odd), /is no word of this tool/);
+  }
+  for (const more of [['--next'], ['ccc', '--next']]) assert.match(send(...more), /no-such-program/, 'meant for the second app');
+  assert.match(send('bbb', '--next'), /0 kept builds match bbb/); assert.match(send('back', '--next'), /nothing was sent yet/);
 });
 
 // gh as keep asks it: the run's own answer, the ios-sim runs of a commit (newest first), and a download that writes the build
@@ -60,6 +103,18 @@ test('keep: only a green run whose commit also has a green newest ios-sim run (t
   keep('12', gh({ sims: ['success', 'failure'] }).f, { builds });
   assert.match(fs.readFileSync(path.join(builds, 'kept.txt'), 'utf8'), new RegExp(` ${A} 12\n$`));
   assert.throws(() => keep('x', gh().f, { builds }), /usage/);
+});
+
+test('keep, with a second app: a build comes to the daily app only after it stood beside it, and then it is not fetched again', () => {
+  const builds = fs.mkdtempSync(path.join(tmp, 'builds-')), list = (name: string) => path.join(builds, name), daily = { builds, stood: list('sent-next.txt') }, second = { builds, kept: list('kept-next.txt') }, all = (name: string) => (fs.existsSync(list(name)) ? fs.readFileSync(list(name), 'utf8').split('\n').length - 1 : 0);
+  assert.throws(() => keep('12', gh().f, daily), /aaaaaaa has not stood beside the daily app yet: keep it with --next/);
+  assert.deepEqual([all('kept.txt'), fs.readdirSync(builds)], [0, []]);
+  keep('12', gh().f, second); keep('12', gh().f, second);
+  assert.deepEqual([all('kept.txt'), all('kept-next.txt')], [0, 1]);
+  fs.writeFileSync(list('sent-next.txt'), `t ${A}\n`);                      // he has it as the second app, and says yes
+  const g = gh();
+  keep('12', g.f, daily);
+  assert.deepEqual([all('kept.txt'), all('kept-next.txt'), g.asked.includes('run download')], [1, 1, false]);
 });
 
 test('the first steps of ios-sim after npm ci are the types, the app tests and the player test: a red one stops the run before the long build', () => {

@@ -1,0 +1,67 @@
+// Home: her name, her light (the root draws it), her sentence, and at most two answers. Nothing else. What a pull opens is the root's too.
+import { useEffect, useRef, useState } from 'react';
+import type { ViewStyle } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import Animated from 'react-native-reanimated';
+import { page, press, sheet, talked } from '../../look/measures.ts';
+import { ABOUT, HOME, MIND, WORDS } from '../../look/words.ts';
+import { Looks } from '../behind/Looks.tsx';
+import { handlesOf } from '../handles.ts';
+import { useGlass, useHer } from '../here.ts';
+import { Button, Press, T, useLook } from '../look.tsx';
+import { appear } from '../move.ts';
+import { Words } from '../Words.tsx';
+import { says, sentences, useExchange } from './exchange.ts';
+import { Says } from './Says.tsx';
+import { homeSays } from './says.ts';
+
+const fades = (ms: number) => ({ transitionProperty: 'opacity', transitionDuration: ms }) as const;
+
+export function Home() {
+  const { her, now } = useHer(), g = useGlass(), { size, lay, writing, need } = g, { still } = useLook(), said = homeSays(now), talks = says(useExchange());
+  const busy = now.open || !g.landed || talks, quiet = busy || !said, round = useRef(0), was = useRef(quiet);
+  if (was.current && !quiet) round.current += 1;                           // when her sentence comes back it arrives anew
+  was.current = quiet;
+  const [kept, setKept] = useState(said);                                  // while it fades it still says what it said
+  useEffect(() => { if (!quiet) setKept(said); }, [quiet, said]);
+  const shows = quiet ? kept : said, before = handlesOf(shows?.text ?? '').length;
+  const mind = now.holds.minds?.find((m) => m.stands === 'in' && m.name), wakes = now.holds.minds?.find((m) => m.stands === 'wakes');
+  const key = `${round.current} ${shows?.text}`, [arrived, setArrived] = useState(''), read = !quiet && g.over === null && arrived === key && shows?.text === now.late;
+  useEffect(() => { if (read) her.saw(); }, [read, now, her]);                // her late answer stands here whole, and nothing lies over it
+  const [high, setHigh] = useState(0), needs = quiet || writing ? 0 : high, top = Math.min(size.under, writing ? size.under : size.height - size.above - high);   // too much for the screen: her light gives way, and where that is not enough, her words stand higher
+  useEffect(() => { need(needs); }, [needs, need]);
+  useEffect(() => () => need(0), [need]);
+  const opens = (n: number) => { const id = shows?.opens?.[n]; if (shows?.door) lay('about'); else if (id) g.open(id); else if (shows?.phone) g.phone.settings(); };   // the note under her sentence may lead to the iPhone's Settings, and her own words still to her thing
+  return (
+    <View style={StyleSheet.absoluteFill}>
+      <Animated.View pointerEvents={writing ? 'none' : 'box-none'} style={[styles.name, { top: size.top + 8 - 11, left: size.width / 2 - 110, opacity: writing ? 0 : 1 }, fades(page.quickMs)]}>
+        <Press testID="name" label={WORDS.name} value={now.home === 'open' ? ABOUT.answers : ABOUT.silent} onPress={() => lay(now.holds.minds?.length ? 'names' : 'about')} style={styles.nameTouch}><T as="name" numberOfLines={1}>{her.name}{wakes ? ` · ${wakes.name} ${MIND.wakes}` : mind ? <> × <T as="name" colour="ink">{mind.name}</T></> : null}</T></Press>
+      </Animated.View>
+      {g.caption ? <Animated.View key={g.caption} pointerEvents="none" style={[styles.middle, { top: size.top + 34 }, appear(300)]}><T as="caption">{g.caption}</T></Animated.View> : null}
+      <Animated.View pointerEvents={quiet ? 'none' : 'box-none'} accessibilityElementsHidden={quiet} importantForAccessibility={quiet ? 'no-hide-descendants' : 'auto'} style={[styles.middle, { top: 0, transform: [{ translateY: top }], opacity: quiet ? 0 : 1, transitionProperty: ['opacity', 'transform'], transitionDuration: [talked.hidesMs, still ? 0 : 420] } as ViewStyle]}>
+        {shows ? (
+          <View key={key} pointerEvents="box-none" style={styles.inner} onLayout={(e) => { if (!writing) setHigh(e.nativeEvent.layout.height); }}>
+            <Says testID={shows.text === now.note ? 'note' : 'says'} live={false} lines={shows.text.length > talked.one ? sentences(shows.text) : [shows.text]} free={shows.free} whole={shows.text} colour={shows.quiet ? 'sub' : undefined} onArrived={() => setArrived(key)} onHandle={opens} onRest={shows.text === now.note ? undefined : g.earlier} />
+            {shows.more ? <Animated.View pointerEvents={writing ? 'none' : 'box-none'} style={[{ marginTop: page.gap, opacity: writing && shows.more !== now.note ? 0 : 1 }, fades(page.quickMs)]}><Words testID={shows.more === now.note ? 'note' : 'more'} as="more" text={shows.more} max={page.more} onHandle={(n) => opens(before + n)} /></Animated.View> : null}
+            <Animated.View pointerEvents={writing ? 'none' : 'box-none'} style={[styles.inner, { opacity: writing ? 0 : 1 }, fades(page.quickMs)]}>
+              {shows.looks ? <View style={{ marginTop: page.buttons, width: size.width - 2 * sheet.side }}><Looks /></View> : null}
+              {shows.answers?.length ? (
+                <Animated.View style={[styles.answers, { marginTop: page.buttons }, appear(page.comesMs, talked.answersMs)]}>
+                  {shows.answers.slice(0, 2).map((a, i) => <Button key={a.id} testID={`answer-${a.id}`} words={a.words} second={i > 0} onPress={() => { if (a.opens) g.open(a.opens); else her.act({ on: 'home', does: a.id }); }} />)}
+                </Animated.View>
+              ) : null}
+            </Animated.View>
+          </View>
+        ) : null}
+      </Animated.View>
+      {now.fresh && now.door === 'kept' ? <Animated.View pointerEvents="none" style={[styles.middle, { bottom: size.above - page.talk + page.gap, opacity: busy || writing || now.away ? 0 : 1 }, fades(page.comesMs)]}><T as="caption">{g.phone.hears ? HOME.hintNamed : HOME.hint}</T></Animated.View> : null}
+    </View>
+  );
+}
+const styles = StyleSheet.create({
+  name: { position: 'absolute', width: 220, height: 44 },
+  nameTouch: { width: 220, height: 44, alignItems: 'center', justifyContent: 'center' },
+  middle: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
+  inner: { alignItems: 'center' },
+  answers: { flexDirection: 'row', gap: press.gap },
+});

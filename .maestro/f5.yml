@@ -1,5 +1,7 @@
 # F5 of slice 1: the line. Every step and assert of FLOWS-SLICE-1 F5, in its order: a dead line, a line dropped in her answer,
 # and a line that stays away. Made-up values only, given by the workflow with -e (STUB, STUB_ID, STUB_SECRET).
+# The controls are those of the glass (src/glass): light is her light, a touch on it begins, and its value is what she does; his, hers and note are the
+# lines under it; name is her name, and its value says whether home answers; bar-end is End in the bar.
 appId: com.example.appspike
 ---
 # before each flow: /reset, and a new start of the app (data and Keychain kept)
@@ -16,13 +18,13 @@ appId: com.example.appspike
     clearState: false
     clearKeychain: false
 
-# a. Dead. /deaf?starts=1, /refuse?on=1. Tap composer.talk. Wait (30 s at most) for thread.note = N7 and thread.status.text =
-#    closed (both hold while refuse is on). /refuse?on=0. Then, with no tap, wait for listening; thread.status.text = open;
-#    thread.note empty. /counts: unanswered 1, lines 2 or more.
+# a. Dead. /deaf?starts=1, /refuse?on=1. Touch her light. Wait (30 s at most) for note = N7 and name =
+#    closed (both hold while refuse is on). /refuse?on=0. Then, with no tap, wait for listening; name = open;
+#    no note. /counts: unanswered 1, lines 2 or more.
 - extendedWaitUntil:   # tool: the line of the app's start is open before the stub is told anything
     visible:
-      id: "thread.status.text"
-      text: "connected"
+      id: "name"
+      text: 'Home answers\.'
     timeout: 30000
 - runScript:
     file: stub.js
@@ -41,15 +43,15 @@ appId: com.example.appspike
     condition: "${output.status == 200}"
     label: "F5 a: /refuse?on=1 answered 200"
 - tapOn:
-    id: "composer.talk"
+    id: "light"
 - extendedWaitUntil:
     visible:
-      id: "thread.note"
-      text: 'The voice line dropped\. Opening it again\.'
+      id: "note"
+      text: 'The line to home dropped\. I’m opening it again\.'
     timeout: 30000
 - assertVisible:
-    id: "thread.status.text"
-    text: "not connected"
+    id: "name"
+    text: 'Home doesn’t answer\.'
 - runScript:
     file: stub.js
     env:
@@ -60,14 +62,14 @@ appId: com.example.appspike
     label: "F5 a: /refuse?on=0 answered 200"
 - extendedWaitUntil:   # tool: a limit for the wait
     visible:
-      id: "voice.state"
-      text: "listening"
+      id: "light"
+      text: "She listens"
     timeout: 30000
 - assertVisible:
-    id: "thread.status.text"
-    text: "connected"
-- assertNotVisible:   # empty: no thread.note with any text
-    id: "thread.note"
+    id: "name"
+    text: 'Home answers\.'
+- assertNotVisible:   # empty: no note with any text
+    id: "note"
     text: ".+"
 - runScript:
     file: stub.js
@@ -79,7 +81,7 @@ appId: com.example.appspike
     label: "F5 a: unanswered 1, lines 2 or more"
 
 # b. Dropped in her answer (the talk of a goes on). /hear?answer=slow, /go. See speaking. /refuse?on=1, /drop. Wait for
-#    thread.note = N7, closed, voice.state = idle. /refuse?on=0. Then, with no tap, wait for listening; open; thread.note empty.
+#    note = N7, closed, light = idle. /refuse?on=0. Then, with no tap, wait for listening; open; no note.
 #    /counts: the cut turn stopped, played 0.
 - runScript:
     file: stub.js
@@ -98,8 +100,8 @@ appId: com.example.appspike
     condition: "${output.status == 200}"
     label: "F5 b: /go answered 200"
 - assertVisible:
-    id: "voice.state"
-    text: "speaking"
+    id: "light"
+    text: "She speaks"
 - runScript:
     file: stub.js
     env:
@@ -118,15 +120,15 @@ appId: com.example.appspike
     label: "F5 b: /drop answered 200"
 - extendedWaitUntil:   # tool: a limit for the wait
     visible:
-      id: "thread.note"
-      text: 'The voice line dropped\. Opening it again\.'
+      id: "note"
+      text: 'The line to home dropped\. I’m opening it again\.'
     timeout: 30000
 - assertVisible:
-    id: "thread.status.text"
-    text: "not connected"
-- assertVisible:
-    id: "voice.state"
-    text: "idle"
+    id: "name"
+    text: 'Home doesn’t answer\.'
+- assertVisible:   # idle; after four seconds without home she says so herself
+    id: "light"
+    text: "She rests|She can’t be reached"
 - runScript:
     file: stub.js
     env:
@@ -137,14 +139,14 @@ appId: com.example.appspike
     label: "F5 b: /refuse?on=0 answered 200"
 - extendedWaitUntil:   # tool: a limit for the wait
     visible:
-      id: "voice.state"
-      text: "listening"
+      id: "light"
+      text: "She listens"
     timeout: 30000
 - assertVisible:
-    id: "thread.status.text"
-    text: "connected"
+    id: "name"
+    text: 'Home answers\.'
 - assertNotVisible:
-    id: "thread.note"
+    id: "note"
     text: ".+"
 - runScript:
     file: stub.js
@@ -155,7 +157,7 @@ appId: com.example.appspike
     condition: "${output.j.turns[output.j.turns.length - 2].stopped == true && output.j.turns[output.j.turns.length - 2].played == 0}"
     label: "F5 b: the cut turn stopped, played 0"
 
-# c. The line stays away (the talk of b goes on). /refuse?on=1, /drop. Wait (60 s at most) for thread.note = N11; voice.state =
+# c. The line stays away (the talk of b goes on). /refuse?on=1, /drop. Wait (60 s at most) for note = N11; light =
 #    idle; closed. /counts: note the number of turns. /refuse?on=0. Wait (45 s at most) for open. /counts: the same number of
 #    turns (nothing starts by itself after the close).
 - runScript:
@@ -176,15 +178,17 @@ appId: com.example.appspike
     label: "F5 c: /drop answered 200"
 - extendedWaitUntil:
     visible:
-      id: "thread.note"
-      text: 'The voice line dropped\. Tap Talk again\.'
+      id: "note"
+      text: 'The line to home dropped\. Touch me again\.'
     timeout: 60000
+- assertVisible:   # idle, and home is away
+    id: "light"
+    text: "She can’t be reached"
+- assertVisible:   # no talk is open: the bar has its four names again
+    id: "bar-think"
 - assertVisible:
-    id: "voice.state"
-    text: "idle"
-- assertVisible:
-    id: "thread.status.text"
-    text: "not connected"
+    id: "name"
+    text: 'Home doesn’t answer\.'
 - runScript:
     file: stub.js
     env:
@@ -201,8 +205,8 @@ appId: com.example.appspike
     label: "F5 c: /refuse?on=0 answered 200"
 - extendedWaitUntil:
     visible:
-      id: "thread.status.text"
-      text: "connected"
+      id: "name"
+      text: 'Home answers\.'
     timeout: 45000
 - runScript:
     file: stub.js

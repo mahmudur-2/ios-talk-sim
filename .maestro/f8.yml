@@ -1,8 +1,8 @@
-# F8 of slice 1: the typed line inside a talk (the ear "keyboard"). Every step and assert of FLOWS-SLICE-1 F8, in its order; the
-# lines marked "tool" are what Maestro needs to do a step. The workflow starts the stub of her door in step mode on the runner
-# (src/talk/door-stub.ts) and gives made-up values only, with -e: STUB (the stub's address), STUB_ID and STUB_SECRET (its
-# made-up token). stub.js makes each call of the stub's script and logs its answer.
-# The first flow of the run: it saves the door through the settings sheet; the flows after it keep it (data and Keychain kept).
+# F8 of slice 1: the typed line inside a talk (the ear "keyboard"). Every step and assert of FLOWS-SLICE-1 F8, in its order, on the screens of the glass:
+# in a talk the pen turns the bar into the writing line, and the talk goes on under it. The lines marked "tool" are what Maestro needs to do a step.
+# The workflow starts the stub of her door in step mode on the runner (src/talk/door-stub.ts) and gives made-up values only, with -e: STUB (the
+# stub's address), STUB_ID and STUB_SECRET (its made-up token). stub.js makes each call of the stub's script and logs its answer.
+# The first flow of the run: it keeps the door through the page behind her name; the flows after it use it (data and Keychain kept).
 appId: com.example.appspike
 ---
 # before each flow: /reset, and a new start of the app (data and Keychain kept)
@@ -18,9 +18,13 @@ appId: com.example.appspike
     stopApp: true
     clearState: false
     clearKeychain: false
-# the first flow: the door (the stub's address, its made-up token) saved through the settings sheet; thread.status.text shows open
+# the first flow: she has no address yet and says so; a touch on her name leads straight to her door. The stub's address and its made-up token are typed and
+# kept, both sheets are pulled down again, and her name says that home answers
+- assertVisible:
+    id: "says"
+    text: 'I don’t know the way home yet\. Give me my address\.'
 - tapOn:
-    id: "settings.open"
+    id: "name"
 - tapOn:
     id: "settings.address"
 - inputText: ${STUB}
@@ -33,30 +37,40 @@ appId: com.example.appspike
 - tapOn:
     id: "settings.save"
 - assertVisible:
-    id: "thread.status.text"
-    text: "connected"
-
-# 1. Tap composer.talk. See listening.
-- tapOn:
-    id: "composer.talk"
+    id: "door-kept"
+- swipe:   # her door goes down by its head
+    start: 50%, 20%
+    end: 50%, 85%
+- swipe:   # and so does the page about her (beside her small light, which is hers to touch)
+    start: 15%, 12%
+    end: 15%, 85%
 - assertVisible:
-    id: "voice.state"
-    text: "listening"
+    id: "name"
+    text: 'Home answers\.'
 
-# 2. Type "is the glaze dry", tap composer.send. See thinking; voice.said = "is the glaze dry".
+# 1. Touch her light. See listening.
+- tapOn:
+    id: "light"
+- assertVisible:
+    id: "light"
+    text: "She listens"
+
+# 2. Type "is the glaze dry", touch composer.send. See thinking; his = "is the glaze dry".
+- tapOn:   # tool: the bar is the writing line
+    id: "bar-pen"
 - tapOn:   # tool: the field takes the text
     id: "composer.field"
 - inputText: "is the glaze dry"
 - tapOn:
     id: "composer.send"
 - assertVisible:
-    id: "voice.state"
-    text: "thinking"
+    id: "light"
+    text: "She thinks"
 - assertVisible:
-    id: "voice.said"
+    id: "his"
     text: "is the glaze dry"
 
-# 3. /go. See speaking; voice.words starts with S1.
+# 3. /go. See speaking; hers starts with S1.
 - runScript:
     file: stub.js
     env:
@@ -66,10 +80,10 @@ appId: com.example.appspike
     condition: "${output.status == 200}"
     label: "F8 3: /go answered 200"
 - assertVisible:
-    id: "voice.state"
-    text: "speaking"
+    id: "light"
+    text: "She speaks"
 - assertVisible:
-    id: "voice.words"
+    id: "hers"
     text: 'Two screens are left\..*'
 
 # 4. /go. Then, with no tap, wait for listening (30 s at most).
@@ -83,18 +97,20 @@ appId: com.example.appspike
     label: "F8 4: /go answered 200"
 - extendedWaitUntil:
     visible:
-      id: "voice.state"
-      text: "listening"
+      id: "light"
+      text: "She listens"
     timeout: 30000
 
-# 5. Tap voice.end. See idle; thread.note empty.
+# 5. Touch the end sign. See idle; no note.
+- tapOn:   # tool: a touch on her leads from the writing line back to the talk, whose signs hold the end
+    id: "light"
 - tapOn:
-    id: "voice.end"
+    id: "bar-end"
 - assertVisible:
-    id: "voice.state"
-    text: "idle"
-- assertNotVisible:   # empty: no thread.note with any text
-    id: "thread.note"
+    id: "light"
+    text: "She rests"
+- assertNotVisible:   # empty: no note with any text
+    id: "note"
     text: ".+"
 
 # 6. /counts: turn 1: ear "keyboard", made 3, played 3, badPlayed 0; turns = 2; turn 2 stopped.

@@ -1,6 +1,8 @@
 # F4 of slice 1: End, talking over her, and busy. Every step and assert of FLOWS-SLICE-1 F4, in its order. "In the same step"
 # (T7, T8) is a claim of time: its proof is on the PC; this flow proves that it happens and what the screen shows after it.
 # Made-up values only, given by the workflow with -e (STUB, STUB_ID, STUB_SECRET).
+# The controls are those of the glass (src/glass): light is her light, a touch on it begins, and its value is what she does; his, hers and note are the
+# lines under it; name is her name, and its value says whether home answers; bar-end is End in the bar.
 appId: com.example.appspike
 ---
 # before each flow: /reset, and a new start of the app (data and Keychain kept)
@@ -17,13 +19,13 @@ appId: com.example.appspike
     clearState: false
     clearKeychain: false
 
-# a. Tap composer.talk, see listening. /hear?answer=slow, /go. See speaking. Tap voice.end. See idle; voice.words = S1 and nothing
-#    after it; thread.note empty. /counts: turns = 1; made 1, pieces 20, played 0, stopped.
+# a. Touch her light, see listening. /hear?answer=slow, /go. See speaking. Touch bar-end. See idle; says = S1 and nothing
+#    after it; no note. /counts: turns = 1; made 1, pieces 20, played 0, stopped.
 - tapOn:
-    id: "composer.talk"
+    id: "light"
 - assertVisible:
-    id: "voice.state"
-    text: "listening"
+    id: "light"
+    text: "She listens"
 - runScript:
     file: stub.js
     env:
@@ -41,18 +43,18 @@ appId: com.example.appspike
     condition: "${output.status == 200}"
     label: "F4 a: /go answered 200"
 - assertVisible:
-    id: "voice.state"
-    text: "speaking"
+    id: "light"
+    text: "She speaks"
 - tapOn:
-    id: "voice.end"
+    id: "bar-end"
 - assertVisible:
-    id: "voice.state"
-    text: "idle"
-- assertVisible:   # the text matched whole: S1 and nothing after it
-    id: "voice.words"
+    id: "light"
+    text: "She rests"
+- assertVisible:   # Home says her last line again, matched whole: S1 and nothing after it
+    id: "says"
     text: 'Two screens are left\.'
-- assertNotVisible:   # empty: no thread.note with any text
-    id: "thread.note"
+- assertNotVisible:   # empty: no note with any text
+    id: "note"
     text: ".+"
 - runScript:
     file: stub.js
@@ -63,9 +65,9 @@ appId: com.example.appspike
     condition: "${output.j.turns.length == 1 && output.j.turns[0].made == 1 && output.j.turns[0].pieces == 20 && output.j.turns[0].played == 0 && output.j.turns[0].stopped == true}"
     label: "F4 a: turns = 1; made 1, pieces 20, played 0, stopped"
 
-# b. /hold-done?on=1. Tap composer.talk, see listening. /hear?answer=slow, /go. See speaking. Tap composer.talk (he talks over her).
-#    See idle and thread.note = N2 (both hold: her done waits). /go. Then, with no tap, wait for listening; thread.note empty.
-#    Tap voice.end. /counts: busy 0 (the phone did not start into her busy line); the last turn but one stopped. /hold-done?on=0.
+# b. /hold-done?on=1. Touch her light, see listening. /hear?answer=slow, /go. See speaking. Touch her light (he talks over her).
+#    See idle and note = N2 (both hold: her done waits). /go. Then, with no tap, wait for listening; no note.
+#    Touch bar-end. /counts: busy 0 (the phone did not start into her busy line); the last turn but one stopped. /hold-done?on=0.
 - runScript:
     file: stub.js
     env:
@@ -75,10 +77,10 @@ appId: com.example.appspike
     condition: "${output.status == 200}"
     label: "F4 b: /hold-done?on=1 answered 200"
 - tapOn:
-    id: "composer.talk"
+    id: "light"
 - assertVisible:
-    id: "voice.state"
-    text: "listening"
+    id: "light"
+    text: "She listens"
 - runScript:
     file: stub.js
     env:
@@ -96,16 +98,16 @@ appId: com.example.appspike
     condition: "${output.status == 200}"
     label: "F4 b: /go answered 200"
 - assertVisible:
-    id: "voice.state"
-    text: "speaking"
+    id: "light"
+    text: "She speaks"
 - tapOn:
-    id: "composer.talk"
+    id: "light"
 - assertVisible:
-    id: "voice.state"
-    text: "idle"
+    id: "light"
+    text: "She rests"
 - assertVisible:
-    id: "thread.note"
-    text: 'She is still answering\.'
+    id: "note"
+    text: 'I’m still answering\.'
 - runScript:
     file: stub.js
     env:
@@ -116,14 +118,14 @@ appId: com.example.appspike
     label: "F4 b: /go (her done of the stopped turn) answered 200"
 - extendedWaitUntil:   # tool: a limit for the wait
     visible:
-      id: "voice.state"
-      text: "listening"
+      id: "light"
+      text: "She listens"
     timeout: 30000
 - assertNotVisible:
-    id: "thread.note"
+    id: "note"
     text: ".+"
 - tapOn:
-    id: "voice.end"
+    id: "bar-end"
 - runScript:
     file: stub.js
     env:
@@ -141,8 +143,8 @@ appId: com.example.appspike
     condition: "${output.status == 200}"
     label: "F4 b: /hold-done?on=0 answered 200"
 
-# c. /busy?on=1. Tap composer.talk. See thread.note = N2 and voice.state = idle (both hold while busy is on). /busy?on=0. Then,
-#    with no tap, wait for listening (30 s at most); thread.note empty. Tap voice.end. /counts: busy 1 or more.
+# c. /busy?on=1. Touch her light. See note = N2 and light = idle (both hold while busy is on). /busy?on=0. Then,
+#    with no tap, wait for listening (30 s at most); no note. Touch bar-end. /counts: busy 1 or more.
 - runScript:
     file: stub.js
     env:
@@ -152,13 +154,13 @@ appId: com.example.appspike
     condition: "${output.status == 200}"
     label: "F4 c: /busy?on=1 answered 200"
 - tapOn:
-    id: "composer.talk"
+    id: "light"
 - assertVisible:
-    id: "thread.note"
-    text: 'She is still answering\.'
+    id: "note"
+    text: 'I’m still answering\.'
 - assertVisible:
-    id: "voice.state"
-    text: "idle"
+    id: "light"
+    text: "She rests"
 - runScript:
     file: stub.js
     env:
@@ -169,14 +171,14 @@ appId: com.example.appspike
     label: "F4 c: /busy?on=0 answered 200"
 - extendedWaitUntil:
     visible:
-      id: "voice.state"
-      text: "listening"
+      id: "light"
+      text: "She listens"
     timeout: 30000
 - assertNotVisible:
-    id: "thread.note"
+    id: "note"
     text: ".+"
 - tapOn:
-    id: "voice.end"
+    id: "bar-end"
 - runScript:
     file: stub.js
     env:
@@ -185,3 +187,25 @@ appId: com.example.appspike
 - assertTrue:
     condition: "${output.j.busy >= 1}"
     label: "F4 c: busy 1 or more"
+
+# d. Not in FLOWS-SLICE-1 (Dec 27): in a place a hold on her seat is his way to talk, and the finger that leaves must not bring the four names over
+#    the open microphone. Touch bar-teach, hold bar-seat (3 seconds, longer than the bar asks for). See her listen, End in the bar and no four names.
+#    Touch bar-end. See the four names again.
+- tapOn:
+    id: "bar-teach"
+- longPressOn:
+    id: "bar-seat"
+- assertVisible:
+    id: "bar-seat"
+    text: "She listens"
+- assertVisible:
+    id: "bar-end"
+- assertNotVisible:
+    id: "bar-teach"
+- tapOn:
+    id: "bar-end"
+- assertVisible:
+    id: "bar-teach"
+- assertVisible:
+    id: "bar-seat"
+    text: "She rests"

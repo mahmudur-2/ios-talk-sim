@@ -122,23 +122,29 @@ test('motion tokens honour reduce-motion across all 8 themes (instant timings, n
   }
 });
 
-test('no invented colours: App.tsx and all UI/look source files use only tokens from src/look/themes.ts', () => {
+// The rule is as it was: a colour is written in a list, never in a screen. Dec 27, 2026: two lists stand beside themes.ts, because her light
+// (bodies.ts) and the page's grounds (dress.ts) have colours that no theme token holds. For them the rule grew: it now covers the whole
+// glass, every folder of it, and there also a colour that stands inside a longer text.
+const COLOUR_LISTS = ['themes.ts', 'bodies.ts', 'dress.ts'];
+test('no invented colours: App.tsx and all UI/look/glass source files use only the colour lists in src/look', () => {
   const files = ['App.tsx'];
-  for (const dir of ['src/ui', 'src/look']) {
-    for (const entry of fs.readdirSync(dir)) {
+  for (const dir of ['src/ui', 'src/look', 'src/glass']) {
+    for (const entry of fs.readdirSync(dir, { recursive: true, encoding: 'utf8' })) {
       if (!/\.(ts|tsx)$/.test(entry)) continue;
-      if (entry === 'themes.ts' || entry.endsWith('.test.ts')) continue;
+      if ((dir === 'src/look' && COLOUR_LISTS.includes(entry)) || entry.endsWith('.test.ts')) continue;
       files.push(path.join(dir, entry));
     }
   }
+  assert.ok(files.some((f) => f.endsWith(path.join('glass', 'bar', 'Bar.tsx'))), 'the glass is read too');
   const colorLiteral = /['"`]\s*(#[0-9a-f]{3,8}|rgba?\([^)]*\)|hsla?\([^)]*\)|white|black|red|blue|green|gray|grey|orange|yellow|purple|pink|cyan|magenta|transparent)\s*['"`]/i;
+  const colorInside = /#[0-9a-f]{3,8}\b|\b(?:rgb|hsl)a?\(\s*[\d.]/i;
   for (const file of files) {
     const src = fs.readFileSync(file, 'utf8');
     const lines = src.split('\n');
     lines.forEach((line, i) => {
       if (line.trim().startsWith('//')) return;
-      const m = colorLiteral.exec(line);
-      assert.equal(m, null, `${file}:${i + 1} has hardcoded colour ${m?.[0]} (must use src/look/themes.ts tokens)`);
+      const m = colorLiteral.exec(line) ?? (file.startsWith(path.join('src', 'glass')) ? colorInside.exec(line) : null);
+      assert.equal(m, null, `${file}:${i + 1} has hardcoded colour ${m?.[0]} (must use the colour lists in src/look)`);
     });
   }
 });

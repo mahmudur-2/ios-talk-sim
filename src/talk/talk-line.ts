@@ -14,7 +14,7 @@
 //   voice did it; a sound of his goes out as a question (peek). To a server that gave no numbers none of this is ever sent.
 // - a dead line (T11 a): 5 s after a start with no line of hers, the core closes the line itself, and it opens again as above.
 // - a line that goes silent in a turn (the network changed, and no close came): after 8 s with no line of hers the core asks a small
-//   question that her server answers at once; no answer in 8 s: the line is dead, as above. The same question when the app comes back
+//   question that her server answers at once; no answer in 8 s: the line is dead, as above. While he talks (her listening): 3 s, and the same 8 s for the answer (on a slow way up the question waits behind his own sound). The same question when the app comes back
 //   to the front, where a closed line also opens at once instead of after its wait (wake).
 // - every wait runs on the clock given in the options (a test moves it); the phone's own clock when none is given.
 import { MAX_FRAME, PAUSE_MS, PROTOCOL, parseLine } from './lines.ts';
@@ -27,6 +27,7 @@ import type { MicReport } from '../sound/roads.ts';
 
 export const FIRST_WAIT_MS = 500, MAX_WAIT_MS = 30_000;   // opening again: 0.5 s, 1 s, 2 s, ... at most 30 s
 export const QUIET_MS = 8_000;                            // a turn with no line of hers for this long: is the line alive?
+export const HIS_QUIET_MS = 3_000;                        // the same while he talks: he must not talk long to a line that is gone
 // the question: an ask for history that her server refuses at once with the error bad_history, before it reads anything. Only to a
 // server whose hello names `history`
 const ALIVE: NeedToHer = { type: 'history', before: '', limit: 1 };
@@ -90,11 +91,11 @@ export function makeTalkLine(o: TalkLineOptions) {
   };
   const endTurn = () => { live = false; ears = 'over'; head = null; pause?.(); dead?.(); dead = undefined; quiet?.(); quiet = undefined; };
   // a line of hers came: the line lives; in a turn the silence is counted from here
-  const lives = () => {
-    dead?.(); dead = undefined;
-    quiet?.(); quiet = live && answers ? clock(QUIET_MS, () => { quiet = undefined; ask(); }) : undefined;
+  const lives = () => { dead?.(); dead = undefined; count(); };
+  const count = () => {
+    quiet?.(); quiet = live && answers ? clock(ears === 'on' ? HIS_QUIET_MS : QUIET_MS, () => { quiet = undefined; ask(); }) : undefined;
   };
-  const ask = () => { if (!dead && put(ALIVE)) dead = clock(QUIET_MS, cut); };
+  const ask = () => { if (!dead && put(ALIVE)) dead = clock(QUIET_MS, cut); };   // the answer gets the full 8 s, also while he talks: his sound goes out first, and on a weak line the question waits behind it
   const tell = (id: number) => {
     if (id < 1 || stopped || told.has(id) || (id === last && live) || [...unplayed].some((k) => k.startsWith(`${id}/`))) return;
     if (put({ type: 'played', id })) told.add(id);
@@ -122,7 +123,7 @@ export function makeTalkLine(o: TalkLineOptions) {
     if (j.type === 'error' && (j.code as string) === 'bad_history') return;   // the answer to the question: no end of a turn
     if (j.type === 'audio') { head = { id: j.id, seq: j.seq, sampleRate: j.sampleRate }; return; }
     if (j.type === 'sentence' && stopped) return;               // after his stop no sentence of that turn reaches him
-    if (j.type === 'state' && j.state === 'listening') { if (ears === 'wait') ears = 'on'; }
+    if (j.type === 'state' && j.state === 'listening') { if (ears === 'wait') { ears = 'on'; lives(); } }
     else if ((j.type === 'state' || j.type === 'heard') && ears === 'on') ears = 'over';
     if (j.type === 'done' || j.type === 'error') { endTurn(); tell(last); }
     o.on(j);
@@ -171,6 +172,7 @@ export function makeTalkLine(o: TalkLineOptions) {
     end() {
       if (!live || final || stopped || !put({ type: 'end' })) return false;
       final = true; ears = 'over';
+      count();
       pause?.();
       return true;
     },
@@ -186,6 +188,7 @@ export function makeTalkLine(o: TalkLineOptions) {
     final(text: string, more: { words?: Word[]; voice?: Voice } = {}) {
       if (!live || final || stopped || !put({ type: 'heard', text, final: true, ear, ...more })) return false;
       final = true; ears = 'over';
+      count();
       pause?.();
       return true;
     },

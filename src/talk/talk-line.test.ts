@@ -327,6 +327,24 @@ test('a turn with no line of hers for 8 s: the core asks if the line is alive; n
   assert.deepEqual([f.sockets.length, f.last().sent], [2, []], 'outside a turn it asks nothing');
 });
 
+test('the line dies while he talks: the core asks after 3 s with no line of hers and gives the line up 8 s later, not after 16 s; her answer keeps it, also in a long turn of his, and a slow answer is no dead line', (t) => {
+  const f = fakeLine(t), s = f.begin();
+  s.line({ type: 'hello', abilities: ['talk', 'history'] });
+  s.line({ type: 'state', state: 'listening' });
+  for (let i = 0; i < 10; i++) {                            // he talks for 30 s, and she answers each question
+    f.tick(3_000);
+    assert.deepEqual([s.sent.length, s.sent.at(-1)], [2 + i, { type: 'history', before: '', limit: 1 }]);
+    s.line({ type: 'error', code: 'bad_history' });
+  }
+  assert.equal(f.line.frame(new ArrayBuffer(640)), true, 'his turn goes on');
+  f.tick(3_000); f.tick(5_100);
+  assert.equal(s.closed, false, 'the question may wait behind his own sound on a slow way up: 5 s with no answer is no dead line');
+  f.tick(2_800);
+  assert.equal(s.closed, false);
+  f.tick(200);
+  assert.deepEqual([s.closed, f.events.at(-1)], [true, { type: 'closed', opened: true, retryMs: FIRST_WAIT_MS }]);
+});
+
 test('wake: a closed line opens at once, with the first wait again; an open one must answer in 8 s', (t) => {
   const f = fakeLine(t);
   f.line.open();

@@ -2,6 +2,8 @@
 # order, under THE BRANCH of F1, which holds (the spike of unit B2: the simulator on the runner gives no microphone frames): step 2
 # is left out, step 3 is /hear, and the asserts on frames, wrongSize and late are not here (they are proved on the PC and by P1).
 # Made-up values only, given by the workflow with -e (STUB, STUB_ID, STUB_SECRET); stub.js makes each call of the stub's script.
+# The controls are those of the glass (src/glass): light is her light, a touch on it begins, and its value is what she does; his, hers and note are the
+# lines under it; name is her name, and its value says whether home answers; bar-end is End in the bar.
 appId: com.example.appspike
 ---
 # before each flow: /reset, and a new start of the app (data and Keychain kept)
@@ -18,15 +20,15 @@ appId: com.example.appspike
     clearState: false
     clearKeychain: false
 
-# 1. Tap composer.talk. See listening.
+# 1. Touch her light. See listening.
 - tapOn:
-    id: "composer.talk"
+    id: "light"
 - assertVisible:
-    id: "voice.state"
-    text: "listening"
+    id: "light"
+    text: "She listens"
 
 # 2. (the branch: left out)
-# 3. (the branch) /hear. See thinking; voice.said = H1.
+# 3. (the branch) /hear. See thinking; his = H1.
 - runScript:
     file: stub.js
     env:
@@ -36,13 +38,13 @@ appId: com.example.appspike
     condition: "${output.status == 200}"
     label: "F1 3 (the branch): /hear answered 200"
 - assertVisible:
-    id: "voice.state"
-    text: "thinking"
+    id: "light"
+    text: "She thinks"
 - assertVisible:
-    id: "voice.said"
+    id: "his"
     text: "how is the kiln"
 
-# 4. /go. See speaking; voice.words starts with S1.
+# 4. /go. See speaking; hers starts with S1.
 - runScript:
     file: stub.js
     env:
@@ -52,10 +54,10 @@ appId: com.example.appspike
     condition: "${output.status == 200}"
     label: "F1 4: /go answered 200"
 - assertVisible:
-    id: "voice.state"
-    text: "speaking"
+    id: "light"
+    text: "She speaks"
 - assertVisible:
-    id: "voice.words"
+    id: "hers"
     text: 'Two screens are left\..*'
 
 # 5. /go. Then, with no tap, wait for listening (30 s at most) (T6).
@@ -69,8 +71,8 @@ appId: com.example.appspike
     label: "F1 5: /go answered 200"
 - extendedWaitUntil:
     visible:
-      id: "voice.state"
-      text: "listening"
+      id: "light"
+      text: "She listens"
     timeout: 30000
 
 # 6. /counts: turn 1: ear "sound", made 3, played 3, badPlayed 0, cue true, stopped false, start.rate 16000, start.out one of
@@ -90,7 +92,7 @@ appId: com.example.appspike
     condition: "${output.j.turns.length == 2}"
     label: "F1 6: turns = 2"
 
-# 7. /quiet. See idle; thread.note = N12.
+# 7. /quiet. See idle; note = N12.
 - runScript:
     file: stub.js
     env:
@@ -100,11 +102,11 @@ appId: com.example.appspike
     condition: "${output.status == 200}"
     label: "F1 7: /quiet answered 200"
 - assertVisible:
-    id: "voice.state"
-    text: "idle"
+    id: "light"
+    text: "She rests"
 - assertVisible:
-    id: "thread.note"
-    text: 'I heard nothing more\. The talk is closed\.'
+    id: "note"
+    text: 'I heard nothing more, so I stopped listening\.'
 
 # 8. /counts: turns = 2; turn 2 ended "empty". (the branch: no late)
 - runScript:
