@@ -37,6 +37,8 @@ export function Door() {
       ))}
       {changed ? <Animated.View style={[{ alignItems: 'flex-start', marginTop: page.buttons }, appear(page.comesMs)]}><Button testID="settings.save" words={ABOUT.save} onPress={() => { void keep(); }} /></Animated.View> : null}
       {said ? <View style={{ marginTop: press.gap + page.quiet }}>{said === 'kept' ? <Result testID="door-kept" says={ABOUT.kept} /> : <Words testID="door-wrong" as="quiet" text={DOOR_WORDS[said]} max={size.words} left still />}</View> : null}
+      {/* why he stands here: a line he sent, or a touch on her, may have led him to this page. Under the three and not over them: there it would push "Keep it" under the keyboard */}
+      {now.door === 'none' ? <View style={{ marginTop: door.wayBack }}><Words testID="door-why" as="quiet" text={ABOUT.why} max={size.words} left still /></View> : null}
       {now.door === 'kept' ? <WayBack /> : null}
       <T as="caption" testID="settings.build" style={{ marginTop: page.below }}>{ABOUT.build} {phone.build}</T>
     </Sheet>

@@ -127,9 +127,13 @@ test('whatever rises over a page can be left from wherever a thumb lies, one ste
   assert.match(text(`${GLASS}/Sheet.tsx`), /onPast=\{onPast \?\? pulled\}/);
   assert.deepEqual(own, ['behind/About.tsx'], 'the page about her alone does something else first: it folds her sentence that is open');
   assert.match(root, /lifts = over !== null && over !== 'stand' && !FOLDS\.includes\(over\)/, 'and by her small light over it');
-  assert.match(root, /if \(over !== null && \(FOLDS\.includes\(over\) \|\| lost\(now\)\) && !now\.open\) lay\(null\);/, 'where she has no way home, a touch on it is that step too: she cannot hear him there, so it can only mean "back to her"');
+  // before: with a door kept a touch on it began a talk under the sheet: she grew bright, no word came, and neither the talk nor its End could be seen. In an open talk it
+  // ended his turn or stopped her. Now it is that step in every state (back.ts, and its test in glass.test.ts), and a talk that is open goes on
+  assert.match(root, /const back = goesBack\(over, now\.open\), touched = \(\) => \{ if \(Math\.abs\(pull\.value\) > 2\) return; if \(back\) lay\(null\); else if /);
+  assert.match(root, /accessibilityLabel=\{back \? WORDS\.back : /, 'and it is called what it does');
+  assert.match(root, /onPress=\{touched\}/); assert.doesNotMatch(root, /onLongPress/, 'a hold there is the same touch, told when the finger leaves');
   assert.match(root, /setOver\(\(was\) => \(o === null && was === 'about-door' \? 'about' : o\)\)/, 'her door goes back to the page it was opened from, and to no page that he did not open');
-  assert.match(text(`${GLASS}/home/Home.tsx`), /shows\?\.door\) lay\('door'\)/);
+  assert.match(text(`${GLASS}/home/Home.tsx`), /if \(id\) g\.open\(id\); else if \(shows\?\.door\) lay\('door'\); else if \(shows\?\.phone\) g\.phone\.settings\(\);/);
   assert.match(text(`${GLASS}/behind/About.tsx`), /<Sheet [^\n]*under=\{door\}/, 'while her door lies over that page, a finger beside her light is for the door; the page under it took it before, and was left standing where the finger let go');
 });
 
@@ -137,7 +141,7 @@ test('the writing line as he knows it: Return sends, nothing is corrected behind
   const line = text(`${GLASS}/home/WritingLine.tsx`);
   assert.match(line, /<TextInput [^\n]* multiline [^\n]*onSubmitEditing=\{send\} submitBehavior="submit" returnKeyType="send" autoCorrect=\{false\}/);
   assert.match(line, /const send = \(\) => \{ if \(!words\) return; [^\n]*field\.current\?\.focus\(\); \};/);
-  assert.match(text(`${GLASS}/Glass.tsx`), /useEffect\(\(\) => \{ if \(now\.open\) \{ setWriting\(false\); waits\.current = false; \} else setNames\(false\); \}, \[now\.open\]\);/, 'nor does a line that waited under her door come back over it');
+  assert.match(text(`${GLASS}/Glass.tsx`), /useEffect\(\(\) => \{ if \(now\.open\) \{ setWriting\(false\); waits\.current = false; setOver\(\(was\) => \(SHEETS\.includes\(was\) \? null : was\)\); \} else setNames\(false\); \}, \[now\.open\]\);/, 'nor does a line that waited under her door come back over it, nor one of her sheets stay on it: the bar with its End would lie below the edge');
   // before: the pen ended a talk. A line that he writes in one is its next turn, and she answers it aloud (talk.ts, T4)
   const pen = /const write = useCallback\(([^\n]*)/.exec(text(`${GLASS}/Glass.tsx`))?.[1] ?? '';
   assert.match(pen, /setWriting\(on\)/); assert.doesNotMatch(pen, /\.end\(/, 'the pen ends no talk');
@@ -152,7 +156,8 @@ test('a touch on her words: while they still arrive it finishes them; on words t
 });
 
 test('the hint of his first days stands only where a touch can keep it, and names her name only on a phone that hears it: this app is none', () => {
-  assert.match(text(`${GLASS}/home/Home.tsx`), /now\.fresh && now\.door === 'kept' \? [^\n]*now\.away \? 0 : 1 [^\n]*\{g\.phone\.hears \? HOME\.hintNamed : HOME\.hint\}/);
+  // before: it stood there from the first moment also with a wrong address and with home asleep, though no talk was possible
+  assert.match(text(`${GLASS}/home/Home.tsx`), /now\.fresh && now\.door === 'kept' \? [^\n]*now\.away \|\| !now\.can\.includes\('talk'\) \? 0 : 1 [^\n]*\{g\.phone\.hears \? HOME\.hintNamed : HOME\.hint\}/, 'home has answered, and named a talk');
   assert.doesNotMatch(text('App.tsx'), /\bhears\b/, 'the app has no ear for her name yet: who gives it one changes this line with it');
 });
 
@@ -166,6 +171,12 @@ test('a first start on a real phone: clear of the island and the home bar, a way
   const none = homeSays(now)!, mic = homeSays({ ...now, door: 'kept', note: NOTES.N9 } as Now)!;
   assert.equal(none.door, true); assert.equal(handlesOf(none.text).length, 1);
   assert.equal(mic.phone, true); assert.equal(handlesOf(mic.text).length, 1);
+  // before: "my address" in her sentence about a wrong one looked like the same words with no address, and nothing answered a touch on them; the key's sentence the same. That is
+  // what he meets when he mistypes one of the three
+  for (const [note, words] of [[NOTES.N17, 'my address'], [NOTES.N18, 'the two parts of the key']] as const) { const is = homeSays({ ...now, door: 'kept', note } as Now)!; assert.deepEqual([is.door, handlesOf(is.text)], [true, [words]]); }
+  assert.match(text(`${GLASS}/home/Exchange.tsx`), /to\.door \? \(\) => \{ if \(now\.open\) her\.end\(\); lay\('door'\); \}/, 'in a talk the same words lead there, and the talk is over: under her door it has no sign');
+  // why he stands on that page, for as long as no door is kept: a line he sent, or a touch on her, may have led him there
+  assert.match(text(`${GLASS}/behind/Door.tsx`), /settings\.\$\{f\}[\s\S]*settings\.save[\s\S]*\{now\.door === 'none' \? <View [^\n]*<Words testID="door-why" as="quiet" text=\{ABOUT\.why\}/, 'under the three lines and "Keep it", which the keyboard would cover if this stood over them');
   assert.match(text('App.tsx'), /settings: \(\) => \{ void Linking\.openSettings\(\); \}/);
   // before: canShow('toss') and canShow('push') held the screenshot, the voice note and the push switch back. Their screens are not in the glass at all
   // until her side has the door; what is there asks `can`

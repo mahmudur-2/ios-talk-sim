@@ -81,6 +81,7 @@ test('Home says one thing: what is wrong before what is new, and nothing waits l
   assert.deepEqual(homeSays({ ...NOW, note: NOTES.N9 }), { text: NOTES.N9, quiet: true, phone: true }, 'its handle leads to the iPhone’s Settings');
   const asks = { says: { text: '[Hers?]', more: '[Another] waits.', opens: ['a', 'b'], answers: [{ id: 'later', words: 'Later' }] }, things: [] };
   assert.deepEqual(homeSays({ ...NOW, holds: asks, note: NOTES.N9 }), { ...asks.says, opens: ['a'], more: NOTES.N9, phone: true }, 'her question and its answers stay; the note stands under it, in the place of her second sentence and of what that one led to');
+  assert.deepEqual(homeSays({ ...NOW, holds: asks, note: NOTES.N17 }), { ...asks.says, opens: ['a'], more: NOTES.N17, door: true }, 'a handle of her own sentence leads to her thing (Home.tsx asks for that first), one of the note to her door');
   assert.equal(homeSays({ ...NOW, holds: asks }), asks.says);
   assert.equal(text({ holds: asks, note: NOTES.N16, away: true }), NOTES.N16);
   assert.equal(text({ can: [] }), undefined, 'a build that names nothing she holds never says that nothing waits');

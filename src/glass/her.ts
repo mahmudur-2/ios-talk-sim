@@ -126,7 +126,9 @@ export function makeHer(o: { name: string; opens?: readonly string[]; keeps: Kee
     gate.attach(talk);
     tell();
   }
-  o.keeps.door.read().then((d) => { gate.doorResolved(!!d); if (d) opens(d); else { doorIs = 'none'; tell(); } }, () => { gate.doorResolved(false); doorIs = 'unread'; tell(); });
+  // no way to her: a press from outside is taken and forgotten, and so is each one until a talk listens. Kept, it would open her ear in the moment he gives her door
+  const without = (is: 'none' | 'unread') => { doorIs = is; o.outside.listen(() => {}); o.outside.take(); tell(); };
+  o.keeps.door.read().then((d) => { gate.doorResolved(!!d); if (d) opens(d); else without('none'); }, () => { gate.doorResolved(false); without('unread'); });
 
   return {
     name: o.name, now,

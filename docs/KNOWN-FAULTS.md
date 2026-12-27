@@ -7,7 +7,7 @@ One line each: what he meets, where, and when it goes. A new fault stops a build
 - On an iPhone of 375 x 667 points (the SE) the touch area of her light covers her name: a touch on the name begins a talk. From 375 x 812 on it is right. Waits for build two.
 - In a talk her ear takes any voice in the room for his, the television too: she answers it, and a line he sends meanwhile gets "I'm still answering." His way out today: shut her ear, then take the pen. When it goes is not decided.
 - With the pen in a talk he meets a limit at 500 characters, about 90 words: "That's too long to send while we talk. End the talk, then send it." Without a talk there is none. When it goes is not decided.
-- Without a door a line he writes and sends stays in his field, and nothing answers it; above it stands "I don't know the way home yet." Waits for build two.
+- With a wrong address or home asleep the first line he sends is answered: "The line to home is closed. Your words are still here: send them again in a moment." Every further one looks dead for as long as that sentence stands. The next version says it anew each time.
 - The page behind her name and her door show no sign of how to leave them. They follow a pull from anywhere; the small bar at the top and the swipe from the left edge come in the next version.
 
 ## Not proven by any check of this repository

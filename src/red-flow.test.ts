@@ -57,7 +57,7 @@ test('every flow of the cloud runs with a folder of its own, and a red one is ke
 
 test('F10 is a try: it comes after every flow that counts, has two tries, and can make the run neither red nor longer than its own minutes', () => {
   const yml = fs.readFileSync(path.join(root, '.github', 'workflows', 'ios-sim.yml'), 'utf8').replaceAll('\r\n', '\n'), from = yml.indexOf('      - name: F10, '), step = yml.slice(from, yml.indexOf('\n\n', from));
-  assert.match(step, /\n        continue-on-error: true\n        timeout-minutes: 8\n/);
+  assert.match(step, /\n        continue-on-error: true\n        timeout-minutes: 10\n/);
   assert.match(step, /\n          for t in 1 2; do\n[^\n]+\n            if flow f10 "f10-try-\$t"; then [^\n]+; exit 0; fi\n          done\n/);
   assert.match(yml, /\{ declare -p exe; declare -f flow; \} > "\$RUNNER_TEMP\/flow\.sh"/); assert.match(step, /\n          \. "\$RUNNER_TEMP\/flow\.sh"\n/);
   assert.ok(yml.indexOf('- name: F7, no file of her sound') < from, 'what F7 has left behind is looked at before F10 starts the app anew');

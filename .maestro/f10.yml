@@ -1,5 +1,6 @@
-# F10, a try that does not count, like F6. Not in FLOWS-SLICE-1 (Dec 27): the ways out of a sheet that no other check can show. In a browser the page follows
-# the finger itself; on an iPhone the list goes past its top by the phone's own scrolling, and the sheet asks how far when the finger lifts (Scroll.tsx).
+# F10, a try that does not count, like F6. Not in FLOWS-SLICE-1 (Dec 27): a thumb that is not quite still, and the ways out of a sheet that no other check can
+# show. In a browser the page follows the finger itself; on an iPhone the list goes past its top by the phone's own scrolling, and the sheet asks how far when the
+# finger lifts (Scroll.tsx).
 # name stands on Home only, about-door on the page behind her name only, so each look says where he is. The swipes begin where a thumb lies.
 appId: com.example.appspike
 ---
@@ -17,7 +18,31 @@ appId: com.example.appspike
     clearState: false
     clearKeychain: false
 
-# 1. The page behind her name, pulled down in its middle: Home.
+# 1. Every finger of the other flows lies on one point; a thumb never does. Only a finger that moves makes a press ask whether it is still over what it touched,
+#    and off it, it chooses nothing. The tool puts the finger down, moves it after 0.1 s and lifts it after the time given here: a touch on Teach that slides
+#    4 points, and there a hold on her seat that trembles by as much and lies low, where a thumb lands: 3 points above the lower edge of the bar, inside the
+#    strip that the phone keeps for its own bar (402 x 874 points; F4 holds the middle of her seat).
+- assertVisible:
+    id: "bar-teach"
+- swipe:
+    start: 87%, 94%
+    end: 88%, 94%
+    duration: 60
+- assertVisible:
+    id: "place-teach"
+- swipe:
+    start: 50%, 97%
+    end: 51%, 97%
+    duration: 1500
+- assertVisible:
+    id: "bar-seat"
+    text: "She listens"
+- launchApp:
+    stopApp: true
+    clearState: false
+    clearKeychain: false
+
+# 2. The page behind her name, pulled down in its middle: Home.
 - tapOn:
     id: "name"
 - assertVisible:
@@ -28,7 +53,7 @@ appId: com.example.appspike
 - assertVisible:
     id: "name"
 
-# 2. Her door over that page, pulled down in its middle: one step back, that page stands again.
+# 3. Her door over that page, pulled down in its middle: one step back, that page stands again.
 - tapOn:
     id: "name"
 - tapOn:
@@ -41,7 +66,7 @@ appId: com.example.appspike
 - assertVisible:
     id: "about-door"
 
-# 3. That page, pulled down by her small light: Home.
+# 4. That page, pulled down by her small light: Home.
 - swipe:
     start: 50%, 9%
     end: 50%, 40%

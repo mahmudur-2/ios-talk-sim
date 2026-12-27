@@ -17,11 +17,13 @@ import * as core from '../shell/talk.ts';
 import type { Sound, SoundEvent } from '../sound/port.ts';
 import type { Piece } from '../talk/talk-line.ts';
 import { arc } from './arc.ts';
+import { goesBack, SHEETS } from './back.ts';
 import { balanced } from './balance.ts';
 import { edgeOf } from './edge.ts';
 import { groundAt } from './ground.ts';
 import { atoms, tied } from './handles.ts';
 import { noteOf } from './her.ts';
+import type { Over } from './here.ts';
 import { over, thin } from './light/paint.ts';
 import { coat, loudness } from './loud.ts';
 import { pointsOf } from './points.ts';
@@ -37,6 +39,13 @@ test('every note of the talk has her sentence here, and no sentence stands witho
 });
 
 test('every place has its first line', () => assert.deepEqual(Object.keys(FIRST_LINES).sort(), PLACES.map((p) => p.id).sort()));
+
+test('her small light over what lies on the page: one step back over her own sheets, in an open talk too; over a thing that is open, and on the stand, she hears him', () => {
+  const thing: Over = { thing: 'harbor' }, receipt: Over = { thing: 'harbor', receipt: true }, all: readonly Over[] = [null, 'earlier', 'holds', 'names', 'answer', 'about', 'door', 'about-door', 'stand', thing, receipt];
+  assert.deepEqual(all.filter((o) => goesBack(o, false)), ['earlier', 'holds', 'names', 'answer', 'about', 'door', 'about-door']);
+  assert.deepEqual(all.filter((o) => goesBack(o, true)), ['earlier', 'answer', 'about', 'door', 'about-door'], 'and the talk goes on as it was');
+  assert.deepEqual(all.filter((o) => SHEETS.includes(o)), ['answer', 'about', 'door', 'about-door'], 'a talk that begins from outside takes these down, and no thing he looks at');
+});
 
 test('lines end evenly: no more of them than needed, none too wide, each word once and in order', () => {
   const wide = (l: number[], w: number[]) => l.reduce((n, i) => n + w[i], 0) + 5 * (l.length - 1);

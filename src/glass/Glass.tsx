@@ -17,6 +17,7 @@ import type { Look as Chosen } from '../look/store.ts';
 import { WORDS } from '../look/words.ts';
 import { pressTransform } from '../look/motion.ts';
 import type { Phone } from '../phone/port.ts';
+import { FOLDS, goesBack, SHEETS } from './back.ts';
 import { Bar } from './bar/Bar.tsx';
 import type { BarLook } from './bar/Bar.tsx';
 import { pillBottomOffset, slotCentres } from './bar/geometry.ts';
@@ -49,7 +50,6 @@ import { Place } from './places/Place.tsx';
 import { Stand } from './stand/Stand.tsx';
 
 const OVERS = { earlier: Earlier, holds: Holds, answer: Answer, names: Names, about: About, door: Door, 'about-door': About, stand: Stand };
-const FOLDS: readonly Over[] = ['earlier', 'holds', 'names'];                  // a touch on her light folds these away; over anything else it speaks to her. As long as she has no way home she cannot hear him there, and it is one step back over any sheet
 const ORDER: readonly Where[] = [PLACES[0].id, PLACES[1].id, 'home', PLACES[2].id, PLACES[3].id];   // as they stand on the bar
 type Shown = { at: Where; n: number; side: number; leaves?: true };
 
@@ -73,7 +73,8 @@ function Screen({ her, phone, at: first = 'home', over: lies = null, writing: wr
   useEffect(() => { setNow(her.now()); return her.watch(setNow); }, [her]);
   useEffect(() => phone.keyboard(setKeys), [phone]);
   useEffect(() => { her.writes(writing); }, [her, writing]);
-  useEffect(() => { if (now.open) { setWriting(false); waits.current = false; } else setNames(false); }, [now.open]);   // the Action button opens a talk also while he writes: no writing line may hide that she hears him, and none comes back over a talk
+  // the Action button opens a talk also while he writes, or while one of her sheets lies here: nothing may hide that she hears him, nor the way to end it, and no line comes back over a talk
+  useEffect(() => { if (now.open) { setWriting(false); waits.current = false; setOver((was) => (SHEETS.includes(was) ? null : was)); } else setNames(false); }, [now.open]);
   useEffect(() => { if (pages.length < 2) return; const x = setTimeout(() => setPages((ps) => ps.slice(-1)), page.leavesMs + 20); return () => clearTimeout(x); }, [pages]);
   useEffect(() => { if (over !== null) { setLaid(over); return; } const x = setTimeout(() => setLaid(null), 420); return () => clearTimeout(x); }, [over]);   // what lay there folds away before it goes
   useEffect(() => { onStand(over === 'stand'); if (over !== 'stand') put(null); }, [over, onStand]);
@@ -164,12 +165,12 @@ function Screen({ her, phone, at: first = 'home', over: lies = null, writing: wr
   const born = useBorn(now.holds.things, { said: now.his !== '' && over === null, his: [width / 2, at === 'home' ? glass.size.line + page.talk / 2 : height - glass.size.above - page.talk / 2], names: !talks && !writing && over === null, home: !sits, fly, answers: (id) => setAnswers({ id }) });
   const points = usePoints(now.holds.things, now.news, laid, [...born, ...flights.flatMap((f) => (f.of ? [f.of] : []))]);
 
-  // where a finger meets her. A pull that began on her is no touch. While he writes, a touch on her leads back to talking: she stops for it, or hears him (again)
-  const touched = () => { if (Math.abs(pull.value) > 2) return; if (over !== null && (FOLDS.includes(over) || lost(now)) && !now.open) lay(null); else if (!now.open || (writing && listens)) talk(); else { setWriting(false); her.touch(); } };
+  // where a finger meets her. A pull that began on her is no touch. Over what lies on the page she is the way back (back.ts). While he writes, a touch on her leads back to talking: she stops for it, or hears him (again)
+  const back = goesBack(over, now.open), touched = () => { if (Math.abs(pull.value) > 2) return; if (back) lay(null); else if (!now.open || (writing && listens)) talk(); else { setWriting(false); her.touch(); } };
   const says = WORDS.states[now.away ? 'away' : now.state];
   const [herX, herY, reach] = sits ? [cornerX, cornerY, light.seat] : [width / 2, spotY, Math.max(88, 280 * spotScale)];
   // in a place her seat in the bar takes the touch; while he writes there the pill is his field, and she takes it in her corner
-  const hers = (sits && !writing) || over === 'stand' ? null : <Pressable testID="light" accessibilityRole="button" accessibilityLabel={!now.open || (listens && writing) ? WORDS.light.rest : listens ? WORDS.light.talking : WORDS.light.cutIn} aria-valuetext={says}
+  const hers = (sits && !writing) || over === 'stand' ? null : <Pressable testID="light" accessibilityRole="button" accessibilityLabel={back ? WORDS.back : !now.open || (listens && writing) ? WORDS.light.rest : listens ? WORDS.light.talking : WORDS.light.cutIn} aria-valuetext={says}
     onPress={touched} style={{ position: 'absolute', left: herX - reach / 2, top: herY - reach / 2, width: reach, height: reach, borderRadius: reach / 2 }} />;
 
   const folds = laid === 'holds' || laid === 'earlier';                    // two texts in one spot never cross: Home's words wait until the list is gone

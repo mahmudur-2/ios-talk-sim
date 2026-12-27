@@ -10,6 +10,8 @@ import type { Held, Thing } from '../contract/things.ts';
 import { page } from '../look/measures.ts';
 import { closedTo, OPENS } from '../look/places.ts';
 import { ABOUT, CLOSED, FIRST_LINES, HOME, NOTES, TEACH } from '../look/words.ts';
+import { makePhoneOutside } from '../outside/phone.ts';
+import type { Outside } from '../outside/port.ts';
 import type { Door } from '../shell/shell.ts';
 import type { Sound } from '../sound/port.ts';
 import type { LineSocket } from '../talk/talk-line.ts';
@@ -21,14 +23,14 @@ import { homeSays } from './home/says.ts';
 const DOOR: Door = { address: 'https://door.example', clientId: 'made-up-id.access', clientSecret: 'made-up-secret' }, wait = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 const all: Her[] = [];
 test.afterEach(() => { all.splice(0).forEach((h) => h.close()); });              // no line of a made-up door goes on trying
-function rig(o: { door?: Door | null | 'locked'; kept?: Record<string, unknown>; awayMs?: number; held?: Held; saves?: () => Promise<void>; mute?: boolean; opens?: readonly string[]; front?: boolean; takesAnyway?: boolean } = {}) {
+function rig(o: { door?: Door | null | 'locked'; kept?: Record<string, unknown>; awayMs?: number; held?: Held; saves?: () => Promise<void>; mute?: boolean; opens?: readonly string[]; front?: boolean; takesAnyway?: boolean; outside?: Outside } = {}) {
   const socks: (LineSocket & { sent: { type: string; text?: string }[] })[] = [], kept: Record<string, unknown> = { ...o.kept }, saved: Door[] = [], acts: unknown[] = [];
   const one = <T,>(k: string, none: T) => ({ read: () => (kept[k] as T) ?? none, write: (v: T) => { kept[k] = v; } });
   const keeps: Keeps = { door: { read: async () => { if (o.door === 'locked') throw new Error('locked'); return o.door === undefined ? DOOR : o.door; }, save: async (d) => { await o.saves?.(); saved.push(d); } }, words: one('words', ''), owes: one('owes', false), opened: one('opened', false), since: one('since', 0) };
   const sound: Sound = { open: async () => ({ ok: true, out: 'speaker' }), close() {}, mic() {}, play() {}, halt() {}, listen: () => () => {} };
   let held = o.held ?? { says: null, things: [] }; const eyes = new Set<(h: Held) => void>();
   const her = makeHer({
-    name: 'Her', keeps, sound, outside: { take: () => false, listen: () => () => {} }, awayMs: o.awayMs ?? 60_000, mute: o.mute ?? true, opens: o.opens, front: o.front, takesAnyway: o.takesAnyway,
+    name: 'Her', keeps, sound, outside: o.outside ?? { take: () => false, listen: () => () => {} }, awayMs: o.awayMs ?? 60_000, mute: o.mute ?? true, opens: o.opens, front: o.front, takesAnyway: o.takesAnyway,
     connect: () => { const s = { binaryType: '', onopen: null, onmessage: null, onerror: null, onclose: null, sent: [], send(d: unknown) { if (typeof d === 'string') s.sent.push(JSON.parse(d)); }, close() { s.onclose?.({}); } } as unknown as (typeof socks)[number]; socks.push(s); return s; },
     side: { now: () => held, watch: (f) => { eyes.add(f); return () => { eyes.delete(f); }; }, act: (a) => acts.push(a) },
   });
@@ -60,6 +62,31 @@ test('giving her address: what is wrong is said, the keychain that fails is said
   await wait();
   assert.equal(await f.her.keepDoor(DOOR), 'phone');
   assert.equal(f.her.now().door, 'none');
+});
+
+// the phone's piece as it is (modules/outside): one mark, set by a press and there until it is taken, and a word to the app that runs
+const presses = () => { let mark = false, on = () => {}; return { press: () => { mark = true; on(); }, outside: makePhoneOutside({ take: () => { const was = mark; mark = false; return was; }, addListener: (_, f) => { on = f; return { remove() {} }; } }) }; };
+
+test('a press from outside that finds no way to her is forgotten: her ear does not open by it when he gives her door. With a way to her it acts as before, at a start too', async () => {
+  for (const door of [null, 'locked'] as const) for (const when of ['it starts the app', 'the app runs', 'the phone puts her door away']) {
+    const p = presses(), r = rig({ door, outside: p.outside, saves: async () => { if (when === 'the phone puts her door away') p.press(); } });
+    if (when === 'it starts the app') p.press();
+    await wait();
+    if (when === 'the app runs') p.press();
+    assert.equal(await r.her.keepDoor(DOOR), 'kept');
+    await wait();
+    assert.deepEqual([r.her.now().door, r.her.now().open], ['kept', false], `${door}, ${when}`);
+    p.press();
+    assert.equal(r.her.now().open, true, 'his next one is a wish of that moment');
+  }
+  for (const starts of [true, false]) {
+    const p = presses(), r = rig({ outside: p.outside });
+    if (starts) p.press();
+    assert.deepEqual([r.her.now().door, r.her.now().open], ['reading', false], 'her door is read first');
+    await wait();
+    assert.deepEqual([r.her.now().door, r.her.now().open], ['kept', starts]);
+    if (!starts) { p.press(); assert.equal(r.her.now().open, true); }
+  }
 });
 
 test('what she names is all that opens: a closed place opens the moment she names it, and Teach is never closed', async () => {

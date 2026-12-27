@@ -31,7 +31,7 @@ export function Home() {
   const [high, setHigh] = useState(0), needs = quiet || writing ? 0 : high, top = Math.min(size.under, writing ? size.under : size.height - size.above - high);   // too much for the screen: her light gives way, and where that is not enough, her words stand higher
   useEffect(() => { need(needs); }, [needs, need]);
   useEffect(() => () => need(0), [need]);
-  const opens = (n: number) => { const id = shows?.opens?.[n]; if (shows?.door) lay('door'); else if (id) g.open(id); else if (shows?.phone) g.phone.settings(); };   // the note under her sentence may lead to the iPhone's Settings, and her own words still to her thing
+  const opens = (n: number) => { const id = shows?.opens?.[n]; if (id) g.open(id); else if (shows?.door) lay('door'); else if (shows?.phone) g.phone.settings(); };   // her own words lead to her thing first; what is no thing of hers is the note, and that leads to her door or to the iPhone's Settings
   return (
     <View style={StyleSheet.absoluteFill}>
       <Animated.View pointerEvents={writing ? 'none' : 'box-none'} style={[styles.name, { top: size.top + 8 - 11, left: size.width / 2 - 110, opacity: writing ? 0 : 1 }, fades(page.quickMs)]}>
@@ -54,7 +54,7 @@ export function Home() {
           </View>
         ) : null}
       </Animated.View>
-      {now.fresh && now.door === 'kept' ? <Animated.View pointerEvents="none" style={[styles.middle, { bottom: size.above - page.talk + page.gap, opacity: busy || writing || now.away ? 0 : 1 }, fades(page.comesMs)]}><T as="caption">{g.phone.hears ? HOME.hintNamed : HOME.hint}</T></Animated.View> : null}
+      {now.fresh && now.door === 'kept' ? <Animated.View pointerEvents="none" style={[styles.middle, { bottom: size.above - page.talk + page.gap, opacity: busy || writing || now.away || !now.can.includes('talk') ? 0 : 1 }, fades(page.comesMs)]}><T as="caption">{g.phone.hears ? HOME.hintNamed : HOME.hint}</T></Animated.View> : null}
     </View>
   );
 }

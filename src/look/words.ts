@@ -78,7 +78,7 @@ export const ABOUT = {
   rest: 'How I look, and the rest of me.',
   modes: { light: 'Light', dark: 'Dark' },
   answers: 'Home answers.', silent: 'Home doesn’t answer.', lost: LOST,
-  door: 'My door at home.',
+  door: 'My door at home.', why: 'I can’t hear or read you until I have these three. They are on my PC at home.',       // why: only while no door is kept
   fields: { address: 'Address', clientId: 'Key, first part', clientSecret: 'Key, second part' },
   save: 'Keep it', wrongAddress: 'That is not an address I can use. It begins with https and has nothing behind the name.',
   missingKey: 'One part of the key is missing.', notKept: 'The phone did not keep it. Try again.', notRead: 'The phone did not give my address back.',
@@ -99,7 +99,7 @@ export const NOTES = {
   N8: 'A call or another app took the sound. Touch me to go on.', N9: 'The microphone is off for me. [Turn it on in the iPhone’s Settings.]', N10: 'The phone’s sound didn’t start. Touch me and try again.',
   N11: 'The line to home dropped. Touch me again.', N12: 'I heard nothing more, so I stopped listening.', N13: 'Your earbuds went away. Touch me to go on.', N14: 'I didn’t get the end of that. Say or write the rest again.',
   N15: 'That’s too long to send while we talk. End the talk, then send it.', N16: 'The line to home is closed. Your words are still here: send them again in a moment.',
-  N17: 'My door at home didn’t open. Check your internet, then my address behind my name.', N18: 'My door at home refused this phone. Check the two parts of the key behind my name.',
+  N17: 'My door at home didn’t open. Check your internet, then [my address] behind my name.', N18: 'My door at home refused this phone. Check [the two parts of the key] behind my name.',
   N19: 'The line to home dropped. Send it again.',
 } as const;
 
