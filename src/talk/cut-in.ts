@@ -3,11 +3,12 @@
 // - She gets quieter after duckMs of his sound and is silent after stopMs. What the sound was, her ear says (ask -> answer): words: cut;
 //   a listening sound, a cough, a noise or her own echo: she talks on from where she went silent. Nothing of her reply is lost for it.
 // - A sound that ends before stopMs never makes her silent, but her ear still looks for a short "no" or "wait" in it. She stays quieter until it has said so.
-// - In her first second a sound of firstStopMs makes her silent at once; after againMs of quiet she says that line again from its start.
+// - In her first second a sound of firstStopMs makes her silent at once; after againMs of quiet, and not before her ear has said
+//   that it was no words (waitMs at most), she says that line again from its start.
 // - His sound counts only when it is louder than the floor and than her echo can be (echo, a share of her own loudness). That share
 //   doubles only on proof of her echo, never while she plays nothing: her ear knew her own words in the sound; or the sound ended as she
 //   went silent or quieter and was there again as soon as she was back (BACK_MS). A cough or a listening sound does the first by chance,
-//   not both. On the loudspeaker (speaker) only the first counts: her line knows her sound there and says more careful numbers by itself, and four short sounds of his in a row would make her
+//   not both, and a listening sound that her ear knows is his. On the loudspeaker (speaker) only silent counts, not quieter: four short sounds of his in a row would make her
 //   deaf to him. The share falls back by half at each turn of his, and wholly at a real cut-in.
 // - Her turn is over and his is on its way (yours): nothing is stopped or asked any more, and a sound of his that has begun or has just
 //   ended (a short "yes" on her last word) goes whole into his turn; only one that her ear calls her own words does not. So a sound that
@@ -98,6 +99,7 @@ export function makeCutIn(at: EarAt, clock: Clock, hands: Hands) {
   let first = false, ducked = false, paused = false, deaf = false;   // deaf: a noise that goes on is no longer asked about
   let hushed: number | null = null;                    // how long his sound was when she went silent
   let level = 0, suspect = false, back = -BACK_MS;     // of the last sound: her loudest in it, and whether it ended as she went silent or quieter; back: the frame at which she was last back
+  let before: { voice: number; quiet: number; level: number; suspect: boolean; first: boolean; alone: boolean; asks: number; long: boolean } | null = null;   // the sound that her ear still reads, while the next one has begun
   let free = false, check: (() => void) | null = null; // free: her turn is over, his has not begun (yours); check: his sound may still be her echo, and his turn waits (it ends the timer)
   let n = 0, asks = 0, long = false, leak = at.echo;   // n: the newest question; asks, long: of this sound
   let wait: (() => void) | undefined, guard: (() => void) | undefined;
@@ -179,17 +181,18 @@ export function makeCutIn(at: EarAt, clock: Clock, hands: Hands) {
         return;
       }
       if (state === 'over') {
-        if (loud) { onset(hers); asks = 0; long = false; return; }   // he goes on after a short sound: it stays in front
+        if (loud) { before = wait ? { voice, quiet, level, suspect, first, alone, asks, long } : null; onset(hers); asks = 0; long = false; return; }   // he goes on after a short sound: it stays in front
         quiet += FRAME_MS;
-        if (paused && !long && quiet >= at.againMs && !(alone && wait)) go(true);   // alone: she has not begun, so her voice waits for the word about it
+        if (paused && !long && quiet >= at.againMs && !wait) go(true);   // not before her ear has said what it was, or its limit
         if (!paused && !wait) rest();
         return;
       }
       if (loud) { voice += quiet + FRAME_MS; quiet = 0; } else quiet += FRAME_MS;
       if (quiet >= at.gapMs) {                          // his sound has ended
-        if (!at.speaker && (hushed !== null ? voice - hushed <= MIRROR_MS : ducked && voice - at.duckMs <= 2 * FRAME_MS)) suspect = true;
+        if (hushed !== null ? voice - hushed <= MIRROR_MS : !at.speaker && ducked && voice - at.duckMs <= 2 * FRAME_MS) suspect = true;
         hushed = null;
-        if (!deaf && wait && voice < at.duckMs) { state = 'over'; long = true; return; }   // a very short sound after one that her ear still reads: the answer to that one decides, or its limit (waitMs)
+        // a very short sound after one that her ear still reads: that one is over again, as if this were its quiet; its answer decides, or its limit (waitMs)
+        if (!deaf && wait && before && voice < at.duckMs) { quiet += before.quiet + voice; ({ voice, suspect, first, alone, asks, long } = before); level = Math.max(level, before.level); state = 'over'; return; }
         if (deaf || voice < at.duckMs) return rest();
         state = 'over';
         if (!asks) ask(true);                           // she stays as low as she is until the answer or its limit
@@ -211,6 +214,7 @@ export function makeCutIn(at: EarAt, clock: Clock, hands: Hands) {
       if (say === 'words') return cut();
       if (k !== n || !wait) return;
       forget();
+      if (say === 'back') { suspect = false; hushed = null; }   // a listening sound is his, not her echo
       if (say === 'echo') { mirrored(); rest(true); kept = []; return; }   // nothing of it goes in front of his next sound
       nothing();
     },

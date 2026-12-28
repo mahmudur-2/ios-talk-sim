@@ -172,6 +172,34 @@ test('the loudspeaker: four short sounds of his, one right after another, never 
   const n = w.peeks().length; assert.equal(n, 4, 'she no longer hears him after some of them'); w.live(700, 0.06); assert.equal(w.peeks().length, n + 1, 'his voice no longer stops her'); w.say('words'); assert.equal(w.sent('stop').length, 1);
 });
 
+test('a "yeah" that her ear knows, and his next sentence as soon as she is back at full: he need not be louder for it, however short or long it was, with earbuds and on the loudspeaker', async () => {
+  for (const o of [{}, LOUDSPEAKER] as Opt[]) for (const ms of [120, 260, 560]) {
+    const w = await world({ level: 0.6, ...o }), what = `${JSON.stringify(o)}, ${ms} ms`;
+    w.answer(); w.live(1300);
+    for (let i = 0; i < 2; i++) { const n = w.peeks().length; w.live(ms, LOUD); w.live(ms > 500 ? 100 : 320); assert.equal(w.peeks().length, n + 1, `${what}: "yeah" ${i + 1} is not heard`); w.say('back'); w.live(ms > 500 ? 260 : 160); }
+    const n = w.peeks().length; w.live(700, 0.1); assert.equal(w.peeks().length, n + 1, `${what}: his sentence is not heard`); w.say('words'); assert.equal(w.sent('stop').length, 1, what);
+  }
+});
+
+test('the loudspeaker: her own leftover makes her silent and is gone while she is; that happens a few times at most, not all through her answer', async () => {
+  const w = await world({ level: 0.6, out: 'speaker', ear: { ...EAR, speaker: true, echo: 0.02, firstMs: 0, gapMs: 300, duck: 1 } }); w.answer(); w.echo(0.06); let asked = 0;
+  for (let i = 0; i < 100; i++) { w.live(100); if (w.peeks().length > asked) { asked = w.peeks().length; w.say('none'); } }
+  assert.ok(asked >= 1 && asked <= 3, `she went silent ${asked} times`); assert.equal(w.sent('stop').length, 0);
+});
+
+test('a short sound in her first second, and a click before her ear has answered: she is silent until the answer; no words: she says that line again from its start, as without the click', async () => {
+  for (const click of [false, true]) for (const word of ['words', 'none', null] as (Say | null)[]) {   // null: no answer in waitMs
+    const w = await world(), what = `${click}, ${word}`;
+    w.answer(); w.live(400); w.live(300, LOUD); w.live(220); assert.deepEqual([w.peeks().length, w.sounding()], [1, false], what);
+    if (click) { w.live(20, LOUD); w.live(240); } else w.live(260);
+    assert.equal(w.sounding(), false, `${what}: she talks before anybody knows what he said`);
+    if (word) w.say(word); else w.live(1000);
+    w.live(100);
+    if (word === 'words') { assert.equal(w.sent('stop').length, 1, what); continue; }
+    assert.equal(w.sounding(), true, what); w.live(4000); assert.equal(w.played.filter((p) => p.id === 1 && p.seq === 1).length, 2, `${what}: she went on in the middle of a word`);
+  }
+});
+
 test('a cough: a short one changes nothing but her loudness; a long one makes her wait, and she goes on from the same place', async () => {
   for (const ms of [240, 700]) {
     const w = await world();
