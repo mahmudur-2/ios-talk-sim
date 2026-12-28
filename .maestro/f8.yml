@@ -56,9 +56,17 @@ appId: com.example.appspike
     start: 50%, 20%
     end: 50%, 85%
     waitToSettleTimeoutMs: 500
+- tapOn:   # the phone's own "Save Password?" may come over the app once the key's line has gone (run of Dec 28); his answer to it. It judges nothing
+    text: "Not Now"
+    optional: true
+    waitToSettleTimeoutMs: 500
 - swipe:   # and so does the page about her (beside her small light, which is hers to touch)
     start: 15%, 12%
     end: 15%, 85%
+    waitToSettleTimeoutMs: 500
+- tapOn:   # the same, when it comes late
+    text: "Not Now"
+    optional: true
     waitToSettleTimeoutMs: 500
 - assertVisible:
     id: "name"
