@@ -4,6 +4,9 @@
 //   swiftc modules/sound/ios/Player.swift modules/sound/ios/SoundIn.swift modules/sound/test/main.swift -o player-offline && ./player-offline
 // Each check prints one line "player-offline ok: ..." or "player-offline FAIL: ..." (then exit 1); the last line is
 // "player-offline: PASS".
+// After each pull the test sleeps as long as the pulled sound lasts: never faster than it would play. Pulled as fast as it goes, Apple's
+// node took piece 2 up one pull late in 16 of 80 engines in new processes (144 zeros, 6 ms, nothing lost); with pauses between the pulls in
+// 0 of 40, side by side (modules/sound/measure, Dec 27, cloud run 52191140322). Every sample is compared as before.
 import AVFoundation
 
 let rate = 24000.0
@@ -58,6 +61,7 @@ final class Rig {
       let status = try engine.renderOffline(AVAudioFrameCount(min(Int(block), frames - out.count)), to: buffer)
       if status != .success || buffer.frameLength == 0 { check(false, "a render call: status \(status.rawValue), \(buffer.frameLength) samples") }
       out += UnsafeBufferPointer(start: buffer.floatChannelData![0], count: Int(buffer.frameLength))
+      usleep(UInt32(1_000_000 * Double(buffer.frameLength) / rate))   // as long as this sound lasts
     }
     return out
   }

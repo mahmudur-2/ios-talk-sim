@@ -38,6 +38,7 @@ struct Way {
   var bare = false           // Apple's node alone, without Player.swift
   var silent = false         // bare: a completion type that has no meaning offline, so no handler comes at a seam
   var prepare = false        // bare: prepare(withFrameCount:) after each piece
+  var slow = false           // after each pull a sleep as long as its sound lasts: the pace of modules/sound/test/main.swift
 }
 
 let ways: [Way] = [
@@ -51,6 +52,13 @@ let ways: [Way] = [
   Way(name: "short", says: "paced, each piece given about 21 ms before the pull that needs it", pace: 21_000, lead: 512),
   Way(name: "last", says: "paced, each piece given right before the pull that needs it", pace: 21_000, lead: 512, last: true),
   Way(name: "prepare", says: "as bare, and prepare(withFrameCount:) after each piece", bare: true, prepare: true),
+]
+
+// Each of these in a new process: one engine, 0.3 s of rest, another while the first is still there.
+let freshWays: [Way] = [
+  Way(name: "fresh", says: "as all: the test as it was until Dec 27"),
+  Way(name: "fresh paced", says: "all 4 pieces, then the test's own pace", slow: true),
+  Way(name: "fresh wait", says: "as all, but 30 ms between the giving and the first pull", wait: 30_000),
 ]
 
 final class Rig {
@@ -123,6 +131,7 @@ final class Rig {
         return
       }
       out += UnsafeBufferPointer(start: buffer.floatChannelData![0], count: Int(buffer.frameLength))
+      if way.slow { usleep(UInt32(1_000_000 * Double(buffer.frameLength) / rate)) }
     }
   }
 
@@ -218,23 +227,24 @@ func measure(_ way: Way) throws {
   straight.say("\(way.name), straight on")
 }
 
-// The test's own first two engines in a new process: one, 0.3 s of rest, another while the first is still there.
-func fresh() throws {
-  let first = try Rig(ways[0])
+// The two engines of a new process, in one line, so that the lines can be counted.
+func fresh(_ way: Way) throws {
+  let first = try Rig(way)
   first.feed()
+  if way.wait > 0 { usleep(way.wait) }
   try first.render(want.count + tail)
   usleep(300_000)
-  let second = try Rig(ways[0])
+  let second = try Rig(way)
   second.feed()
+  if way.wait > 0 { usleep(way.wait) }
   try second.render(want.count + tail)
   let a = first.what(), b = second.what()
-  print("fresh, engine 1: \(a.0); zeros there: \(a.1)")
-  print("fresh, engine 2: \(b.0); zeros there: \(b.1)")
+  print("\(way.name): engine 1 \(a.0), zeros there: \(a.1) | engine 2 \(b.0), zeros there: \(b.1)")
   first.end()
   second.end()
 }
 
 let asked = Array(CommandLine.arguments.dropFirst())
-if asked.isEmpty || asked.contains("fresh") { try fresh() }
+for way in freshWays where asked.isEmpty || asked.contains(way.name) { try fresh(way) }
 for way in ways where asked.isEmpty || asked.contains(way.name) { try measure(way) }
 if asked.isEmpty { print("player-measure: done") }

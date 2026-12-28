@@ -12,7 +12,7 @@ permissions:
 jobs:
   measure:
     runs-on: macos-26
-    timeout-minutes: 5
+    timeout-minutes: 15   # about 7 minutes: each sleep of the cloud Mac lasts some 36 ms longer than asked
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -22,8 +22,10 @@ jobs:
       - name: What the player gives at a seam
         run: |
           swiftc -O modules/sound/ios/Player.swift modules/sound/ios/SoundIn.swift modules/sound/measure/main.swift -o "$RUNNER_TEMP/player-measure"
-          echo "fresh: the test's own first two engines, 40 times, each time in a new process (the number in front: how often that line came)"
-          for i in $(seq 40); do "$RUNNER_TEMP/player-measure" fresh || echo "fresh: broke off"; done | sort | uniq -c
+          echo "each fresh way: two engines in a new process, 40 processes (the number in front: how often that line came)"
+          for way in "fresh" "fresh paced" "fresh wait"; do
+            for i in $(seq 40); do "$RUNNER_TEMP/player-measure" "$way" || echo "$way: broke off"; done | sort | uniq -c
+          done
           # each way is a process of its own, so one that breaks off hides no other; prepare comes last, since nobody knows whether it can hang
           for way in all wait held edge bare silent paced short last prepare; do
             "$RUNNER_TEMP/player-measure" "$way" || echo "$way: broke off"
