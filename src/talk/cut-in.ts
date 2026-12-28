@@ -2,12 +2,13 @@
 // hers (Hands); it plays nothing and sends nothing itself. The numbers come from her line (parseEar), so they change without a new app.
 // - She gets quieter after duckMs of his sound and is silent after stopMs. What the sound was, her ear says (ask -> answer): words: cut;
 //   a listening sound, a cough, a noise or her own echo: she talks on from where she went silent. Nothing of her reply is lost for it.
-// - A sound that ends before stopMs never makes her silent, but her ear still looks for a short "no" or "wait" in it.
+// - A sound that ends before stopMs never makes her silent, but her ear still looks for a short "no" or "wait" in it. She stays quieter until it has said so.
 // - In her first second a sound of firstStopMs makes her silent at once; after againMs of quiet she says that line again from its start.
 // - His sound counts only when it is louder than the floor and than her echo can be (echo, a share of her own loudness). That share
 //   doubles only on proof of her echo, never while she plays nothing: her ear knew her own words in the sound; or the sound ended as she
 //   went silent or quieter and was there again as soon as she was back (BACK_MS). A cough or a listening sound does the first by chance,
-//   not both. The share falls back by half at each turn of his, and wholly at a real cut-in.
+//   not both. On the loudspeaker (speaker) only the first counts: her line knows her sound there and says more careful numbers by itself, and four short sounds of his in a row would make her
+//   deaf to him. The share falls back by half at each turn of his, and wholly at a real cut-in.
 // - Her turn is over and his is on its way (yours): nothing is stopped or asked any more, and a sound of his that has begun or has just
 //   ended (a short "yes" on her last word) goes whole into his turn; only one that her ear calls her own words does not. So a sound that
 //   began while she still played is asked about first, and his turn waits for that answer (yours is false until then; ready says it came;
@@ -186,12 +187,12 @@ export function makeCutIn(at: EarAt, clock: Clock, hands: Hands) {
       }
       if (loud) { voice += quiet + FRAME_MS; quiet = 0; } else quiet += FRAME_MS;
       if (quiet >= at.gapMs) {                          // his sound has ended
-        if (hushed !== null ? voice - hushed <= MIRROR_MS : ducked && voice - at.duckMs <= 2 * FRAME_MS) suspect = true;
+        if (!at.speaker && (hushed !== null ? voice - hushed <= MIRROR_MS : ducked && voice - at.duckMs <= 2 * FRAME_MS)) suspect = true;
         hushed = null;
         if (!deaf && wait && voice < at.duckMs) { state = 'over'; long = true; return; }   // a very short sound after one that her ear still reads: the answer to that one decides, or its limit (waitMs)
         if (deaf || voice < at.duckMs) return rest();
         state = 'over';
-        if (!asks) { ask(true); if (!paused) volume(1); }
+        if (!asks) ask(true);                           // she stays as low as she is until the answer or its limit
         else if (!wait) rest();                         // a long sound that her ear has already called no words
         return;
       }

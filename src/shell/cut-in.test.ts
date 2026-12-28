@@ -153,6 +153,25 @@ test('"mm-hm" (0.4 s): she gets quieter and never stops; nothing of her answer i
   untouched(w);
 });
 
+test('a short "Stop!": she stays low from his word until her ear has answered, and never gets louder before she is silent, with earbuds and on the loudspeaker; no word in it: she is back at full, and nothing of her is lost', async () => {
+  for (const o of [{}, LOUDSPEAKER] as Opt[]) for (const word of ['words', 'none', null] as (Say | null)[]) {   // null: no answer in waitMs
+    const w = await world(o), what = `${JSON.stringify(o)}, ${word}`;
+    w.answer(); w.live(1300); const n = w.heard.length;
+    w.live(300, LOUD); w.live(240); assert.equal(w.peeks().length, 1, what);
+    w.live(300); assert.equal(w.volume(), 0.3, `${what}: louder again while he waits for her to stop`);
+    if (word) w.say(word); else w.live(1200);
+    const low = w.heard.slice(n).map((x) => x.volume); assert.ok(low.lastIndexOf(1) < low.indexOf(0.3) || word === null, `${what}: she got louder in between`);
+    if (word === 'words') { assert.equal(w.sent('stop').length, 1); assert.equal(w.sounding(), false, what); } else { assert.equal(w.volume(), 1, what); untouched(w); }
+  }
+});
+
+test('the loudspeaker: four short sounds of his, one right after another, never make her deaf to his normal voice', async () => {
+  const w = await world({ level: 0.6, out: 'speaker', ear: { ...EAR, speaker: true, echo: 0.02, firstMs: 0, gapMs: 300 } });
+  w.answer(); w.live(400);
+  for (let i = 0; i < 4; i++) { w.live(120, LOUD); w.live(320); if (w.peeks().length) w.say('none'); w.live(100); }
+  const n = w.peeks().length; assert.equal(n, 4, 'she no longer hears him after some of them'); w.live(700, 0.06); assert.equal(w.peeks().length, n + 1, 'his voice no longer stops her'); w.say('words'); assert.equal(w.sent('stop').length, 1);
+});
+
 test('a cough: a short one changes nothing but her loudness; a long one makes her wait, and she goes on from the same place', async () => {
   for (const ms of [240, 700]) {
     const w = await world();
@@ -179,9 +198,9 @@ test('her own echo from the loudspeaker: under her gate it is nothing; louder, h
   w.echo(0.05); w.answer(); w.live(1200);              // 0.05 is over the floor, but she plays at 0.6
   assert.deepEqual([w.peeks().length, w.volume()], [0, 1]);
   untouched(w);
-  // worse: it passes her gate, also in her first second, and her ear cannot make words of it
+  // worse: it passes her gate, also in her first second, and her ear cannot make words of it (there her line's more careful numbers help on the loudspeaker, so that word is with earbuds)
   for (const word of ['echo', 'none'] as Say[]) {
-    const v = await world({ level: 0.6, ...LOUDSPEAKER });
+    const v = await world({ level: 0.6, ...(word === 'echo' ? LOUDSPEAKER : {}) });
     v.echo(0.3); v.answer();
     let asked = 0;
     for (let i = 0; i < 100; i++) { v.live(100); if (v.peeks().length > asked) { asked = v.peeks().length; v.say(word); } }
