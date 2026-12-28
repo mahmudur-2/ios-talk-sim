@@ -72,7 +72,8 @@ appId: com.example.appspike
     id: "light"
     text: "She listens"
 
-# 2. Type "is the glaze dry", touch composer.send. See thinking; his = "is the glaze dry".
+# 2. Type "is the glaze dry", touch composer.send. See thinking; his = "is the glaze dry". (Dec 27: the pen ends the turn in which she listened, as his strike
+#    through the microphone does. This simulator has no sound of his, so that turn is empty, and his line is the next one. The line goes with his words)
 - tapOn:   # tool: the bar is the writing line
     id: "bar-pen"
     waitToSettleTimeoutMs: 500
@@ -122,9 +123,6 @@ appId: com.example.appspike
     timeout: 30000
 
 # 5. Touch the end sign. See idle; no note.
-- tapOn:   # tool: a touch on her leads from the writing line back to the talk, whose signs hold the end
-    id: "light"
-    waitToSettleTimeoutMs: 500
 - tapOn:
     id: "bar-end"
     waitToSettleTimeoutMs: 500
@@ -135,15 +133,15 @@ appId: com.example.appspike
     id: "note"
     text: ".+"
 
-# 6. /counts: turn 1: ear "keyboard", made 3, played 3, badPlayed 0; turns = 2; turn 2 stopped.
+# 6. /counts: turn 1 ended by the pen: empty, made 0; turn 2: ear "keyboard", made 3, played 3, badPlayed 0; turns = 3; turn 3 stopped.
 - runScript:
     file: stub.js
     env:
       STUB: ${STUB}
       ROUTE: "/counts"
 - assertTrue:
-    condition: "${output.j.turns[0].ear == 'keyboard' && output.j.turns[0].made == 3 && output.j.turns[0].played == 3 && output.j.turns[0].badPlayed == 0}"
-    label: "F8 6: turn 1: ear keyboard, made 3, played 3, badPlayed 0"
+    condition: "${output.j.turns[0].ended == 'empty' && output.j.turns[0].made == 0 && output.j.turns[1].ear == 'keyboard' && output.j.turns[1].made == 3 && output.j.turns[1].played == 3 && output.j.turns[1].badPlayed == 0}"
+    label: "F8 6: turn 1 empty; turn 2: ear keyboard, made 3, played 3, badPlayed 0"
 - assertTrue:
-    condition: "${output.j.turns.length == 2 && output.j.turns[1].stopped == true}"
-    label: "F8 6: turns = 2; turn 2 stopped"
+    condition: "${output.j.turns.length == 3 && output.j.turns[2].stopped == true}"
+    label: "F8 6: turns = 3; turn 3 stopped"

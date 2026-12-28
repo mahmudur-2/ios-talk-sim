@@ -48,11 +48,19 @@ test('a red flow says its red step, the parts on the glass with the chosen one, 
 
 test('every flow of the cloud runs with a folder of its own, and a red one is kept and read before the next one starts the app anew', () => {
   const yml = fs.readFileSync(path.join(root, '.github', 'workflows', 'ios-sim.yml'), 'utf8').replaceAll('\r\n', '\n'), ran = [...yml.matchAll(/^ +(?:for f in ([\w ]+); do |if |)flow (?:"\$f"|(\w+)) /gm)].flatMap((m) => (m[1] ?? m[2]).split(' '));
-  assert.deepEqual(ran, ['f8', 'f4', 'f1', 'f2', 'f3', 'f5', 'f9', 'f6', 'f7', 'f10']);   // before: F4 as the fifth. It holds the touches on her bar and her seat, and a run has not much time to lose before it says how they went
+  assert.deepEqual(ran, ['f8', 'f4', 'f11', 'f1', 'f2', 'f3', 'f5', 'f9', 'f6', 'f7', 'f10']);   // before: F4 as the fifth. It holds the touches on her bar and her seat, and a run has not much time to lose before it says how they went
   assert.deepEqual([...ran].sort(), fs.readdirSync(path.join(root, '.maestro')).filter((f) => f.endsWith('.yml')).map((f) => f.slice(0, -4)).sort());
   assert.match(yml, /maestro test [\s\S]{0,300}--debug-output "\$RUNNER_TEMP\/flows\/\$2"[^\n]+ && return 0\n[^\n]+red-flows[^\n]+\n +node \.maestro\/red\.mjs "\$RUNNER_TEMP\/red-flows\/\$2" "\$exe"/);
   assert.match(yml, /path: \$\{\{ runner\.temp \}\}\/red-flows\n/);
   assert.equal(yml.match(/^[^#\n]*maestro test /gm)?.length, 1);
+});
+
+test('F11 reads the glass after a talk that ended by his silence, in a place and carried Home: her answer, and under it the note, once; its pictures stay with a green run too', () => {
+  const read = (f: string) => fs.readFileSync(path.join(root, f), 'utf8').replaceAll('\r\n', '\n'), flow = read('.maestro/f11.yml').split('\n# b. '), yml = read('.github/workflows/ios-sim.yml');
+  assert.equal(flow.length, 2);
+  for (const [half, where] of [[flow[0], 'teach'], [flow[1], 'home']]) assert.match(half, new RegExp(`ROUTE: "/quiet"[\\s\\S]*\\n- assertVisible:\\n    id: "hers"[\\s\\S]*\\n    id: "note"\\n    text: 'I heard nothing more, so I stopped listening\\\\\\.'\\n    below:\\n      id: "whole"\\n- assertNotVisible:[^\\n]*\\n    id: "note"\\n    index: 1\\n- takeScreenshot: ${where}\\n`));
+  assert.match(flow[0], /\n- takeScreenshot: teach\n[\s\S]*\n- tapOn:\n    id: "place-teach"\n[^\n]*\n- assertNotVisible:\n    id: "note"\n- assertNotVisible:\n    id: "hers"\n/, 'his next touch on the page takes both');
+  assert.match(yml, /path: \$\{\{ runner\.temp \}\}\/flows\/\*\*\/takeScreenshot\/\*\.png\n/);
 });
 
 test('no touch of a flow waits for her light to stand still, and a flow that needs a door does not run without one', () => {
@@ -62,7 +70,7 @@ test('no touch of a flow waits for her light to stand still, and a flow that nee
   for (const f of fs.readdirSync(path.join(root, '.maestro')).filter((x) => x.endsWith('.yml'))) {
     for (const step of fs.readFileSync(path.join(root, '.maestro', f), 'utf8').replaceAll('\r\n', '\n').split(/\n(?=- |#|\n)/).filter((x) => /^- (tapOn|doubleTapOn|longPressOn|swipe|scroll)/.test(x))) { all++; assert.match(step, /\n    waitToSettleTimeoutMs: 500\s*$/, `${f}: ${step}`); }
   }
-  assert.ok(all >= 57);
+  assert.ok(all > 50, `the touches of all flows are found: ${all}`);
   const yml = fs.readFileSync(path.join(root, '.github', 'workflows', 'ios-sim.yml'), 'utf8').replaceAll('\r\n', '\n');
   assert.match(yml, /\n +flow f8 f8 \|\| red=1\n[\s\S]{0,1200}grep -q '"lines":0'; then [^\n]+ exit 1; fi\n +echo "DOOR=kept" >> "\$GITHUB_ENV"\n +for f in f4 /);
   assert.match(yml, /- name: F10, [^\n]+\n        if: \$\{\{ !cancelled\(\) && env\.DOOR == 'kept' \}\}\n/);

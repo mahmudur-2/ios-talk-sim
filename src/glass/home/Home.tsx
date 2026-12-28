@@ -11,14 +11,14 @@ import { useGlass, useHer } from '../here.ts';
 import { Button, Press, T, useLook } from '../look.tsx';
 import { appear } from '../move.ts';
 import { Words } from '../Words.tsx';
-import { says, sentences, useExchange } from './exchange.ts';
+import { says, sentences } from './exchange.ts';
 import { Says } from './Says.tsx';
 import { homeIs, homeSays } from './says.ts';
 
 const fades = (ms: number) => ({ transitionProperty: 'opacity', transitionDuration: ms }) as const;
 
 export function Home() {
-  const { her, now } = useHer(), g = useGlass(), { size, lay, writing, need } = g, { still } = useLook(), said = homeSays(now), talks = says(useExchange());
+  const { her, now, exchange } = useHer(), g = useGlass(), { size, lay, writing, need } = g, { still } = useLook(), said = homeSays(now), talks = says(exchange);
   const busy = now.open || !g.landed || talks, quiet = busy || !said, round = useRef(0), was = useRef(quiet);
   if (was.current && !quiet) round.current += 1;                           // when her sentence comes back it arrives anew
   was.current = quiet;

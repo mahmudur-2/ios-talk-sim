@@ -10,7 +10,7 @@ import Animated, { useAnimatedStyle, useSharedValue, withDelay } from 'react-nat
 import { scheduleOnRN } from 'react-native-worklets';
 import { page, sheet } from '../look/measures.ts';
 import type { Edge } from './edge.ts';
-import { useGlass } from './here.ts';
+import { useFoot, useGlass } from './here.ts';
 import { Scroll } from './Scroll.tsx';
 import { useLook } from './look.tsx';
 import { appear, run } from './move.ts';
@@ -29,11 +29,12 @@ export function Sheet({ children, head, foot, from = sheet.from, bare, stands, u
   });                                                                      // made anew for each part he can drag it by: one gesture serves one part only
   const slides = useAnimatedStyle(() => ({ transform: [{ translateY: y.value + pull.value }] }));
   const edge = l.d.edge[l.mode] ?? l.d.rim[l.mode], ground = bare ? l.c.page : l.ground, r = from ? l.shape.sheet : 0;                  // to the full height it has no edge
+  const room = useFoot();                                                  // what stands at its foot stands over the bar while a talk goes on over it
   return (
     <Animated.View testID={testID} pointerEvents={under ? 'none' : 'auto'} accessibilityViewIsModal onAccessibilityEscape={close} style={[styles.sheet, { top: from, borderTopLeftRadius: r, borderTopRightRadius: r, backgroundColor: ground, borderTopWidth: from ? 1 : 0, borderTopColor: edge }, l.d.shadow[l.mode] ? ({ boxShadow: l.d.shadow[l.mode] } as ViewStyle) : null, slides]}>
       <GestureDetector gesture={drag()}><Animated.View style={[styles.head, { paddingTop: sheet.pad }, fades]}>{head ?? <View style={{ height: 8 }} />}</Animated.View></GestureDetector>
-      <Scroll ground={ground} follow={follow} turn={turn} onPast={onPast ?? pulled} inner={{ paddingHorizontal: sheet.side, paddingBottom: foot ? sheet.pad : sheet.foot }}><Animated.View style={fades}>{children}</Animated.View></Scroll>
-      {foot ? <GestureDetector gesture={drag()}><Animated.View style={[styles.head, { paddingTop: 12, paddingBottom: sheet.foot }, fades]}>{foot}</Animated.View></GestureDetector> : null}
+      <Scroll ground={ground} follow={follow} turn={turn} onPast={onPast ?? pulled} inner={{ paddingHorizontal: sheet.side, paddingBottom: foot ? sheet.pad : room }}><Animated.View style={fades}>{children}</Animated.View></Scroll>
+      {foot ? <GestureDetector gesture={drag()}><Animated.View style={[styles.head, { paddingTop: 12, paddingBottom: room, transitionProperty: 'paddingBottom', transitionDuration: page.comesMs }, fades]}>{foot}</Animated.View></GestureDetector> : null}
     </Animated.View>
   );
 }

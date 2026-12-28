@@ -74,6 +74,12 @@ test('the sign that lies under the finger when a hold ends is not touched by it 
   assert.deepEqual(did, ['hold', 'pen', 'seat']);
 });
 
+test('the end of a press on a place is asked on the thread that draws: what the app wrote there a moment ago reads as the old value here, and the drop would stay under a finger that is gone', () => {
+  const ends = fs.readFileSync('src/glass/bar/Bar.tsx', 'utf8').match(/const onTabPressOut = [\s\S]*?\n  \}, \[/)?.[0] ?? '', there = /runOnUI\(\(\) => \{ 'worklet'; if \(mode\.value === 3\) \{ mode\.value = 0; swellTarget\.value = 0; \} \}\)\(\);/;
+  assert.match(ends, there);
+  assert.doesNotMatch(ends.replace(there, ''), /mode\.value ===|swellTarget/);
+});
+
 test('every area of the bar takes its press from that rule', () => {
   const src = fs.readFileSync('src/glass/bar/Bar.tsx', 'utf8');
   assert.match(src, /delayLongPress=\{bar\.holdMs\}[\s\S]{0,260}\{\.\.\.finger\.on\(\{ does, holds, onPressIn, onPressOut \}\)\} \/>/);

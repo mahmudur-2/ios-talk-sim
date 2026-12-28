@@ -57,7 +57,7 @@ export type Her = {
   end: () => void;
   ear?: (open: boolean) => void;
   draft: (text: string) => void;
-  writes: (on: boolean) => void;                         // his writing line is open, or folded again: while it is open, his silence ends no talk
+  writes: (on: boolean) => void;                         // his writing line is open, or gone: in a talk the pen shuts her ear, and with the line gone it is as it was before
   write: (text: string, given?: readonly Given[]) => boolean;   // false: it did not go out; the note says why, and his words stay
   show?: (given: Given, to?: string) => Promise<string | null>;   // he shows her a picture without a word, and she makes it a thing: its id, or null when it did not reach her. to: the guide that waits for his next picture
   // his voice note, while he writes: it begins when he holds the sign, and goes to her or away when he lets go. The sign stands where she names `note` and

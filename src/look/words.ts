@@ -4,7 +4,7 @@ export const VERSION = 1;
 
 // what a control is called: read aloud by the phone, never drawn
 export const WORDS = {
-  seat: { home: 'Write to her', place: 'Home', talk: 'Show the places' },
+  seat: { write: 'Write to her', home: 'Home', names: 'Show the places', talk: 'Back to the talk' },
   talk: { ear: 'Close her ear', earShut: 'Open her ear', write: 'Write instead', end: 'End' },
   light: { rest: 'Talk to her', talking: 'Done speaking', cutIn: 'Stop her and talk' },
   states: { idle: 'She rests', listening: 'She listens', thinking: 'She thinks', speaking: 'She speaks', away: 'She can’t be reached' },

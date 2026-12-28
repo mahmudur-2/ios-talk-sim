@@ -180,14 +180,17 @@ test('he writes into an open talk with her ear shut: the talk stays open and her
   r.drop();                                                                // before she said it back
   assert.deepEqual([r.her.now().draft, r.kept.words, r.her.now().open, r.her.now().ear], ['Is the oven off?\nAnd the', 'Is the oven off?\nAnd the', true, 'shut']);
 });
-test('his writing line is open: his silence ends no talk, nor does it in the moment after he has folded it to speak (talk.test.ts: for ten seconds)', async () => {
-  const r = rig(), silent = () => { r.say({ type: 'state', state: 'listening' }); r.say({ type: 'error', code: 'empty' }); r.say({ type: 'state', state: 'idle' }); };
+// before: she heard on while he wrote, his silence ended no talk for five minutes, and no sign of all that stood on the glass (the rule and its other tests: talk.ts, talk.test.ts)
+test('he takes the pen in a talk: her ear is shut and the glass can show it, the talk stays open, and she listens anew when the line has gone', async () => {
+  const r = rig();
   await wait(); r.up();
   r.her.touch(); await wait();
-  r.her.writes(true); silent();
-  assert.deepEqual([r.her.now().open, r.her.now().note], [true, '']);
-  r.her.writes(false); silent();
-  assert.deepEqual([r.her.now().open, r.her.now().note], [true, '']);
+  r.say({ type: 'state', state: 'listening' });
+  r.her.writes(true);
+  assert.deepEqual([r.her.now().open, r.her.now().ear, r.socks[0].sent.at(-1)], [true, 'shut', { type: 'end' }], 'as when he shuts it himself: what he has said by then is his turn');
+  r.say({ type: 'error', code: 'empty' }); r.say({ type: 'state', state: 'idle' });
+  r.her.writes(false);
+  assert.deepEqual([r.her.now().ear, r.socks[0].sent.at(-1)?.type], ['open', 'start']);
 });
 
 // before: "while she listens the talk ends". That threw away what he had just said, and nothing said so; a second touch means "I am done", as in every

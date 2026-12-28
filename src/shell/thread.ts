@@ -201,7 +201,7 @@ export function shouldScrollToEnd(
 export type WayBackFetch = (
   url: string,
   init: { method: 'POST'; headers: Record<string, string> },
-) => Promise<{ ok: boolean; status: number }>;
+) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
 
 export const wayBackUrl = (address: string): string => `${address.replace(/\/$/, '')}/companion/way-back`;
 
@@ -219,9 +219,11 @@ export async function callWayBack(door: Door, fetchFn?: WayBackFetch): Promise<W
         'CF-Access-Client-Secret': door.clientSecret,
       },
     });
-    if (r.ok) return { status: 'ok', detail: 'Way back sent. Returning to the version before.' };
+    // a gate may lead a wrong key to its login page, a phone follows it there, and that page answers too: only home's own yes is one
+    const yes = r.ok && ((await r.json().catch(() => null)) as { ok?: unknown } | null)?.ok === true;
+    if (yes) return { status: 'ok', detail: 'Way back sent. Returning to the version before.' };
     if (r.status === 409) return { status: 'error', detail: 'She is going back already, or there is no version before this one.' };
-    if (r.status === 403) return { status: 'error', detail: 'Her door refused the way-back request.' };
+    if (r.ok || r.status === 401 || r.status === 403) return { status: 'error', detail: 'Her door refused the way-back request.' };
     if (r.status === 404 || r.status === 501) return { status: 'error', detail: 'Way back is not ready on her server yet.' };
     return { status: 'error', detail: `Her server answered ${r.status}.` };
   } catch (e) {

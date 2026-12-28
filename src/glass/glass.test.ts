@@ -17,7 +17,7 @@ import * as core from '../shell/talk.ts';
 import type { Sound, SoundEvent } from '../sound/port.ts';
 import type { Piece } from '../talk/talk-line.ts';
 import { arc } from './arc.ts';
-import { goesBack, SHEETS } from './back.ts';
+import { carried, goesBack, seatDoes, SHEETS } from './back.ts';
 import { balanced } from './balance.ts';
 import { edgeOf } from './edge.ts';
 import { groundAt } from './ground.ts';
@@ -194,6 +194,23 @@ test('every word can be read: each colour that a hand or a screen writes in, and
     holds('her last words while she listens again', thin(c.ink, page.reads[mode]), grounds);
     holds('a name on the bar', thin(c.ink, bar.restInkAlpha[mode]), [over(c.raised, c.page)]);
   }
+});
+
+test('her seat in the bar: in an open talk the four names come for one touch, and the next one on it leads Home or back to the talk; the pen stands there only while no talk is open', () => {
+  const does = (open: boolean, names: boolean, at: 'home' | 'make') => seatDoes(open, names, at, null);
+  assert.deepEqual([does(true, false, 'home'), does(true, false, 'make')], ['names', 'names']);
+  // before: on Home it opened the writing line, and End was gone with the four names wherever he went from there
+  assert.deepEqual([does(true, true, 'home'), does(true, true, 'make')], ['talk', 'home']);
+  assert.deepEqual([does(false, false, 'home'), does(false, false, 'make')], ['write', 'home']);
+});
+
+test('an open talk shows itself and its End on every page: over her own pages the bar stays, she sits in it, and a touch on her there is his turn, whatever the four names did before', () => {
+  // before: the bar stepped aside for these pages also in a talk, and she heard him for minutes under a page that did not say so
+  const all: readonly Over[] = [null, 'earlier', 'holds', 'names', 'answer', 'about', 'door', 'about-door', 'stand', { thing: 'harbor' }];
+  assert.deepEqual(all.filter((o) => carried(o, true)), ['answer', 'about', 'door', 'about-door']);
+  assert.deepEqual(all.filter((o) => carried(o, false)), [], 'without a talk the bar is not there, and her small light over the page is the way back');
+  for (const over of ['answer', 'about'] as const) for (const at of ['home', 'make'] as const) for (const names of [false, true]) assert.equal(seatDoes(true, names, at, over), 'turn');
+  assert.equal(seatDoes(false, false, 'make', 'answer'), 'home', 'nobody can touch it there: it stands below the edge');
 });
 
 test('a pull past the edge of a list counts only where the list stood at that edge when the finger came', () => {

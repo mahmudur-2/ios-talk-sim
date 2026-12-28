@@ -6,7 +6,7 @@ import Animated from 'react-native-reanimated';
 import { door as doorSize, looks, page, sheet } from '../../look/measures.ts';
 import { ABOUT } from '../../look/words.ts';
 import { lost } from '../her.ts';
-import { GlassHere, useGlass, useHer } from '../here.ts';
+import { GlassHere, useFoot, useGlass, useHer } from '../here.ts';
 import type { Glass } from '../here.ts';
 import { homeIs } from '../home/says.ts';
 import { Press, T, useLook } from '../look.tsx';
@@ -16,7 +16,7 @@ import { Door } from './Door.tsx';
 import { Looks } from './Looks.tsx';
 
 export function About() {
-  const { c } = useLook(), { now } = useHer(), glass = useGlass(), answers = now.home === 'open', waits = !!now.draft.trim(), about = now.holds.about ?? [], by = useChapters();
+  const { c } = useLook(), { her, now } = useHer(), glass = useGlass(), answers = now.home === 'open', waits = !!now.draft.trim(), about = now.holds.about ?? [], by = useChapters(), foot = useFoot();
   const was = useRef(glass.over); if (glass.over !== null) was.current = glass.over;
   const door = was.current === 'about-door', [laid, setLaid] = useState(door);                 // her door lies over this page; when all of it goes at once, this page does not come back for it
   useEffect(() => { if (door) { setLaid(true); return; } const x = setTimeout(() => setLaid(false), doorSize.foldsMs); return () => clearTimeout(x); }, [door]);
@@ -26,13 +26,13 @@ export function About() {
     <>
       <Sheet from={0} bare under={door} testID="about" turn={by.open} onPast={(edge) => { if (edge !== 'start') return; if (by.open) by.turn(null); else glass.lay(null); }} head={<View style={{ height: page.earlier - sheet.pad }} />} foot={
         <Animated.View style={[{ alignItems: 'flex-start' }, steps]}>
-          <Press testID="about-door" label={ABOUT.door} small onPress={() => glass.lay('about-door')} style={{ flexDirection: 'row', alignItems: 'center', gap: looks.dotGap }}>
+          <Press testID="about-door" label={ABOUT.door} small onPress={() => { if (now.open) her.end(); glass.lay('about-door'); }} style={{ flexDirection: 'row', alignItems: 'center', gap: looks.dotGap }}>
             <View style={{ width: looks.dot, height: looks.dot, borderRadius: looks.dot / 2, backgroundColor: answers ? c.ok : c.sub }} />
             <T as="caption">{lost(now) ? homeIs(now) : `${homeIs(now)} ${waits ? ABOUT.waitsOne : ABOUT.waitsNone}`}</T>
           </Press>
         </Animated.View>
       }>
-        <Animated.View style={steps}><Chapters all={about} by={by} high={glass.size.height - page.earlier - looks.foot}><Looks /></Chapters></Animated.View>
+        <Animated.View style={steps}><Chapters all={about} by={by} high={glass.size.height - page.earlier - looks.foot - (foot - sheet.foot)}><Looks /></Chapters></Animated.View>
       </Sheet>
       {laid ? <GlassHere.Provider value={above}><Door /></GlassHere.Provider> : null}
     </>

@@ -32,7 +32,7 @@ export function WritingLine({ onLines }: { onLines: (n: number) => void }) {
   useEffect(() => { field.current?.focus(); (field.current as { setSelectionRange?: (from: number, to: number) => void } | null)?.setSelectionRange?.(text.length, text.length); }, []);
   useEffect(() => { onLines(lines + (given.length ? TILE_HIGH / bar.fieldLine : 0)); }, [lines, given.length, onLines]);
   useEffect(() => { if (!how) return; const t = setTimeout(() => setHow(false), talked.copiedMs); return () => clearTimeout(t); }, [how]);
-  const send = () => { if (!words) return; if (goes) { goes(words); write(false); return; } if (lost(now)) { talk(); return; } if (her.write(text, given)) { setGiven([]); setMenu(false); } field.current?.focus(); };   // in a browser the touch on the sign has taken the field's focus
+  const send = () => { if (!words) return; if (goes) { goes(words); write(false); return; } if (lost(now)) { talk(); return; } if (her.write(text, given)) { setGiven([]); setMenu(false); if (now.open) { write(false); return; } } field.current?.focus(); };   // in a talk the line goes with his words: it is for one turn. Else the field stays his: in a browser the touch on the sign has taken its focus
   const take = (from: (typeof FROM)[number]) => { setMenu(false); void pick?.(from).then((g) => { if (g) setGiven((all) => [...all, g]); field.current?.focus(); }); };
 
   const down = useMemo(() => Gesture.Pan().enabled(rows <= bar.fieldLines && !on).activeOffsetY([-10_000, gives.close]).onStart(() => { scheduleOnRN(write, false); }), [rows, on, write]);

@@ -1,7 +1,9 @@
 // The talk on the glass, on Home and in a place: what she heard, whole, once his turn has ended, and then her words. While he speaks nothing is
-// written: her light is the listening. On Home it stands under her, and what she said before moves up above it; in a place it stands above the bar.
+// written: her light is the listening. On Home it stands under her, and what she said before moves up above it; in a place it stands above the bar, and a
+// note under it: her words make room for it.
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import type { ViewStyle } from 'react-native';
 import { StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { HANDS } from '../../look/letters.ts';
@@ -12,7 +14,7 @@ import { T, useLook } from '../look.tsx';
 import { rise, run } from '../move.ts';
 import { Scroll } from '../Scroll.tsx';
 import { Words } from '../Words.tsx';
-import { begins, says, shown, useExchange } from './exchange.ts';
+import { begins, says, shown } from './exchange.ts';
 import type { Answer } from './exchange.ts';
 import { Says, useGrown } from './Says.tsx';
 import { leads } from './says.ts';
@@ -20,7 +22,7 @@ import { leads } from './says.ts';
 const SMALLER = HANDS.older.size / HANDS.says.size;
 
 export function Exchange() {
-  const { her, now } = useHer(), { at, size, landed, over, writing, earlier, lay, phone } = useGlass(), l = useLook(), { still } = l, grown = useGrown(), x = useExchange(), home = at === 'home';
+  const { her, now, exchange: x, turned } = useHer(), { at, size, landed, over, writing, earlier, lay, phone } = useGlass(), l = useLook(), { still } = l, grown = useGrown(), home = at === 'home', [low, setLow] = useState(0);    // low: how high the note is that stands under her words in a place
   const last = useRef(x), on = over === null && (!home || landed) && shown(x, home, now.open);
   if (x) last.current = x;                                                 // while it fades it still says what it said
   const { n, older, hers, over: ended, his } = last.current ?? begins(now.her), thinks = on && his !== '' && !hers;
@@ -44,21 +46,21 @@ export function Exchange() {
   const hisTop = y + size.line - size.under, under = hers ? y + high(hers.key, big) : his ? hisTop + hisHigh : y;
   if (hers) tops[hers.key] = y;
   const note = now.note || (slow ? HOME.slow : ''), to = leads(note), leave = !on ? undefined : to.door ? () => { if (now.open) her.end(); lay('door'); } : to.phone ? phone.settings : undefined;    // a talk ends before her door lies over it: under that page it has no sign, and nothing he says gets anywhere
-  const spot = (top: number) => (home ? { top } : { bottom: size.above }), long = his.length > talked.long;
-  const say = (a: Answer, old: boolean) => <Says testID={old ? undefined : 'hers'} lines={a.lines} free old={old} speaks={!old && now.state === 'speaking'} waits={a.key > there.current.n && his ? talked.fadesMs : 0} there={a.key <= there.current.n} onRest={home && !now.open ? earlier : undefined} onLines={(k) => setLines((m) => (m[a.key] === k ? m : { ...m, [a.key]: k }))} />;
+  const spot = (top: number) => (home ? { top } : { bottom: size.above }), long = his.length > talked.long, inHis = !home && his !== '' && !hers;             // inHis: in a place a note stands with his words while no answer of hers does
+  const say = (a: Answer, old: boolean) => <Says testID={old ? undefined : 'hers'} lines={a.lines} free old={old} speaks={!old && now.state === 'speaking'} waits={a.key > there.current.n && his ? talked.fadesMs : 0} there={a.key <= there.current.n} onRest={now.open ? undefined : home ? earlier : turned} onLines={(k) => setLines((m) => (m[a.key] === k ? m : { ...m, [a.key]: k }))} />;
   return (
     <Animated.View pointerEvents={on ? 'box-none' : 'none'} accessibilityElementsHidden={!on} importantForAccessibility={on ? 'auto' : 'no-hide-descendants'} style={[StyleSheet.absoluteFill, { opacity: on ? 1 : 0, transitionProperty: 'opacity', transitionDuration: talked.hidesMs }]}>
       {home ? [...older, ...(hers ? [hers] : [])].map((a) => <Moves key={a.key} y={tops[a.key]} old={a !== hers} shows={a === hers ? (ended ? page.reads[l.mode] : 1) : seen.includes(a) ? page.last : 0}>{say(a, a !== hers)}</Moves>)
-        : hers ? <Animated.View key={hers.key} pointerEvents="box-none" style={[styles.line, spot(0), { opacity: ended ? page.reads[l.mode] : 1, transitionProperty: 'opacity', transitionDuration: talked.dimsMs }]}>{say(hers, false)}</Animated.View> : null}
+        : hers ? <Animated.View key={hers.key} pointerEvents="box-none" style={[styles.line, spot(0), { opacity: ended ? page.reads[l.mode] : 1, transform: [{ translateY: note ? -low : 0 }], transitionProperty: ['opacity', 'transform'], transitionDuration: [talked.dimsMs, still ? 0 : page.comesMs] } as ViewStyle]}>{say(hers, false)}</Animated.View> : null}
       {his ? (
         <Animated.View key={his} pointerEvents={(long && !hers) || (leave && !home) ? 'box-none' : 'none'} style={[styles.line, spot(hisTop), { opacity: hers ? 0 : 1, transitionProperty: 'opacity', transitionDuration: talked.fadesMs }]}>
           <Animated.View onLayout={(e) => setHisHigh(e.nativeEvent.layout.height)} style={rise(still ? 0 : page.wordRise, page.wordMs)}>
             {long ? <View style={{ width: page.more, height: size.height - size.above - hisTop }}><Scroll ground={l.at(hisTop / size.height)}><T testID="his" as="his" style={styles.middle}>{his}</T></Scroll></View> : <Words testID="his" as="his" text={his} free max={page.more} still />}
           </Animated.View>
-          {home || !note ? null : <Quiet text={note} onHandle={leave} testID={now.note ? 'note' : undefined} />}
+          {!inHis || !note ? null : <Quiet text={note} onHandle={leave} testID={now.note ? 'note' : undefined} />}
         </Animated.View>
       ) : null}
-      {note && (home || !his) ? <View key={note} pointerEvents={leave ? 'box-none' : 'none'} style={[styles.line, spot(says(x) ? under : size.under)]}><Quiet text={note} alone={!says(x)} onHandle={leave} testID={now.note ? 'note' : undefined} /></View> : null}
+      {note && !inHis ? <View key={note} onLayout={(e) => setLow(e.nativeEvent.layout.height)} pointerEvents={leave ? 'box-none' : 'none'} style={[styles.line, spot(says(x) ? under : size.under)]}><Quiet text={note} alone={!says(x)} onHandle={leave} testID={now.note ? 'note' : undefined} /></View> : null}
     </Animated.View>
   );
 }

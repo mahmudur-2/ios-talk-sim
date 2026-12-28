@@ -1,0 +1,187 @@
+# F11: a talk that ends by his silence, in a place and carried Home, and the glass read after each. Not in FLOWS-SLICE-1 (Dec 27): in a place such a talk left her
+# answer, the note and the lines of the page in one spot, and carried Home it left the note there twice. F1 and F3 hold the same end of a talk that begins on Home.
+# His silence takes no time here: /quiet ends her listening turn, as her own side does after sixty seconds. It comes right behind F4, which holds the touches it stands on.
+# Its two pictures stay with the run also when it is green: only they show how an iPhone draws the ground that clears under her words.
+# Made-up values only, given by the workflow with -e (STUB, STUB_ID, STUB_SECRET).
+appId: com.example.appspike
+---
+# before each flow: /reset, and a new start of the app (data and Keychain kept)
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/reset"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "before F11: /reset answered 200"
+- launchApp:
+    stopApp: true
+    clearState: false
+    clearKeychain: false
+
+# a. In Teach hold bar-seat, see her listen. /hear, /go, /go: an answer longer than four lines, so its first sentence stands there and the way to the whole.
+#    /wait?turns=2: her sound has played to its end, and she listens again. /quiet: he says nothing more. See her rest, her answer, and the note under it, once.
+- tapOn:
+    id: "bar-teach"
+    waitToSettleTimeoutMs: 500
+- assertVisible:
+    id: "place-teach"
+- longPressOn:
+    id: "bar-seat"
+    waitToSettleTimeoutMs: 500
+- assertVisible:
+    id: "bar-seat"
+    text: "She listens"
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/hear"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F11 a: /hear answered 200"
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/go"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F11 a: /go answered 200"
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/go"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F11 a: the second /go answered 200"
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/wait?turns=2"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F11 a: /wait?turns=2 gave 200"
+- assertVisible:
+    id: "bar-seat"
+    text: "She listens"
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/quiet"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F11 a: /quiet answered 200"
+- assertVisible:
+    id: "bar-seat"
+    text: "She rests"
+- assertVisible:
+    id: "hers"
+    text: 'Two screens are left\..*'
+- assertVisible:   # below: the tool compares the upper edges of the two (Maestro 2.12.1, Filters.kt). Before, the note began above the last line of her answer
+    id: "note"
+    text: 'I heard nothing more, so I stopped listening\.'
+    below:
+      id: "whole"
+- assertNotVisible:   # there is no second one
+    id: "note"
+    index: 1
+- takeScreenshot: teach
+
+# His next touch on the page gives the ground back: her words and the note are gone, and no talk has begun.
+- tapOn:
+    id: "place-teach"
+    waitToSettleTimeoutMs: 500
+- assertNotVisible:
+    id: "note"
+- assertNotVisible:
+    id: "hers"
+- assertVisible:
+    id: "bar-seat"
+    text: "She rests"
+
+# b. The same talk again, and while she listens he carries it Home: a touch on her seat brings the four names, the next one leads there. /quiet: he says nothing more.
+#    See her rest, her answer, and the note under it, once: Home's own sentence, which is that note too, waits.
+- longPressOn:
+    id: "bar-seat"
+    waitToSettleTimeoutMs: 500
+- assertVisible:
+    id: "bar-seat"
+    text: "She listens"
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/hear"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F11 b: /hear answered 200"
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/go"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F11 b: /go answered 200"
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/go"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F11 b: the second /go answered 200"
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/wait?turns=4"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F11 b: /wait?turns=4 gave 200"
+- tapOn:
+    id: "bar-seat"
+    waitToSettleTimeoutMs: 500
+- assertVisible:
+    id: "bar-teach"
+- tapOn:
+    id: "bar-seat"
+    waitToSettleTimeoutMs: 500
+- assertVisible:
+    id: "light"
+    text: "She listens"
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/quiet"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F11 b: /quiet answered 200"
+- assertVisible:
+    id: "light"
+    text: "She rests"
+- assertVisible:
+    id: "hers"
+    text: 'Two screens are left\..*'
+- assertVisible:
+    id: "note"
+    text: 'I heard nothing more, so I stopped listening\.'
+    below:
+      id: "whole"
+- assertNotVisible:
+    id: "note"
+    index: 1
+- takeScreenshot: home
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/counts"
+- assertTrue:
+    condition: "${output.j.turns.length == 4 && output.j.turns[1].ended == 'empty' && output.j.turns[3].ended == 'empty'}"
+    label: "F11: turns = 4; the second and the fourth ended empty"

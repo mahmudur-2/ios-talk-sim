@@ -1,9 +1,9 @@
 // The talk as Home and a place show it: his last line, her answer to it, and the answers before that. Pure, so a test can run it. `now` says only
 // what stands at her side; an answer that is over leaves there the moment she listens again, and here it stays until his next line.
-import { useEffect, useReducer, useRef } from 'react';
+import { useCallback, useEffect, useReducer, useRef } from 'react';
 import { talked } from '../../look/measures.ts';
+import type { Where } from '../../look/places.ts';
 import type { Now } from '../her.ts';
-import { useGlass, useHer } from '../here.ts';
 
 export type Answer = { key: number; lines: readonly string[] };
 // before: what stood there when this talk began, and is none of it; over: her answer has ended and she listens again
@@ -23,21 +23,34 @@ export const says = (x: Exchange | null) => !!x && (x.his !== '' || x.hers !== n
 // a note with nothing said above it is Home's own once the talk is over (says.ts); a second copy of it would lie on her words
 export const shown = (x: Exchange | null, home: boolean, open: boolean) => x !== null && (!home || open || says(x));
 
-// A talk that ends takes its words with it, unless it ended with a note (then what was said stays above it until his next touch). What he wrote, and
-// her answer, stay for a while after the keyboard is gone: he closed it to read. So long, and no longer, does a note keep them where she has something for him
-export function useExchange(): Exchange | null {
-  const { now } = useHer(), { at, writing } = useGlass(), on = now.open || writing || now.state !== 'idle';
-  const last = useRef<{ x: Exchange | null; wrote: boolean; at: string; on: boolean }>({ x: null, wrote: false, at, on: false }), [, again] = useReducer((n: number) => n + 1, 0);
-  const { x: before, wrote, at: there, on: was } = last.current, takes = on || was;                        // her last words and the end of the talk may come in one moment
-  last.current = { x: takes ? follows(before ?? begins(now.her), now) : before, wrote: on ? !now.open : wrote, at, on };
-  if (!on && (!(wrote || now.note) || there !== at)) last.current.x = null;
-  const x = last.current.x, stays = !on && says(x), noted = now.note !== '' && !now.late && !now.news;
+// something of a talk stands there: his line, her answer, or a note alone. A place clears its ground under it for so long (places/Page.tsx)
+export const stands = (x: Exchange | null, note: string) => x !== null && (says(x) || note !== '');
+
+// From one moment to the next. A talk that ends takes its words with it, and so does a step to another place, unless it ended with a note (then what was said stays above it until his next
+// touch). What he wrote, and her answer, stay for a while after the keyboard is gone: he closed it to read. So long, and no longer, does a note keep them where she has something for him
+type Moment = Pick<Now, 'his' | 'her' | 'open' | 'state' | 'note'>;
+export type Followed = { x: Exchange | null; on: boolean; wrote: boolean; now: Moment | null; at: Where; writing: boolean };
+export const NOTHING: Followed = { x: null, on: false, wrote: false, now: null, at: 'home', writing: false };
+export function next(was: Followed, now: Moment, at: Where, writing: boolean): Followed {
+  if (was.now === now && was.at === at && was.writing === writing) return was;
+  const on = now.open || writing || now.state !== 'idle', wrote = on ? !now.open : was.wrote;
+  const x = on || was.on ? follows(was.x ?? begins(now.her), now) : was.x;  // her last words and the end of the talk may come in one moment
+  return { x: !on && (!(wrote || now.note) || was.at !== at) ? null : x, on, wrote, now, at, writing };
+}
+
+// The root follows a talk, once, and Home, a place and the talk on the glass read the same. turned: he has turned to the page, or has had time to read, and what stands of a talk that is over
+// goes; while one goes on it does nothing
+export function useExchange(now: Now, at: Where, writing: boolean): { exchange: Exchange | null; turned: () => void } {
+  const last = useRef(NOTHING), [, again] = useReducer((n: number) => n + 1, 0);
+  last.current = next(last.current, now, at, writing);
+  const { x: exchange, on } = last.current, stays = !on && says(exchange), noted = now.note !== '' && !now.late && !now.news;
+  const turned = useCallback(() => { if (last.current.on || !last.current.x) return; last.current = { ...last.current, x: null }; again(); }, []);
   useEffect(() => {
     if (!stays || noted) return;
-    const t = setTimeout(() => { last.current.x = null; again(); }, talked.quietMs);
+    const t = setTimeout(turned, talked.quietMs);
     return () => clearTimeout(t);
-  }, [stays, noted]);
-  return x;
+  }, [stays, noted, turned]);
+  return { exchange, turned };
 }
 
 // what she says as sentences, for a long answer that stands on Home with its first one. The number that begins a line of a list ends none

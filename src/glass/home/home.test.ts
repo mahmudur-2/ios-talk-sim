@@ -6,10 +6,11 @@ import assert from 'node:assert/strict';
 import type { Reminder, Stands, Thing } from '../../contract/things.ts';
 import { ABOUT, HOME, NOTES } from '../../look/words.ts';
 import type { ThreadItem } from '../../shell/thread.ts';
+import type { Where } from '../../look/places.ts';
 import type { Now } from '../her.ts';
 import { kept, stretchesOf } from './days.ts';
-import { begins, follows, says, sentences, shown } from './exchange.ts';
-import type { Exchange } from './exchange.ts';
+import { begins, follows, next, NOTHING, says, sentences, shown, stands } from './exchange.ts';
+import type { Exchange, Followed } from './exchange.ts';
 import { layersOf } from './layers.ts';
 import { homeIs, homeSays } from './says.ts';
 
@@ -99,4 +100,34 @@ test('after a silent talk, exactly one note stands on Home, and none beside her 
   for (const n of cases) for (const x of [silent, talked]) for (const open of [false, true]) assert.equal(notes(x, { ...n, open }), 1, JSON.stringify([n, open, says(x)]));
   assert.equal(beside(silent, { note, late: 'Late.' }), 0, 'nothing lies on her late answer: the note stands under it');
   assert.equal(shown(silent, false, false), true, 'in a place it is the talk that shows a note');
+});
+
+// the moments of a talk, as her side tells them, one after the other: what stands on the glass after the last of them
+const LISTENS = { open: true, state: 'listening' } as const, SILENT = { note: NOTES.N12 }, told = new Map<Partial<Now>, Now>();
+const moment = (n: Partial<Now>) => { let m = told.get(n); if (!m) told.set(n, (m = { ...NOW, his: '', her: [], open: false, state: 'idle', ...n } as Now)); return m; };
+const goes = (from: Followed, ...steps: [Partial<Now>, Where, writes?: true][]) => steps.reduce((s, [n, at, writes = false]) => next(s, moment(n), at, writes), from);
+const ONE: [Partial<Now>, Where][] = [[LISTENS, 'teach'], [{ ...LISTENS, state: 'thinking', his: 'One?' }, 'teach'], [{ ...LISTENS, state: 'speaking', his: 'One?', her: ['A.'] }, 'teach'], [LISTENS, 'teach']];
+// before: Home, a place and the talk on the glass each followed it for themselves. A talk that he carried Home was a new one there: ended by his silence it left her answer and Home's
+// own sentence, the same note, in one spot, and nobody could read either (Dec 27, seen in the kept build)
+test('a talk begun in a place, carried Home and ended by his silence: her answer has come along, so the note stands under it once, and Home\'s own sentence waits', () => {
+  const home = goes(NOTHING, ...ONE, [LISTENS, 'home'], [SILENT, 'home']);
+  assert.deepEqual([says(home.x), home.x?.hers?.lines, home.x?.over], [true, ['A.'], true]);
+  assert.equal(says(goes(home, [LISTENS, 'home'], [{}, 'home']).x), false, 'the End of the next talk takes it along');
+  assert.equal(goes(home, [SILENT, 'teach']).x, null, 'and so does a step to another place');
+  const once = next(home, moment(SILENT), 'home', false);
+  assert.equal(once, home, 'where nothing has happened it is the same object: no part of the glass is drawn anew for it');
+});
+// before: a place cleared its ground only while a talk was open. The note came with the end of the talk, and with it all the lines of the page came back under her answer and the note
+test('a place clears its ground for as long as something of a talk stands there: from his first line on, over the end of the talk by his silence, until it has gone', () => {
+  const s = ONE.map((_, i) => goes(NOTHING, ...ONE.slice(0, i + 1))), on = (f: Followed, note = '') => stands(f.x, note);
+  assert.deepEqual(s.map((f) => on(f)), [false, true, true, true], 'nothing is said yet; his line; her answer; she listens again');
+  const silent = goes(s[3], [SILENT, 'teach']);
+  assert.equal(on(silent, NOTES.N12), true, 'her answer and the note under it');
+  assert.equal(on(goes(s[0], [{ note: NOTES.N1 }, 'teach']), NOTES.N1), true, 'nobody said a word: the note alone');
+  assert.equal(on(goes(s[3], [{}, 'teach'])), false, 'End takes all of it along');
+  assert.equal(on({ ...silent, x: null }, NOTES.N12), false, 'he has touched the page (Page.tsx)');
+  assert.equal(on(goes({ ...silent, x: null }, [{ ...SILENT }, 'teach']), NOTES.N12), false, 'and it does not come back');
+  assert.equal(on(goes(silent, [LISTENS, 'teach'])), true, 'in his next talk there her last words stay until his line');
+  const wrote = goes(NOTHING, [{}, 'teach', true], [{ his: 'One?', state: 'thinking' }, 'teach', true], [{ his: 'One?', her: ['A.'] }, 'teach', true], [{ his: 'One?', her: ['A.'] }, 'teach']);
+  assert.equal(on(wrote), true, 'what he wrote and her answer stay for a while after the keyboard has gone');
 });

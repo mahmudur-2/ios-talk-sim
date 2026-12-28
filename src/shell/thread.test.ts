@@ -6,6 +6,7 @@
 /// <reference types="node" />
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { Outside } from '../outside/port.ts';
 import type { Opened, Sound, SoundEvent } from '../sound/port.ts';
@@ -99,7 +100,7 @@ test('callWayBack sends POST /companion/way-back with CF-Access headers and hand
   const calls: { url: string; method: string; headers: Record<string, string> }[] = [];
   const okFetch: WayBackFetch = async (url, init) => {
     calls.push({ url, method: init.method, headers: init.headers });
-    return { ok: true, status: 200 };
+    return { ok: true, status: 202, json: async () => ({ ok: true, from: 'b', to: 'a' }) };   // as her server answers
   };
   const ok = await callWayBack(DOOR, okFetch);
   assert.equal(ok.status, 'ok');
@@ -110,9 +111,22 @@ test('callWayBack sends POST /companion/way-back with CF-Access headers and hand
   }]);
 
   assert.equal((await callWayBack({ ...DOOR, address: 'http://door.example' }, okFetch)).status, 'error');
-  assert.equal((await callWayBack(DOOR, async () => ({ ok: false, status: 403 }))).detail, 'Her door refused the way-back request.');
-  assert.equal((await callWayBack(DOOR, async () => ({ ok: false, status: 404 }))).detail, 'Way back is not ready on her server yet.');
+  assert.equal((await callWayBack(DOOR, async () => ({ ok: false, status: 403, json: async () => ({ error: 'refused' }) }))).detail, 'Her door refused the way-back request.');
+  assert.equal((await callWayBack(DOOR, async () => ({ ok: false, status: 404, json: async () => ({ error: 'not found' }) }))).detail, 'Way back is not ready on her server yet.');
   assert.match((await callWayBack(DOOR, async () => { throw new Error('offline'); })).detail, /offline/);
+});
+
+test('the way back counts as sent only when home itself says so: a gate that leads a wrong key to its login page has taken nothing', async (t) => {
+  // before: any page that answered was a yes. A phone's fetch follows the gate to that page, and she said "Sent." of a wish that had never reached home
+  const gate = http.createServer((req, res) => {
+    if (req.url === '/login') res.writeHead(200, { 'content-type': 'text/html' }).end('<html>Sign in</html>'); else res.writeHead(302, { location: '/login' }).end();
+  });
+  await new Promise<void>((r) => gate.listen(0, '127.0.0.1', () => r()));
+  t.after(() => { gate.close(); gate.closeAllConnections(); });
+  const led = await callWayBack({ ...DOOR, address: `http://127.0.0.1:${(gate.address() as AddressInfo).port}` });
+  assert.deepEqual(led, { status: 'error', detail: 'Her door refused the way-back request.' });
+  assert.equal((await callWayBack(DOOR, async () => ({ ok: true, status: 200, json: async () => ({ hello: 'there' }) }))).status, 'error', 'nor has a page of somebody else');
+  assert.equal((await callWayBack(DOOR, async () => ({ ok: false, status: 401, json: async () => ({}) }))).detail, 'Her door refused the way-back request.', 'a gate says no with 401 too');
 });
 
 test('makeTalk unit: typed and spoken turns join history in one thread, pagination works, and wipe sends dropped', async () => {

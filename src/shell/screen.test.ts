@@ -86,6 +86,20 @@ test('from the first moment a touch on her talks, and what she does can be read 
   assert.match(text(`${GLASS}/home/WritingLine.tsx`), /const send = \(\) => \{ if \(!words\) return; [^\n]*if \(lost\(now\)\) \{ talk\(\); return; \} if \(her\.write\(text, given\)\)/, 'his line goes out as before wherever she has a door');
   assert.match(root, /if \(over === 'door' \|\| !waits\.current\) return; waits\.current = false; if \(over === null\) setWriting\(true\); \}, \[over\]\);/, 'and the line he was writing is there again when her door has gone');
   assert.match(root, /else if \(!now\.open \|\| \(writing && listens\)\) talk\(\); else/, 'a touch on her begins it by the same way');
+  // before: once a touch in the bar had brought the four names back, they stayed: on Home, in a place, after a touch on her. The talk went on under them with no End in sight
+  assert.match(root, /const go = useCallback\(\(to: Where\) => \{\n    setNames\(false\);\n/, 'he arrives in a place, and on Home, with the talk\'s signs, also where he touched the place he stands in');
+  assert.match(root, /else \{ setNames\(false\); setWriting\(false\); her\.touch\(\); \} \}, does = seatDoes\(now\.open, names, at, over\);/, 'and so after a touch on her');
+  assert.match(root, /if \(over !== null\) \{ setLaid\(over\); setNames\(false\); return; \}/, 'and when he comes back from a page or a list that he opened meanwhile');
+  assert.match(root, /if \(does === 'turn'\) her\.touch\(\); else if \(does === 'home'\) go\('home'\); else if \(does === 'write'\) write\(true\); else setNames\(does === 'names'\);/, 'and after one on her seat (back.ts, and its test in glass.test.ts)');
+  // before: her whole answer and the page behind her name covered the bar in a talk too, and with it every sign that she heard him, and the way to end it
+  assert.match(root, /rides = carried\(over, now\.open\), sits = \(at !== 'home' && over === null\) \|\| rides;/, 'she sits in the bar there, and not over the page as well');
+  assert.match(root, /aside=\{over !== null && !FOLDS\.includes\(over\) && !rides\}/); assert.match(root, /talks = now\.open && !writing && \(!names \|\| rides\);/);
+  assert.match(root, /onPen=\{\(\) => \{ if \(rides\) setOver\(null\); write\(true\); \}\}/, 'the pen takes the page down: no writing line lies over a page');
+  assert.match(root, /\{rides \? <Pressable testID="above" accessible=\{false\} style=\{styles\.above\} onPress=\{\(\) => \{ if \(Math\.abs\(pull\.value\) <= 2\) lay\(null\); \}\} \/> : null\}\n +\{hers\}/, 'and a touch leads back from it all the same: her light has gone into the bar, and the dark part where it stood takes the touch');
+  // what stands at the page's foot stands over the bar, and stays there when the talk is over: his silence ends one too, perhaps while his thumb is on its way (the walk: home carried, stays)
+  assert.match(text(`${GLASS}/here.ts`), /if \(size\.foot > most\) setMost\(size\.foot\); return Math\.max\(sheet\.foot, most, size\.foot\);/);
+  assert.match(text(`${GLASS}/Sheet.tsx`), /const room = useFoot\(\);/); assert.match(text(`${GLASS}/behind/About.tsx`), /foot = useFoot\(\);/);
+  assert.match(text(`${GLASS}/behind/About.tsx`), /if \(now\.open\) her\.end\(\); glass\.lay\('about-door'\);/, 'her door ends a talk, by every way to it: the keyboard on it would cover the bar');
   assert.equal(root.match(/tick\('soft'\)/g)?.length, 1);
   assert.equal(root.match(/\{hers\}/g)?.length, 1, 'her touch area stands at one place of the tree, so that a finger never loses it');
   assert.match(root, /onHold=\{\(\) => \{[^}]*else talk\(\); \}\}/);
@@ -146,21 +160,36 @@ test('whatever rises over a page can be left from wherever a thumb lies, one ste
   assert.match(text(`${GLASS}/behind/About.tsx`), /<Sheet [^\n]*under=\{door\}/, 'while her door lies over that page, a finger beside her light is for the door; the page under it took it before, and was left standing where the finger let go');
 });
 
-test('the writing line as he knows it: Return sends, nothing is corrected behind his back, the field stays his after Send; and a talk that the Action button opens is never hidden behind it', () => {
+test('the writing line as he knows it: Return sends, nothing is corrected behind his back, the field stays his after Send, but in a talk it goes with his words; and it never lies over an open ear', () => {
   const line = text(`${GLASS}/home/WritingLine.tsx`);
   assert.match(line, /<TextInput [^\n]* multiline [^\n]*onSubmitEditing=\{send\} submitBehavior="submit" returnKeyType="send" autoCorrect=\{false\}/);
   assert.match(line, /const send = \(\) => \{ if \(!words\) return; [^\n]*field\.current\?\.focus\(\); \};/);
-  assert.match(text(`${GLASS}/Glass.tsx`), /useEffect\(\(\) => \{ if \(now\.open\) \{ setWriting\(false\); waits\.current = false; setOver\(\(was\) => \(SHEETS\.includes\(was\) \? null : was\)\); \} else setNames\(false\); \}, \[now\.open\]\);/, 'nor does a line that waited under her door come back over it, nor one of her sheets stay on it: the bar with its End would lie below the edge');
+  assert.match(line, /if \(her\.write\(text, given\)\) \{ [^\n]*if \(now\.open\) \{ write\(false\); return; \} \}/, 'in a talk his line is for one turn (DESIGN 12.12)');
+  assert.match(text(`${GLASS}/Glass.tsx`), /if \(now\.open && now\.ear !== 'shut'\) setWriting\(false\); \}, \[now\.open, now\.ear\]\);/, 'the Action button opens a talk, or her ear in one: a line over it would hide that she hears him, and the way to end it');
+  assert.match(text(`${GLASS}/Glass.tsx`), /if \(now\.open && !writing && now\.draft && !had\.current\) setWriting\(true\); had\.current = now\.draft;/, 'words that come back to him in a talk bring the line back: they are never gone from both');
+  assert.match(text(`${GLASS}/Glass.tsx`), /useEffect\(\(\) => \{ if \(now\.open\) \{ waits\.current = false; setOver\(\(was\) => \(SHEETS\.includes\(was\) \? null : was\)\); \} else setNames\(false\); \}, \[now\.open\]\);/, 'nor does a line that waited under her door come back over it, nor one of her sheets stay on it: the bar with its End would lie below the edge');
   // before: the pen ended a talk. A line that he writes in one is its next turn, and she answers it aloud (talk.ts, T4)
   const pen = /const write = useCallback\(([^\n]*)/.exec(text(`${GLASS}/Glass.tsx`))?.[1] ?? '';
   assert.match(pen, /setWriting\(on\)/); assert.doesNotMatch(pen, /\.end\(/, 'the pen ends no talk');
   assert.match(text(`${GLASS}/Glass.tsx`), /useEffect\(\(\) => \{ her\.writes\(writing\); \}, \[her, writing\]\);/, 'and the talk hears that he writes');
 });
 
-test('a touch on her words: while they still arrive it finishes them; on words that rest on Home it opens the earlier talk', () => {
+// before: three parts of the glass followed a talk, each for itself, and each came to its own end of it (home.test.ts)
+test('what stands of a talk is followed once, by the root; in a place a note stands under her words, on ground that has cleared, and his next touch on the page gives the ground back', () => {
+  assert.deepEqual(tsx.filter((f) => /useExchange\(/.test(text(f))).map((f) => path.basename(f)), ['Glass.tsx']);
+  const talk = text(`${GLASS}/home/Exchange.tsx`), place = text(`${GLASS}/places/Page.tsx`);
+  assert.match(talk, /transform: \[\{ translateY: note \? -low : 0 \}\]/, 'her words make room for the note, by as much as it is high');
+  assert.match(talk, /\{note && !inHis \? <View key=\{note\} [^\n]*onLayout=/, 'it stands under his words only while no answer of hers stands there: before, a note could lie hidden with them');
+  assert.match(place, /clear = stands\(exchange, now\.note\)/); assert.match(place, /opacity: clear \? 1 : 0/);
+  // an iPhone's list does not scroll while a view around it has the touch (RCTScrollViewComponentView, _shouldDisableScrollInteraction): the outer one only hears of the touch, the one inside the list takes it
+  assert.match(place, /<View style=\{\{ flex: 1 \}\} onStartShouldSetResponderCapture=\{\(\) => \{ setTimeout\(turned, 0\); return false; \}\}>/);
+  assert.match(place, /<Scroll [^\n]*>\n +<View onStartShouldSetResponderCapture=\{unseen\} \{\.\.\.web\}>/, 'a line that has cleared away cannot be touched: one of them opens her ear');
+});
+
+test('a touch on her words: while they still arrive it finishes them; on words that rest on Home it opens the earlier talk, and in a place it is a touch on the page', () => {
   assert.match(text(`${GLASS}/home/Says.tsx`), /onPress=\{\(\) => \{ if \(arrived \|\| atOnce\) onRest\?\.\(\); else setAtOnce\(true\); \}\}/);
   assert.match(text(`${GLASS}/home/Home.tsx`), /onRest=\{shows\.text === now\.note \? undefined : g\.earlier\}/, 'a note leads nowhere: "Touch me and try again." must not open a list');
-  assert.match(text(`${GLASS}/home/Exchange.tsx`), /onRest=\{home && !now\.open \? earlier : undefined\}/, 'in a talk they lead nowhere: a touch beside her must not cover what she says next');
+  assert.match(text(`${GLASS}/home/Exchange.tsx`), /onRest=\{now\.open \? undefined : home \? earlier : turned\}/, 'in a talk they lead nowhere: a touch beside her must not cover what she says next');
   assert.match(text(`${GLASS}/Glass.tsx`), /const earlier = useCallback\(\(\) => \{ if \(Math\.abs\(pull\.value\) <= 2 && her\.now\(\)\.earlier\.lines\.length\) lay\('earlier'\); \}, \[her, pull, lay\]\);/, 'a pull that begins on them stays a pull, and before their first talk there is nothing to open');
 });
 

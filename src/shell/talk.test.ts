@@ -309,18 +309,15 @@ test('a written line that waits in a talk is never lost and never sent twice: a 
 // before: her "I heard nothing" had been on its way as he sent it. His field was empty, the line left the glass, and she never had it
 test('a written line that crosses the end of her listening goes out on the next one, once more and no oftener; where the talk closes, it is his again', async () => {
   const back: string[] = [], crosses = (r: Rig, code = 'empty') => { r.her({ type: 'error', code }); r.her({ type: 'state', state: 'idle' }); };
-  for (const writes of [true, false]) {
-    const r = rig({ restore: (x) => back.push(x), now: () => 1 }); await begin(r);
-    if (writes) r.m.writing(true);
-    r.m.send('how is the kiln'); crosses(r);
-    assert.deepEqual([r.m.isVoiceOpen(), r.view().note, r.view().his], [true, '', 'how is the kiln']);
-    r.listen();
-    assert.deepEqual([finals(r), r.view().his, back], [['how is the kiln', 'how is the kiln'], 'how is the kiln', []]);
-    r.her({ type: 'heard', text: 'how is the kiln' }); r.her({ type: 'done' }); r.listen();
-    // a line that she reads as nothing goes round no longer than that
-    r.m.send('...'); crosses(r); r.listen(); crosses(r);
-    assert.deepEqual([r.m.isVoiceOpen(), r.view().note, r.view().his, back.splice(0), finals(r).length], [false, N12, '', ['...'], 4]);
-  }
+  const r = rig({ restore: (x) => back.push(x) }); await begin(r);             // (from the glass none crosses it any more: the pen has shut her ear before he can send)
+  r.m.send('how is the kiln'); crosses(r);
+  assert.deepEqual([r.m.isVoiceOpen(), r.view().note, r.view().his], [true, '', 'how is the kiln']);
+  r.listen();
+  assert.deepEqual([finals(r), r.view().his, back], [['how is the kiln', 'how is the kiln'], 'how is the kiln', []]);
+  r.her({ type: 'heard', text: 'how is the kiln' }); r.her({ type: 'done' }); r.listen();
+  // a line that she reads as nothing goes round no longer than that
+  r.m.send('...'); crosses(r); r.listen(); crosses(r);
+  assert.deepEqual([r.m.isVoiceOpen(), r.view().note, r.view().his, back.splice(0), finals(r).length], [false, N12, '', ['...'], 4]);
   const room = rig({ restore: (x) => back.push(x) }); await begin(room);       // she had just taken the sound of his room for his words
   room.m.send('how is\n the kiln'); room.her({ type: 'heard', text: 'and now the weather' }); room.her({ type: 'state', state: 'thinking' });
   assert.deepEqual([room.view().his, room.view().note, back.splice(0)], ['and now the weather', N2, ['how is\n the kiln']]);
@@ -329,30 +326,154 @@ test('a written line that crosses the end of her listening goes out on the next 
   assert.deepEqual([ears.m.isVoiceOpen(), ears.view().note, ears.view().his, back], [false, N3, '', ['and the glaze']]);
 });
 
-test('while he writes, his silence closes no talk, for five quiet minutes; once he folds the line he has ten seconds to begin to speak, and then it closes as before', async () => {
-  let t = 0;                                                                // from when he takes the pen, ten minutes into the talk
-  const r = rig({ now: () => t + 600_000 }), silent = () => { r.her({ type: 'error', code: 'empty' }); r.her({ type: 'state', state: 'idle' }); };
-  await begin(r);
+// before: she heard on while he wrote, over a line that has no End; his silence closed nothing for five minutes then, and ten seconds after he had folded the line it did
+test('the pen shuts her ear, and his line is for one turn: with no word said before it the talk waits, nothing of his goes out while the line is open, his line is the next turn, and with the line gone she hears him again', async () => {
+  const r = rig(), rests = () => { r.her({ type: 'done' }); r.her({ type: 'state', state: 'idle' }); };
+  await begin(r); r.frames(2);
   r.m.writing(true);
-  for (const [at, n] of [[60_000, 2], [299_999, 3]]) { t = at; silent(); assert.deepEqual([r.m.isVoiceOpen(), r.view().note, r.starts()], [true, '', n]); r.listen(); }
-  r.m.send('how is the kiln');
-  r.her({ type: 'heard', text: 'how is the kiln' }); r.her({ type: 'done' });
-  r.listen(); t = 599_998; silent(); r.listen();
-  assert.equal(r.m.isVoiceOpen(), true, 'they count from the last word');
-  t = 599_999; silent();
-  assert.deepEqual([r.m.isVoiceOpen(), r.view().note], [false, N12]);
-  await begin(r);
-  // before: a man who folded the line to speak while her listening ran out lost the talk one second later
-  r.m.writing(true); r.m.writing(false); t += 9_999; silent(); r.listen();
-  assert.equal(r.m.isVoiceOpen(), true);
-  t += 1; silent();
-  assert.equal(r.m.isVoiceOpen(), false);
-  const q = rig({ now: () => 1 }); q.m.writing(false); await begin(q);        // the glass says so once at the start
-  q.her({ type: 'error', code: 'empty' });
-  assert.equal(q.m.isVoiceOpen(), false, 'who has not written has no ten seconds');
-  // before: a talk that he left with the line open kept the microphone for five minutes in his pocket
-  await begin(r); r.m.writing(true); r.m.front(false); silent();
-  assert.equal(r.m.isVoiceOpen(), false);
+  assert.deepEqual([r.sent().at(-1), r.view().state, r.m.isMuted(), r.snd.did.at(-1)], [{ type: 'end' }, 'listening', true, 'mic off'], 'what he has said by then is his turn');
+  r.her({ type: 'error', code: 'empty' }); r.her({ type: 'state', state: 'idle' }); r.frames(3); r.tick(60_000);
+  assert.deepEqual([r.bins(), r.starts(), r.view().note, r.m.isVoiceOpen()], [2, 1, '', true]);
+  assert.equal(r.m.send('how is the kiln'), true); r.m.writing(false);        // as the glass does it: the line goes with his words
+  r.frames(2); r.listen(); r.frames(2);
+  assert.deepEqual([finals(r), r.starts(), r.bins(), r.m.isMuted()], [['how is the kiln'], 2, 2, false], 'and nothing of his sound with them');
+  r.her({ type: 'heard', text: 'how is the kiln' }); r.her({ type: 'state', state: 'thinking' });
+  r.her({ type: 'sentence', id: 1, text: S1, filler: false }); r.her({ type: 'state', state: 'speaking' });
+  const p = r.piece(1);
+  r.m.writing(true);                                                          // over her voice: she says it to its end, and a line that he sends meanwhile stays his
+  assert.deepEqual([r.view().state, r.m.send('and the glaze'), r.view().note, r.snd.did.includes('halt')], ['speaking', false, N2, false]);
+  rests(); r.ended(p); r.tick(1_000);
+  assert.deepEqual([r.starts(), r.m.isMuted()], [2, true]);
+  r.m.writing(false);
+  assert.deepEqual([r.starts(), r.m.isMuted()], [3, false], 'folded without a word: she listens');
+  r.listen(); r.frames(3);
+  assert.equal(r.bins(), 5);
+});
+
+test('the pen gives her ear back as it was: shut by his own hand it stays shut, a press opens it at once, five quiet minutes end the talk, and nothing of it is left for the next one', async () => {
+  const own = rig(); await deaf(own);
+  own.m.writing(true); own.m.writing(false);
+  assert.deepEqual([own.m.isMuted(), own.starts()], [true, 1]);
+
+  const early = rig(); await early.m.talk();                                  // before she listens
+  early.m.writing(true); early.listen(); assert.deepEqual(early.sent().at(-1), { type: 'end' });
+  early.her({ type: 'error', code: 'empty' }); early.press();                                 // the Action button while he writes
+  assert.deepEqual([early.m.isMuted(), early.starts()], [false, 2]);
+  early.listen(); early.m.writing(false); early.frames(1);
+  assert.deepEqual([early.starts(), early.bins()], [2, 1], 'and the line that goes then changes nothing');
+
+  const opens = rig(); let open: (o: Opened) => void = () => {};              // while the sound still opens
+  opens.snd.hold(new Promise((ok) => { open = ok; }));
+  const talk = opens.m.talk(); opens.m.writing(true); open({ ok: true, out: 'speaker' }); await talk;
+  assert.deepEqual([opens.m.isMuted(), opens.starts()], [true, 0]);
+  opens.m.writing(false); assert.equal(opens.starts(), 1);
+
+  const long = rig(); await begin(long); long.m.writing(true); long.her({ type: 'error', code: 'empty' }); long.her({ type: 'state', state: 'idle' });
+  long.tick(299_999); assert.equal(long.m.isVoiceOpen(), true);
+  long.tick(1); assert.deepEqual([long.m.isVoiceOpen(), long.view().note, long.m.isMuted()], [false, N12, false]);
+  long.m.writing(false); await begin(long);
+  assert.deepEqual([long.m.isMuted(), long.view().state], [false, 'listening']);
+  const none = rig(); none.m.writing(true); await begin(none);                // the line stood there before the talk: the glass folds it, and no ear is shut for it
+  assert.deepEqual([none.m.isMuted(), none.view().state], [false, 'listening']);
+});
+
+test('what he had said when he took the pen is his turn: her answer to it stands in letters, not one piece of it sounds, and home hears that it reached him; his line comes next, and her answer to that sounds', async () => {
+  const r = rig(), sound = (id: number) => { r.her({ type: 'audio', id, seq: 1, sampleRate: 24_000 }); r.last().onmessage?.({ data: new ArrayBuffer(480) }); };
+  await begin(r); r.frames(40);
+  r.m.writing(true);
+  r.her({ type: 'heard', text: 'write to sam at' }); r.her({ type: 'state', state: 'thinking' });
+  r.her({ type: 'sentence', id: 1, text: 'Which address?', filler: false }); r.her({ type: 'state', state: 'speaking' }); sound(1);
+  assert.deepEqual([r.view().his, r.view().her, r.snd.plays.length, r.snd.did.at(-1)], ['write to sam at', ['Which address?'], 0, 'mic off']);
+  r.her({ type: 'done' }); r.her({ type: 'state', state: 'idle' });
+  assert.deepEqual([r.played(), r.starts(), r.m.isMuted(), r.m.isVoiceOpen(), r.view().note], [[1], 1, true, true, '']);
+  assert.equal(r.m.send('twelve elm street'), true); r.m.writing(false); r.listen();
+  assert.deepEqual([finals(r), r.starts()], [['twelve elm street'], 2]);
+  r.her({ type: 'heard', text: 'twelve elm street' }); r.her({ type: 'state', state: 'thinking' });
+  r.her({ type: 'sentence', id: 1, text: 'It is on its way.', filler: false }); r.her({ type: 'state', state: 'speaking' });
+  const p = r.piece(1); assert.equal(r.snd.plays.length, 1, 'his line is gone: she speaks again');
+  r.her({ type: 'done' }); r.her({ type: 'state', state: 'idle' }); r.ended(p);
+  assert.deepEqual([r.starts(), r.m.isMuted()], [3, false]);
+});
+
+test('he sends his line while she still writes about the first half: that answer ends, his line is not refused and is the next turn, aloud again; the pen before he said a word ends nothing and says nothing', async () => {
+  const r = rig(); await begin(r); r.frames(40); r.m.writing(true);
+  r.her({ type: 'heard', text: 'write to sam at' }); r.her({ type: 'state', state: 'thinking' });
+  assert.equal(r.m.send('twelve elm street'), true); r.m.writing(false);
+  assert.deepEqual([r.sent().at(-1), r.starts(), r.view().note], [{ type: 'stop', played: 0 }, 1, '']);
+  r.her({ type: 'done' }); r.her({ type: 'state', state: 'idle' });
+  assert.equal(r.starts(), 2); r.listen();
+  assert.deepEqual(finals(r), ['twelve elm street']);
+  r.her({ type: 'heard', text: 'twelve elm street' }); r.her({ type: 'state', state: 'thinking' });
+  r.her({ type: 'sentence', id: 1, text: 'It is on its way.', filler: false }); r.her({ type: 'state', state: 'speaking' });
+  r.piece(1); assert.equal(r.snd.plays.length, 1);
+
+  // he folds the line without a word: before she has begun she answers aloud, for he talks again; in the middle of her letters the rest of them stays in letters
+  for (const begun of [false, true]) {
+    const x = rig(), sound = (id: number) => { x.her({ type: 'audio', id, seq: 1, sampleRate: 24_000 }); x.last().onmessage?.({ data: new ArrayBuffer(480) }); };
+    await begin(x); x.frames(40); x.m.writing(true);
+    x.her({ type: 'heard', text: 'is the kiln on' }); x.her({ type: 'state', state: 'thinking' });
+    x.her({ type: 'sentence', id: 1, text: 'Yes.', filler: false }); x.her({ type: 'state', state: 'speaking' });
+    if (begun) sound(1);
+    x.m.writing(false);
+    if (!begun) sound(1);
+    x.her({ type: 'sentence', id: 2, text: 'Since noon.', filler: false }); sound(2);
+    assert.deepEqual([x.snd.plays.length, x.m.isMuted()], [begun ? 0 : 2, false], begun ? 'half an answer aloud' : 'he waits for a voice that does not come');
+  }
+
+  // the letters are for that one turn: whatever ends it, what he says next is answered aloud
+  for (const by of ['a press', 'the line drops'] as const) {
+    const x = rig(); await begin(x); x.frames(40); x.m.writing(true);
+    x.her({ type: 'heard', text: 'write to sam at' }); x.her({ type: 'state', state: 'thinking' });
+    if (by === 'a press') { x.press(); x.her({ type: 'done' }); x.her({ type: 'state', state: 'idle' }); }
+    else { x.drop(); x.tick(1_000); x.up(); x.m.writing(false); }
+    x.m.writing(false); x.listen(); x.frames(40);
+    x.her({ type: 'heard', text: 'never mind' }); x.her({ type: 'state', state: 'thinking' });
+    x.her({ type: 'sentence', id: 1, text: 'All right.', filler: false }); x.her({ type: 'state', state: 'speaking' });
+    x.piece(1); assert.deepEqual([x.snd.plays.length, x.m.isMuted()], [1, false], by);
+  }
+
+  const none = rig(); await begin(none); none.m.writing(true);
+  none.her({ type: 'error', code: 'empty' }); none.her({ type: 'state', state: 'idle' });
+  assert.deepEqual([none.m.isVoiceOpen(), none.view().note, none.starts(), none.m.isMuted()], [true, '', 1, true]);
+  none.m.writing(false); assert.deepEqual([none.starts(), none.m.isMuted()], [2, false]);
+});
+
+// before: a touch on her light, or a press from outside, took the pen's hold off her ear and left the letters: what he said next was answered in silence
+test('the letters are for the turn that his pen ended, and only while his line stands there: her light touched meanwhile, he talks again and so does she; the line taken again before she has begun, her answer stands in letters', async () => {
+  const begins = (r: Rig) => {
+    r.her({ type: 'heard', text: 'is the kiln on' }); r.her({ type: 'state', state: 'thinking' });
+    r.her({ type: 'sentence', id: 1, text: 'Yes.', filler: false }); r.her({ type: 'state', state: 'speaking' });
+    r.her({ type: 'audio', id: 1, seq: 1, sampleRate: 24_000 }); r.last().onmessage?.({ data: new ArrayBuffer(480) });
+    return [r.snd.plays.length, r.m.isMuted()];
+  };
+  const early = rig(); await early.m.talk();                                  // his turn is asked for, and she does not listen yet
+  early.m.writing(true); early.press(); early.m.writing(false); early.listen(); early.frames(40);
+  assert.deepEqual([early.bins(), ...begins(early)], [40, 1, false], 'he spoke, and her answer is silent');
+
+  const soon = rig(); await begin(soon); soon.frames(40);                     // his turn is over, and home has not said so yet
+  soon.m.writing(true); soon.press(); soon.m.writing(false);
+  assert.deepEqual([soon.sent().filter((j) => j.type === 'end').length, ...begins(soon)], [1, 1, false]);
+
+  const again = rig(); await begin(again); again.frames(40);
+  again.m.writing(true); again.m.writing(false); again.m.writing(true);
+  assert.deepEqual([again.starts(), ...begins(again)], [1, 0, true], 'aloud over his open line');
+
+  const own = rig(); await begin(own); own.frames(40);                        // he had ended his turn himself: what she thinks as he takes the pen goes on
+  own.press(); own.m.writing(true);
+  assert.deepEqual([own.sent().filter((j) => j.type === 'end').length, ...begins(own)], [1, 1, true], 'the pen has not ended this turn');
+});
+
+// before: the sound of a wait line counted as her beginning; he folded his line after it, and the answer he waited for came in letters
+test('her wait line is no part of her answer: silent over his open line, and with the line folded after it, or in its middle, she answers aloud', async () => {
+  for (const [folds, sounds] of [['before it', ['1/1', '1/2', '2/1']], ['in its middle', ['2/1']], ['after it', ['2/1']], ['never', []]] as const) {
+    const r = rig(), sound = (id: number, seq: number) => { r.her({ type: 'audio', id, seq, sampleRate: 24_000 }); r.last().onmessage?.({ data: new ArrayBuffer(480) }); };
+    const goes = (when: string) => { if (when === folds) r.m.writing(false); };
+    await begin(r); r.frames(40); r.m.writing(true);
+    r.her({ type: 'heard', text: 'look up the kiln' }); r.her({ type: 'state', state: 'thinking' }); goes('before it');
+    r.her({ type: 'sentence', id: 1, text: 'Let me look.', filler: true }); r.her({ type: 'state', state: 'speaking' }); sound(1, 1); goes('in its middle'); sound(1, 2); goes('after it');
+    r.her({ type: 'sentence', id: 2, text: 'It is a gas kiln.', filler: false }); sound(2, 1);
+    assert.deepEqual([r.snd.plays.map((p) => `${p.id}/${p.seq}`), r.m.isMuted()], [sounds, folds === 'never'], `folded ${folds}`);
+  }
 });
 
 test('T5 her sound: each piece goes to the player as it comes, in order; the cue plays, is no speaking and is never reported; played a sentence by the rule of stage A', async () => {

@@ -909,6 +909,28 @@ test('her ear is shut while he has the floor: what he had said by then is his tu
   }
 });
 
+test('he takes the pen while he has the floor: his sentence is his turn, whole, and her answer to it stands in letters: none of it sounds, and home hears that it reached him; folded, the line gives her ear back and her next answer sounds; the same when the line drops in between', async () => {
+  for (const drops of [false, true]) {
+    const w = await world();
+    w.answer(); w.live(1200);
+    const [a] = w.live(560, LOUD); w.say('words'); const [, b] = w.live(40, LOUD);
+    if (drops) w.last().onclose?.();
+    w.m.writing(true); w.live(600, LOUD);
+    if (drops) w.up(); else { w.her({ type: 'done' }); w.her({ type: 'state', state: 'idle' }); }
+    w.her({ type: 'state', state: 'listening' });
+    assert.deepEqual([w.turnFrames().slice(-(b - a + 1)), w.last().log.at(-1), w.mic()], [range(a, b), 'end', false]);
+    const before = w.heard.length;
+    w.answer(); w.live(3500, LOUD);
+    assert.deepEqual([w.sounding(), w.heard.length, w.views.at(-1)!.her.length > 0], [false, before, true], 'something of it sounded, or it does not stand there');
+    w.her({ type: 'done' }); w.her({ type: 'state', state: 'idle' });
+    assert.deepEqual(w.last().sent.filter((j) => j.type === 'played').map((j) => (j as { id: number }).id).slice(-2), [1, 2]);
+    w.m.writing(false); w.her({ type: 'state', state: 'listening' }); w.live(400, LOUD);
+    w.answer(); w.live(500);
+    assert.equal(w.sounding(), true, 'the letters were for that one turn');
+    w.m.close();
+  }
+});
+
 test('her ear is shut after his turn was asked for and before she listens: a word he had begun by then is in it, and it ends there', async () => {
   const w = await world();
   w.answer(); w.her({ type: 'done' }); w.her({ type: 'state', state: 'idle' }); w.live(3000);

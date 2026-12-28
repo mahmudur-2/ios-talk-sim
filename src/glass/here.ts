@@ -1,11 +1,13 @@
 // What every screen can ask of the whole: what is true of her now, where he is, and what lies over it. A screen is given no props; it takes
-// what it needs from these two hooks and from useLook().
-import { createContext, useContext } from 'react';
+// what it needs from the hooks at the end of this file and from useLook().
+import { createContext, useContext, useState } from 'react';
 import type { SharedValue } from 'react-native-reanimated';
+import { sheet } from '../look/measures.ts';
 import type { Where } from '../look/places.ts';
 import type { Phone } from '../phone/port.ts';
 import type { Fly } from './Fly.tsx';
 import type { Her, Now } from './her.ts';
+import type { Exchange } from './home/exchange.ts';
 
 // one thing at a time lies over a page: the earlier talk, what she holds, a long answer whole, her names, the page about her, her door, the stand, or a thing
 // that is open (receipt: what she did for it). Only her door has two ways to it: from Home, and from the last line of the page about her, which stays under it
@@ -29,9 +31,14 @@ export type Glass = {
   fly: Fly;                                                            // the one point that travels (Fly.tsx): fly(from, to, tint), done when it has landed
   put: (spot: HerSpot | null) => void;                                 // the stand has places of its own for her light: it says where she is, and null when she goes back
   caption?: string;                                                    // one quiet line under her name, from the start file
-  // the screen, in px. under: where her sentence begins on Home; line: where his line stands; above: from the screen's foot to 24 px over the bar
-  size: { width: number; height: number; top: number; safe: number; under: number; line: number; above: number; words: number; keys: number };
+  // the screen, in px. under: where her sentence begins on Home; line: where his line stands; above: from the screen's foot to 24 px over the bar;
+  // foot: so much of a page's foot the bar takes while a talk goes on over it
+  size: { width: number; height: number; top: number; safe: number; under: number; line: number; above: number; foot: number; words: number; keys: number };
 };
-export const HerHere = createContext<{ her: Her; now: Now } | null>(null), GlassHere = createContext<Glass | null>(null);
+// exchange: what stands of a talk on the glass; turned: he has turned to the page, and what stands of a talk that is over goes (home/exchange.ts)
+export const HerHere = createContext<{ her: Her; now: Now; exchange: Exchange | null; turned: () => void } | null>(null), GlassHere = createContext<Glass | null>(null);
 export const useHer = () => { const h = useContext(HerHere); if (!h) throw new Error('outside of the glass'); return h; };
 export const useGlass = () => { const g = useContext(GlassHere); if (!g) throw new Error('outside of the glass'); return g; };
+// So much stays free at a page's foot. It grows once, when a talk goes on over the page, and never shrinks while the page stands: his silence ends a talk too, perhaps in the
+// second his thumb is on its way to something at that foot, and nothing a finger can be on its way to may move by itself
+export function useFoot() { const { size } = useGlass(), [most, setMost] = useState(size.foot); if (size.foot > most) setMost(size.foot); return Math.max(sheet.foot, most, size.foot); }
