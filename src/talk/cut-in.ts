@@ -188,6 +188,7 @@ export function makeCutIn(at: EarAt, clock: Clock, hands: Hands) {
       if (quiet >= at.gapMs) {                          // his sound has ended
         if (hushed !== null ? voice - hushed <= MIRROR_MS : ducked && voice - at.duckMs <= 2 * FRAME_MS) suspect = true;
         hushed = null;
+        if (!deaf && wait && voice < at.duckMs) { state = 'over'; long = true; return; }   // a very short sound after one that her ear still reads: the answer to that one decides, or its limit (waitMs)
         if (deaf || voice < at.duckMs) return rest();
         state = 'over';
         if (!asks) { ask(true); if (!paused) volume(1); }

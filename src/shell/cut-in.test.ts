@@ -163,6 +163,17 @@ test('a cough: a short one changes nothing but her loudness; a long one makes he
   }
 });
 
+test('a click right after his words, before her ear has answered: the answer still counts, and she stops; no words: she goes on from the same place', async () => {
+  for (const word of ['words', 'none'] as const) {
+    const w = await world();
+    w.answer(); w.live(1300);
+    w.live(560, LOUD); w.live(220); w.live(20, LOUD); w.live(240);   // his words, their end, the click, its end
+    assert.deepEqual([w.peeks().length, w.sounding()], [1, false], 'she waits for the word about them');
+    w.say(word);
+    if (word === 'words') { assert.equal(w.sent('stop').length, 1, 'his words were lost'); assert.equal(w.sounding(), false); } else untouched(w);
+  }
+});
+
 test('her own echo from the loudspeaker: under her gate it is nothing; louder, her ear knows her words, she goes on, and it does not happen again', async () => {
   const w = await world({ level: 0.6, ...LOUDSPEAKER });
   w.echo(0.05); w.answer(); w.live(1200);              // 0.05 is over the floor, but she plays at 0.6
