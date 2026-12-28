@@ -130,7 +130,7 @@ jobs:
           MAESTRO_CLI_NO_ANALYTICS: 1
         run: maestro --version
 
-      - name: Start the stub of her door, then run the flows of slice 1 (F8, F1 to F5, F6 as a try, F7) and the way back (F9)
+      - name: Start the stub of her door, then run the flows of slice 1 (F8 first, F6 as a try, F7 last) and the way back (F9)
         env:
           # The XCUITest driver can be slow to start on the public-repo Macs.
           MAESTRO_DRIVER_STARTUP_TIMEOUT: 600000
@@ -157,9 +157,17 @@ jobs:
           }
           { declare -p exe; declare -f flow; } > "$RUNNER_TEMP/flow.sh"   # F10 has a step of its own, below, and takes both from there
           red=0
-          # One Maestro call per flow, in this order (F8 saves the door, so it comes first). A call with several files prints only
-          # a "[Passed]/[Failed] name" line per flow (its command lines go to Maestro's debug folder), so a red step cannot be read.
-          for f in f8 f1 f2 f3 f4 f5 f9; do flow "$f" "$f" || red=1; done
+          # One Maestro call per flow, in this order: F8 saves the door, so it comes first; F4 holds the touches on her bar and her seat, so it speaks next. A call with several
+          # files prints only a "[Passed]/[Failed] name" line per flow (its command lines go to Maestro's debug folder), so a red step cannot be read.
+          flow f8 f8 || red=1
+          # An iPhone offers a password of its own where two hidden lines stand one under the other, and writes into both: so F8 lost the first part of the key on Dec 27.
+          # The simulator says each panel that comes, whatever the setting above asks. It judges nothing; what it did to the lines, F8 sees.
+          panel=$(grep -rhA1 'controllerClass = .*StrongPassword' "$RUNNER_TEMP/flows/f8" "$RUNNER_TEMP/red-flows/f8" 2>/dev/null | grep -c ViewDidAppear || true)
+          echo "the phone's own password panel over her door, lines of the simulator: $panel"
+          # no line of the app has reached the stub: F8 has kept no door, and without one every other flow is red for that alone
+          if curl -fsS "http://127.0.0.1:$STUB_PORT/counts" | grep -q '"lines":0'; then echo "F8 has kept no door: the other flows are left out"; exit 1; fi
+          echo "DOOR=kept" >> "$GITHUB_ENV"
+          for f in f4 f1 f2 f3 f5 f9; do flow "$f" "$f" || red=1; done
           # F6 is a try: two tries at most; when both fail, F6 is left out of the run, and that is not a red.
           for t in 1 2; do
             echo "== F6, try $t"
@@ -217,7 +225,7 @@ jobs:
       # F10 is a try: the pull in the middle of a sheet runs on an iPhone's own scrolling, and no other check has that. It comes after every flow that counts, it has
       # two tries, and it can make this run neither red nor longer than the minutes it is given here.
       - name: F10, a try that does not count (the pull in the middle of a sheet)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.DOOR == 'kept' }}
         continue-on-error: true
         timeout-minutes: 10
         env:

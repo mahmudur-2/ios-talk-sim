@@ -121,6 +121,15 @@ test('the keyboard covers neither what he writes nor the way to keep her address
   assert.match(root, /writing \? <Pressable accessibilityLabel=\{WORDS\.close\} style=\{StyleSheet\.absoluteFill\} onPress=\{\(\) => write\(false\)\} \/> : null/);
 });
 
+test('of the three lines of her door one alone is hidden: the second part of the key', () => {
+  // before: both parts were. Two hidden fields, one under the other, are "a new password, and once more" to an iPhone: its "Strong Password" took the place of the
+  // keyboard, each letter of the first part went into the second as well, and the first was empty when he kept them (the cloud's iPhone, December 27). The first
+  // part is a name and no secret, and he can read whether he pasted it whole
+  const page = text(`${GLASS}/behind/Door.tsx`), fields = [...(/const FIELDS = \[([^\]]+)\]/.exec(page)?.[1] ?? '').matchAll(/'(\w+)'/g)].map((m) => m[1]), hides = [...page.matchAll(/secureTextEntry=\{([^}]+)\}/g)].map((m) => m[1]);
+  assert.deepEqual(fields, ['address', 'clientId', 'clientSecret']); assert.equal(hides.length, 1);
+  assert.deepEqual(fields.filter((f) => new Function('f', `return ${hides[0]};`)(f)), ['clientSecret']);
+});
+
 test('whatever rises over a page can be left from wherever a thumb lies, one step at a time', () => {
   // before: only the strip at a sheet's upper edge and its foot took the pull, and a page without a button of its own was a trap to a man who did not know that
   const root = text(`${GLASS}/Glass.tsx`), own = (fs.readdirSync(GLASS, { recursive: true }) as string[]).filter((f) => f.endsWith('.tsx') && /<Sheet [^\n]*onPast=/.test(text(`${GLASS}/${f}`))).map((f) => f.replaceAll('\\', '/'));

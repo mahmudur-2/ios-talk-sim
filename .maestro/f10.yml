@@ -28,12 +28,14 @@ appId: com.example.appspike
     start: 87%, 94%
     end: 88%, 94%
     duration: 60
+    waitToSettleTimeoutMs: 500
 - assertVisible:
     id: "place-teach"
 - swipe:
     start: 50%, 97%
     end: 51%, 97%
     duration: 1500
+    waitToSettleTimeoutMs: 500
 - assertVisible:
     id: "bar-seat"
     text: "She listens"
@@ -45,24 +47,29 @@ appId: com.example.appspike
 # 2. The page behind her name, pulled down in its middle: Home.
 - tapOn:
     id: "name"
+    waitToSettleTimeoutMs: 500
 - assertVisible:
     id: "about-door"
 - swipe:
     start: 50%, 62%
     end: 50%, 88%
+    waitToSettleTimeoutMs: 500
 - assertVisible:
     id: "name"
 
 # 3. Her door over that page, pulled down in its middle: one step back, that page stands again.
 - tapOn:
     id: "name"
+    waitToSettleTimeoutMs: 500
 - tapOn:
     id: "about-door"
+    waitToSettleTimeoutMs: 500
 - assertVisible:
     id: "settings.address"
 - swipe:
     start: 50%, 62%
     end: 50%, 88%
+    waitToSettleTimeoutMs: 500
 - assertVisible:
     id: "about-door"
 
@@ -70,5 +77,6 @@ appId: com.example.appspike
 - swipe:
     start: 50%, 9%
     end: 50%, 40%
+    waitToSettleTimeoutMs: 500
 - assertVisible:
     id: "name"

@@ -22,8 +22,9 @@ let half = NONE;                                                           // wh
 export function Door() {
   const l = useLook(), { her, now } = useHer(), { phone, size } = useGlass(), kept = her.theDoor() ?? NONE;
   const [typed, setTyped] = useState(her.theDoor() ?? half), [said, setSaid] = useState<'kept' | keyof typeof DOOR_WORDS | null>(null), changed = FIELDS.some((f) => typed[f] !== kept[f]);
-  const types = (t: typeof NONE) => { half = t; setSaid(null); setTyped(t); };
-  const keep = async () => { const r = await her.keepDoor(typed); setSaid(r); if (r === 'kept') { half = NONE; setTyped(her.theDoor() ?? NONE); } };
+  // a change touches its own line alone. An iPhone may write into two of them at one go (its password help fills a name and its secret so), and both changes come from one drawn picture: with the rest of that picture the second would empty the first
+  const at = useRef(typed), types = (f: (typeof FIELDS)[number], t: string) => { half = at.current = { ...at.current, [f]: t }; setSaid(null); setTyped(half); };
+  const keep = async () => { const r = await her.keepDoor(at.current); setSaid(r); if (r === 'kept') { half = NONE; setTyped(at.current = her.theDoor() ?? NONE); } };
   return (
     <Sheet testID="door">
       <T as="inside">{ABOUT.door}</T>
@@ -31,7 +32,8 @@ export function Door() {
       {FIELDS.map((f) => (
         <View key={f} style={{ marginTop: door.between, borderBottomWidth: 1, borderColor: l.c.line }}>
           <T as="caption">{ABOUT.fields[f]}</T>
-          <TextInput testID={`settings.${f}`} accessibilityLabel={ABOUT.fields[f]} value={typed[f]} onChangeText={(t) => types({ ...typed, [f]: t })} secureTextEntry={f !== 'address'} keyboardType={f === 'address' ? 'url' : 'default'}
+          {/* the second part alone is hidden. Two hidden fields, one under the other, are "a new password, and once more" to an iPhone: its password help comes up in place of the keyboard and writes into both */}
+          <TextInput testID={`settings.${f}`} accessibilityLabel={ABOUT.fields[f]} value={typed[f]} onChangeText={(t) => types(f, t)} secureTextEntry={f === 'clientSecret'} keyboardType={f === 'address' ? 'url' : 'default'}
             autoCapitalize="none" autoCorrect={false} spellCheck={false} autoComplete="off" selectionColor={l.c.accent} maxFontSizeMultiplier={page.grows} style={[l.text('body'), { height: door.field, padding: 0 }]} />
         </View>
       ))}

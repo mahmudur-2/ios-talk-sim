@@ -166,7 +166,7 @@ function Screen({ her, phone, at: first = 'home', over: lies = null, writing: wr
   const points = usePoints(now.holds.things, now.news, laid, [...born, ...flights.flatMap((f) => (f.of ? [f.of] : []))]);
 
   // where a finger meets her. A pull that began on her is no touch. Over what lies on the page she is the way back (back.ts). While he writes, a touch on her leads back to talking: she stops for it, or hears him (again)
-  const back = goesBack(over, now.open), touched = () => { if (Math.abs(pull.value) > 2) return; if (back) lay(null); else if (!now.open || (writing && listens)) talk(); else { setWriting(false); her.touch(); } };
+  const back = goesBack(over, now.open), touched = () => { if (Math.abs(pull.value) > 2) return; if (back) lay(null); else if (!now.open || (writing && listens)) talk(); else { setNames(false); setWriting(false); her.touch(); } };
   const says = WORDS.states[now.away ? 'away' : now.state];
   const [herX, herY, reach] = sits ? [cornerX, cornerY, light.seat] : [width / 2, spotY, Math.max(88, 280 * spotScale)];
   // in a place her seat in the bar takes the touch; while he writes there the pill is his field, and she takes it in her corner

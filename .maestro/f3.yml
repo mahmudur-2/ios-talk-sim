@@ -22,6 +22,7 @@ appId: com.example.appspike
 # row 1: /quiet, must show N1
 - tapOn:
     id: "light"
+    waitToSettleTimeoutMs: 500
 - assertVisible:
     id: "light"
     text: "She listens"
@@ -46,6 +47,7 @@ appId: com.example.appspike
 # row 2: /fail?code=ears, must show N3
 - tapOn:
     id: "light"
+    waitToSettleTimeoutMs: 500
 - assertVisible:
     id: "light"
     text: "She listens"
@@ -70,6 +72,7 @@ appId: com.example.appspike
 # row 3: /fail?code=brain, must show his = H1; N6
 - tapOn:
     id: "light"
+    waitToSettleTimeoutMs: 500
 - assertVisible:
     id: "light"
     text: "She listens"
@@ -97,6 +100,7 @@ appId: com.example.appspike
 # row 4: /fail?code=plan_limit, must show N5
 - tapOn:
     id: "light"
+    waitToSettleTimeoutMs: 500
 - assertVisible:
     id: "light"
     text: "She listens"
@@ -121,6 +125,7 @@ appId: com.example.appspike
 # row 5: /fail?code=voice, must show hers = S1; N4
 - tapOn:
     id: "light"
+    waitToSettleTimeoutMs: 500
 - assertVisible:
     id: "light"
     text: "She listens"
@@ -148,6 +153,7 @@ appId: com.example.appspike
 # row 6: /fail?code=zzz, must show N6
 - tapOn:
     id: "light"
+    waitToSettleTimeoutMs: 500
 - assertVisible:
     id: "light"
     text: "She listens"

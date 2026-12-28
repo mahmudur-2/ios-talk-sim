@@ -23,6 +23,7 @@ appId: com.example.appspike
 # 1. Touch her light. See listening.
 - tapOn:
     id: "light"
+    waitToSettleTimeoutMs: 500
 - assertVisible:
     id: "light"
     text: "She listens"

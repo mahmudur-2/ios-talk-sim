@@ -9,6 +9,11 @@ One line each: what he meets, where, and when it goes. A new fault stops a build
 - With the pen in a talk he meets a limit at 500 characters, about 90 words: "That's too long to send while we talk. End the talk, then send it." Without a talk there is none. When it goes is not decided.
 - With a wrong address or home asleep the first line he sends is answered: "The line to home is closed. Your words are still here: send them again in a moment." Every further one looks dead for as long as that sentence stands. The next version says it anew each time.
 - The page behind her name and her door show no sign of how to leave them. They follow a pull from anywhere; the small bar at the top and the swipe from the left edge come in the next version.
+- A talk he opened goes on under a page he opens during it (her whole answer, the page behind her name). That page shows no word that she listens and no End; only her small light and the phone's orange dot show it. His way out today: leave the page and touch the square, or say nothing until the talk ends by itself. The next version shows an open talk and its End on every page.
+- A press on "Talk" from outside (the Action button, Siri, Spotlight) that comes while the app is not in front is kept until it is, however long that takes, and her ear opens then. In the next version such a press counts for five seconds.
+- In an open talk a touch on her mark in the middle of the bar brings the four names back: the square is gone, and she still hears him. One touch on her light brings the bar with the square back; it also ends his turn or stops her, and it ends the talk where he had said nothing yet. In a place he touches the middle first, which brings him Home.
+- While he writes in an open talk she still hears him, and the writing line has no square. For five minutes no silence of his closes the talk. His way out today: a touch on her small light brings the bar with the square back.
+- When she cannot reach home, a touch on her light still opens a talk, for 30 seconds at the most. Nothing he says leaves the phone. The square ends it.
 
 ## Not proven by any check of this repository
 

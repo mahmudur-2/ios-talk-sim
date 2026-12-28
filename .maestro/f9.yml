@@ -20,10 +20,13 @@ appId: com.example.appspike
 # 1. Her door, behind her name: the way back opens under its three lines.
 - tapOn:
     id: "name"
+    waitToSettleTimeoutMs: 500
 - tapOn:
     id: "about-door"
+    waitToSettleTimeoutMs: 500
 - tapOn:   # the words themselves: their sentence stands beside them, empty and as wide as the page
     id: "wayback.open-0"
+    waitToSettleTimeoutMs: 500
 - assertVisible:
     id: "wayback.slide"
     text: "Slide to send me back"
@@ -33,6 +36,7 @@ appId: com.example.appspike
 - swipe:
     start: 13%, 76%
     end: 50%, 76%
+    waitToSettleTimeoutMs: 500
 - assertVisible:
     id: "wayback.slide"
     text: "Slide to send me back"
@@ -49,6 +53,7 @@ appId: com.example.appspike
 - swipe:
     start: 13%, 76%
     end: 95%, 76%
+    waitToSettleTimeoutMs: 500
 - extendedWaitUntil:
     visible:
       id: "wayback.status"

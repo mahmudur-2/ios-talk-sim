@@ -44,6 +44,7 @@ appId: com.example.appspike
     label: "F5 a: /refuse?on=1 answered 200"
 - tapOn:
     id: "light"
+    waitToSettleTimeoutMs: 500
 - extendedWaitUntil:
     visible:
       id: "note"

@@ -3,6 +3,9 @@
 # The workflow starts the stub of her door in step mode on the runner (src/talk/door-stub.ts) and gives made-up values only, with -e: STUB (the
 # stub's address), STUB_ID and STUB_SECRET (its made-up token). stub.js makes each call of the stub's script and logs its answer.
 # The first flow of the run: it keeps the door through the page behind her name; the flows after it use it (data and Keychain kept).
+# waitToSettleTimeoutMs, on every touch, hold and swipe of every flow: before and after each the tool waits up to three seconds for a picture that stands still, and
+# where none comes it reads the whole glass until two readings are alike, ten times at most, or for as long as this says. Her light never stands still, so it
+# read ten times before and ten times after each, and the readings are what costs. A look (assert, wait) has its own time and is not shortened by it.
 appId: com.example.appspike
 ---
 # before each flow: /reset, and a new start of the app (data and Keychain kept)
@@ -25,27 +28,38 @@ appId: com.example.appspike
     text: 'I don’t know the way home yet\. Give me my address\.'
 - tapOn:
     id: "name"
+    waitToSettleTimeoutMs: 500
 - tapOn:
     id: "about-door"
+    waitToSettleTimeoutMs: 500
 - tapOn:
     id: "settings.address"
+    waitToSettleTimeoutMs: 500
 - inputText: ${STUB}
 - tapOn:
     id: "settings.clientId"
+    waitToSettleTimeoutMs: 500
 - inputText: ${STUB_ID}
 - tapOn:
     id: "settings.clientSecret"
+    waitToSettleTimeoutMs: 500
 - inputText: ${STUB_SECRET}
+- assertVisible:   # the first part still stands there, whole: an iPhone's own password help took it once (Dec 27)
+    id: "settings.clientId"
+    text: ${STUB_ID}
 - tapOn:
     id: "settings.save"
+    waitToSettleTimeoutMs: 500
 - assertVisible:
     id: "door-kept"
 - swipe:   # her door goes down by its head
     start: 50%, 20%
     end: 50%, 85%
+    waitToSettleTimeoutMs: 500
 - swipe:   # and so does the page about her (beside her small light, which is hers to touch)
     start: 15%, 12%
     end: 15%, 85%
+    waitToSettleTimeoutMs: 500
 - assertVisible:
     id: "name"
     text: 'Home answers\.'
@@ -53,6 +67,7 @@ appId: com.example.appspike
 # 1. Touch her light. See listening.
 - tapOn:
     id: "light"
+    waitToSettleTimeoutMs: 500
 - assertVisible:
     id: "light"
     text: "She listens"
@@ -60,11 +75,14 @@ appId: com.example.appspike
 # 2. Type "is the glaze dry", touch composer.send. See thinking; his = "is the glaze dry".
 - tapOn:   # tool: the bar is the writing line
     id: "bar-pen"
+    waitToSettleTimeoutMs: 500
 - tapOn:   # tool: the field takes the text
     id: "composer.field"
+    waitToSettleTimeoutMs: 500
 - inputText: "is the glaze dry"
 - tapOn:
     id: "composer.send"
+    waitToSettleTimeoutMs: 500
 - assertVisible:
     id: "light"
     text: "She thinks"
@@ -106,8 +124,10 @@ appId: com.example.appspike
 # 5. Touch the end sign. See idle; no note.
 - tapOn:   # tool: a touch on her leads from the writing line back to the talk, whose signs hold the end
     id: "light"
+    waitToSettleTimeoutMs: 500
 - tapOn:
     id: "bar-end"
+    waitToSettleTimeoutMs: 500
 - assertVisible:
     id: "light"
     text: "She rests"

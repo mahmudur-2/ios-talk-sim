@@ -35,8 +35,10 @@ appId: com.example.appspike
 # A touch on her name opens the page about her, the line at its foot her door: settings.build shows the short commit id of the run.
 - tapOn:
     id: "name"
+    waitToSettleTimeoutMs: 500
 - tapOn:
     id: "about-door"
+    waitToSettleTimeoutMs: 500
 - assertVisible:
     id: "settings.build"
     text: "Build ${BUILD}"

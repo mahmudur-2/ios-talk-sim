@@ -26,12 +26,14 @@ appId: com.example.appspike
 - swipe:   # tool: a swipe down in the middle of the home screen opens Spotlight
     start: 50%, 30%
     end: 50%, 60%
+    waitToSettleTimeoutMs: 500
 - eraseText: 50   # tool: an empty search field
 - inputText: "app-spike"
 - assertVisible:   # tool: Spotlight shows the app's stand-in name (the debug folder's screenshot shows what else it shows)
     text: "app-spike"
 - tapOn:
     text: "Talk.*"
+    waitToSettleTimeoutMs: 500
 # The app comes to the front; with no tap in the app, wait for listening.
 - extendedWaitUntil:   # tool: a limit for the wait
     visible:
@@ -41,17 +43,20 @@ appId: com.example.appspike
 # Touch bar-end.
 - tapOn:
     id: "bar-end"
+    waitToSettleTimeoutMs: 500
 # Then put the app behind (Home), run the shortcut again,
 - pressKey: Home
 - swipe:
     start: 50%, 30%
     end: 50%, 60%
+    waitToSettleTimeoutMs: 500
 - eraseText: 50
 - inputText: "app-spike"
 - assertVisible:   # tool: Spotlight shows the app's stand-in name (the debug folder's screenshot shows what else it shows)
     text: "app-spike"
 - tapOn:
     text: "Talk.*"
+    waitToSettleTimeoutMs: 500
 # and wait for listening again; touch bar-end.
 - extendedWaitUntil:
     visible:
@@ -60,3 +65,4 @@ appId: com.example.appspike
     timeout: 30000
 - tapOn:
     id: "bar-end"
+    waitToSettleTimeoutMs: 500

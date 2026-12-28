@@ -23,6 +23,7 @@ appId: com.example.appspike
 # 1. Touch her light. See listening. (the branch: no frames wait)
 - tapOn:
     id: "light"
+    waitToSettleTimeoutMs: 500
 - assertVisible:
     id: "light"
     text: "She listens"
@@ -104,6 +105,7 @@ appId: com.example.appspike
 # 8. Touch bar-end. See idle. /counts: turn 2 stopped.
 - tapOn:
     id: "bar-end"
+    waitToSettleTimeoutMs: 500
 - assertVisible:
     id: "light"
     text: "She rests"

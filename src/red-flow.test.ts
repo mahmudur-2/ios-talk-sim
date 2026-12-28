@@ -48,11 +48,24 @@ test('a red flow says its red step, the parts on the glass with the chosen one, 
 
 test('every flow of the cloud runs with a folder of its own, and a red one is kept and read before the next one starts the app anew', () => {
   const yml = fs.readFileSync(path.join(root, '.github', 'workflows', 'ios-sim.yml'), 'utf8').replaceAll('\r\n', '\n'), ran = [...yml.matchAll(/^ +(?:for f in ([\w ]+); do |if |)flow (?:"\$f"|(\w+)) /gm)].flatMap((m) => (m[1] ?? m[2]).split(' '));
-  assert.deepEqual(ran, ['f8', 'f1', 'f2', 'f3', 'f4', 'f5', 'f9', 'f6', 'f7', 'f10']);
+  assert.deepEqual(ran, ['f8', 'f4', 'f1', 'f2', 'f3', 'f5', 'f9', 'f6', 'f7', 'f10']);   // before: F4 as the fifth. It holds the touches on her bar and her seat, and a run has not much time to lose before it says how they went
   assert.deepEqual([...ran].sort(), fs.readdirSync(path.join(root, '.maestro')).filter((f) => f.endsWith('.yml')).map((f) => f.slice(0, -4)).sort());
   assert.match(yml, /maestro test [\s\S]{0,300}--debug-output "\$RUNNER_TEMP\/flows\/\$2"[^\n]+ && return 0\n[^\n]+red-flows[^\n]+\n +node \.maestro\/red\.mjs "\$RUNNER_TEMP\/red-flows\/\$2" "\$exe"/);
   assert.match(yml, /path: \$\{\{ runner\.temp \}\}\/red-flows\n/);
   assert.equal(yml.match(/^[^#\n]*maestro test /gm)?.length, 1);
+});
+
+test('no touch of a flow waits for her light to stand still, and a flow that needs a door does not run without one', () => {
+  // Maestro 2.12.1, IOSDriver.waitForAppToSettle: three seconds for a picture that stands still, then the whole glass is read until two readings are alike, ten times at most or
+  // for as long as waitToSettleTimeoutMs says. Her light never stands still: before this limit a touch read the glass 21 times and took 21 to 220 seconds (a run on Dec 27)
+  let all = 0;
+  for (const f of fs.readdirSync(path.join(root, '.maestro')).filter((x) => x.endsWith('.yml'))) {
+    for (const step of fs.readFileSync(path.join(root, '.maestro', f), 'utf8').replaceAll('\r\n', '\n').split(/\n(?=- |#|\n)/).filter((x) => /^- (tapOn|doubleTapOn|longPressOn|swipe|scroll)/.test(x))) { all++; assert.match(step, /\n    waitToSettleTimeoutMs: 500\s*$/, `${f}: ${step}`); }
+  }
+  assert.ok(all >= 57);
+  const yml = fs.readFileSync(path.join(root, '.github', 'workflows', 'ios-sim.yml'), 'utf8').replaceAll('\r\n', '\n');
+  assert.match(yml, /\n +flow f8 f8 \|\| red=1\n[\s\S]{0,1200}grep -q '"lines":0'; then [^\n]+ exit 1; fi\n +echo "DOOR=kept" >> "\$GITHUB_ENV"\n +for f in f4 /);
+  assert.match(yml, /- name: F10, [^\n]+\n        if: \$\{\{ !cancelled\(\) && env\.DOOR == 'kept' \}\}\n/);
 });
 
 test('F10 is a try: it comes after every flow that counts, has two tries, and can make the run neither red nor longer than its own minutes', () => {

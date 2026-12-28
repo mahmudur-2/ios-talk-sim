@@ -23,6 +23,7 @@ appId: com.example.appspike
 #    after it; no note. /counts: turns = 1; made 1, pieces 20, played 0, stopped.
 - tapOn:
     id: "light"
+    waitToSettleTimeoutMs: 500
 - assertVisible:
     id: "light"
     text: "She listens"
@@ -47,6 +48,7 @@ appId: com.example.appspike
     text: "She speaks"
 - tapOn:
     id: "bar-end"
+    waitToSettleTimeoutMs: 500
 - assertVisible:
     id: "light"
     text: "She rests"
@@ -78,6 +80,7 @@ appId: com.example.appspike
     label: "F4 b: /hold-done?on=1 answered 200"
 - tapOn:
     id: "light"
+    waitToSettleTimeoutMs: 500
 - assertVisible:
     id: "light"
     text: "She listens"
@@ -102,6 +105,7 @@ appId: com.example.appspike
     text: "She speaks"
 - tapOn:
     id: "light"
+    waitToSettleTimeoutMs: 500
 - assertVisible:
     id: "light"
     text: "She rests"
@@ -126,6 +130,7 @@ appId: com.example.appspike
     text: ".+"
 - tapOn:
     id: "bar-end"
+    waitToSettleTimeoutMs: 500
 - runScript:
     file: stub.js
     env:
@@ -155,6 +160,7 @@ appId: com.example.appspike
     label: "F4 c: /busy?on=1 answered 200"
 - tapOn:
     id: "light"
+    waitToSettleTimeoutMs: 500
 - assertVisible:
     id: "note"
     text: 'I’m still answering\.'
@@ -179,6 +185,7 @@ appId: com.example.appspike
     text: ".+"
 - tapOn:
     id: "bar-end"
+    waitToSettleTimeoutMs: 500
 - runScript:
     file: stub.js
     env:
@@ -194,19 +201,23 @@ appId: com.example.appspike
 #    and no four names. Touch bar-end. See the four names again.
 - tapOn:
     id: "bar-teach"
+    waitToSettleTimeoutMs: 500
 - assertVisible:
     id: "place-teach"
 - tapOn:
     id: "bar-seat"
+    waitToSettleTimeoutMs: 500
 - assertVisible:
     id: "light"
     text: "She rests"
 - tapOn:
     id: "bar-teach"
+    waitToSettleTimeoutMs: 500
 - assertVisible:
     id: "place-teach"
 - longPressOn:
     id: "bar-seat"
+    waitToSettleTimeoutMs: 500
 - assertVisible:
     id: "bar-seat"
     text: "She listens"
@@ -216,6 +227,7 @@ appId: com.example.appspike
     id: "bar-teach"
 - tapOn:
     id: "bar-end"
+    waitToSettleTimeoutMs: 500
 - assertVisible:
     id: "bar-teach"
 - assertVisible:
