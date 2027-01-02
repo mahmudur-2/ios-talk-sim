@@ -25,6 +25,7 @@
       "./plugins/with-talk-intent.js",
       ["./plugins/with-first-frame.js", { "light": "#06070a", "dark": "#06070a" }],
       ["expo-font", { "fonts": ["./assets/letters"] }],
+      "./plugins/with-card.js",
       "./plugins/with-renew.js"
     ]
   }

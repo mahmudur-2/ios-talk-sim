@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Reminder, Stands, Thing } from '../../contract/things.ts';
-import { ABOUT, HOME, NOTES } from '../../look/words.ts';
+import { ABOUT, GIVES, HOME, NOTES, SEE } from '../../look/words.ts';
 import type { ThreadItem } from '../../shell/thread.ts';
 import type { Where } from '../../look/places.ts';
 import type { Now } from '../her.ts';
@@ -133,4 +133,15 @@ test('a place clears its ground for as long as something of a talk stands there:
   assert.equal(on(goes(silent, [LISTENS, 'teach'])), true, 'in his next talk there her last words stay until his line');
   const wrote = goes(NOTHING, [{}, 'teach', true], [{ his: 'One?', state: 'thinking' }, 'teach', true], [{ his: 'One?', her: ['A.'] }, 'teach', true], [{ his: 'One?', her: ['A.'] }, 'teach']);
   assert.equal(on(wrote), true, 'what he wrote and her answer stay for a while after the keyboard has gone');
+});
+// before: a note stood in a place only after a talk there. She had what he showed her, or his camera was off, and See said nothing
+test('in See her word about what he shows her stands there without a talk, from the moment she says it; in no other place, and nothing else does', () => {
+  const on = (note: string, at: Where, came: Where = at) => stands(goes(NOTHING, [{}, came], [{ note }, at]).x, note);
+  for (const note of [SEE.has, ...Object.values(GIVES.not), NOTES.N18]) assert.deepEqual([on(note, 'see'), on(note, 'teach')], [true, false], note);
+  assert.equal(on(GIVES.not.away, 'see', 'home'), false, 'it stood on Home already, and there it was hers');
+  assert.equal(on(NOTES.N7, 'see'), false);
+  const has = goes(NOTHING, [{}, 'see'], [{ note: SEE.has }, 'see']);
+  assert.deepEqual(goes(has, [{ ...LISTENS, note: SEE.has }, 'see']).x, has.x, 'she begins to listen, and it stands there as it was');
+  assert.equal(goes(has, [{}, 'see']).x, null, 'he looks for the next one');
+  assert.equal(stands(goes({ ...has, x: null }, [{ note: SEE.has, news: true }, 'see']).x, SEE.has), false, 'and once he has touched the page it does not come back');
 });

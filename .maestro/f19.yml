@@ -1,0 +1,85 @@
+# F19: See, where he shows her something and asks about it aloud (Jan 2). It is closed until her side names toss, and then it opens on the line that is open. Its three ways stand there; a simulator
+# has no camera, so the phone's own part of the app answers that one, and her note says so at the foot of the place, without a talk. The other two are Apple's own pickers outside of the app, where the
+# tool may not reach: that a picture goes up at once, stands there and opens her ear is held by tests (src/glass/her.test.ts) and by the model in a browser, and seen only on an iPhone.
+# Made-up values only, given by the workflow with -e (STUB, STUB_ID, STUB_SECRET).
+# see-camera, see-photos and see-file are the ways, place-see is the open place; note is her note; can-toss is the line in Teach that leads here. What the closed place says it reads by the words.
+appId: com.example.appspike
+---
+# before each flow: /reset, and a new start of the app (data and Keychain kept)
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/reset"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "before F19: /reset answered 200"
+- launchApp:
+    stopApp: true
+    clearState: false
+    clearKeychain: false
+
+# a. She names nothing: See says that she cannot look yet.
+- tapOn:
+    id: "bar-see"
+    waitToSettleTimeoutMs: 500
+- assertVisible:
+    text: 'I can’t look yet\.'
+
+# b. She names it, on the line that is open: the place opens under his eyes, with its three ways.
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/hello?list=talk,toss"
+- assertTrue:
+    condition: "${output.status == 200 && output.j.lines == 1}"
+    label: "F19 b: /hello reached the open line"
+- extendedWaitUntil:
+    visible:
+      id: "see-camera"
+    timeout: 5000
+- assertVisible:
+    id: "see-photos"
+- assertVisible:
+    id: "see-file"
+- assertNotVisible:
+    text: 'I can’t look yet\.'
+- takeScreenshot: see
+
+# c. The camera: this phone has none. Her note says it here, no talk has begun, and nothing went to her.
+- tapOn:
+    id: "see-camera"
+    waitToSettleTimeoutMs: 500
+- extendedWaitUntil:
+    visible:
+      id: "note"
+      text: 'The camera is off for me\. Turn it on in the iPhone’s Settings\.'
+    timeout: 5000
+- assertVisible:
+    id: "bar-seat"
+    text: "She rests"
+- takeScreenshot: no-camera
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/counts"
+- assertTrue:
+    condition: "${output.status == 200 && !output.j.tosses}"
+    label: "F19 c: nothing was given"
+
+# d. His next touch on the page takes the note away. Teach says what she can look at, and that line leads back here.
+- tapOn:
+    id: "place-see"
+    waitToSettleTimeoutMs: 500
+- assertNotVisible:
+    id: "note"
+- tapOn:
+    id: "bar-teach"
+    waitToSettleTimeoutMs: 500
+- tapOn:
+    id: "can-toss"
+    waitToSettleTimeoutMs: 500
+- assertVisible:
+    id: "see-camera"

@@ -9,11 +9,12 @@ import ts from 'typescript';
 import type { Held, Thing } from '../contract/things.ts';
 import { page } from '../look/measures.ts';
 import { closedTo, OPENS } from '../look/places.ts';
-import { ABOUT, CLOSED, FIRST_LINES, GIVES, HOME, NOTES, TEACH } from '../look/words.ts';
+import { ABOUT, CLOSED, FIRST_LINES, GIVES, HOME, NOTES, SEE, TEACH } from '../look/words.ts';
 import type { Give, Went } from '../jobs/give.ts';
 import { makePhoneOutside } from '../outside/phone.ts';
 import type { Outside } from '../outside/port.ts';
 import type { Given } from '../phone/port.ts';
+import type { CardPicture } from '../outside/card.ts';
 import type { NativeLater } from '../push/later.ts';
 import type { BrainFetch } from '../shell/brain.ts';
 import type { FileFetch } from '../shell/held.ts';
@@ -23,21 +24,21 @@ import { makeBrainStub } from '../talk/brain-stub.ts';
 import { THINGS } from '../talk/held-stub.ts';
 import type { LineSocket } from '../talk/talk-line.ts';
 import { atoms, handlesOf, plain } from './handles.ts';
-import { herName, makeHer, wayBackOf } from './her.ts';
+import { herName, makeHer, silent, wayBackOf } from './her.ts';
 import type { Her, Keeps, Now } from './her.ts';
 import { homeSays } from './home/says.ts';
 
 const DOOR: Door = { address: 'https://door.example', clientId: 'made-up-id.access', clientSecret: 'made-up-secret' }, wait = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 const all: Her[] = [];
 test.afterEach(() => { all.splice(0).forEach((h) => h.close()); });              // no line of a made-up door goes on trying
-function rig(o: { door?: Door | null | 'locked'; kept?: Record<string, unknown>; awayMs?: number; held?: Held; saves?: () => Promise<void>; mute?: boolean; opens?: readonly string[]; front?: boolean; takesAnyway?: boolean; outside?: Outside; give?: Give; fetch?: BrainFetch; files?: FileFetch; ringer?: NativeLater } = {}) {       // files: the road to her files, and then no side is given: the real one is made
+function rig(o: { door?: Door | null | 'locked'; kept?: Record<string, unknown>; awayMs?: number; held?: Held; saves?: () => Promise<void>; mute?: boolean; opens?: readonly string[]; front?: boolean; takesAnyway?: boolean; outside?: Outside; give?: Give; fetch?: BrainFetch; files?: FileFetch; ringer?: NativeLater; card?: Parameters<typeof makeHer>[0]['card'] } = {}) {       // files: the road to her files, and then no side is given: the real one is made
   const socks: (LineSocket & { sent: { type: string; text?: string }[] })[] = [], kept: Record<string, unknown> = { ...o.kept }, saved: Door[] = [], acts: unknown[] = [];
   const one = <T,>(k: string, none: T) => ({ read: () => (kept[k] as T) ?? none, write: (v: T) => { kept[k] = v; } });
   const keeps: Keeps = { door: { read: async () => { if (o.door === 'locked') throw new Error('locked'); return o.door === undefined ? DOOR : o.door; }, save: async (d) => { await o.saves?.(); saved.push(d); } }, words: one('words', ''), owes: one('owes', false), opened: one('opened', false), since: one('since', 0), told: one('told', '') };
   const sound: Sound = { open: async () => ({ ok: true, out: 'speaker' }), close() {}, mic() {}, play() {}, halt() {}, listen: () => () => {} };
   let held = o.held ?? { says: null, things: [] }; const eyes = new Set<(h: Held) => void>();
   const her = makeHer({
-    name: 'Her', keeps, sound, outside: o.outside ?? { take: () => false, listen: () => () => {} }, awayMs: o.awayMs ?? 60_000, mute: o.mute ?? true, opens: o.opens, front: o.front, takesAnyway: o.takesAnyway, give: o.give, ringer: o.ringer, fetch: o.fetch ?? (async () => { throw new Error('no road'); }),
+    name: 'Her', keeps, sound, outside: o.outside ?? { take: () => false, listen: () => () => {} }, awayMs: o.awayMs ?? 60_000, mute: o.mute ?? true, opens: o.opens, front: o.front, takesAnyway: o.takesAnyway, give: o.give, ringer: o.ringer, card: o.card, fetch: o.fetch ?? (async () => { throw new Error('no road'); }),
     connect: () => { const s = { binaryType: '', onopen: null, onmessage: null, onerror: null, onclose: null, sent: [], send(d: unknown) { if (typeof d === 'string') s.sent.push(JSON.parse(d)); }, close() { s.onclose?.({}); } } as unknown as (typeof socks)[number]; socks.push(s); return s; },
     ...(o.files ? { files: o.files } : { side: { now: () => held, watch: (f) => { eyes.add(f); return () => { eyes.delete(f); }; }, act: (a) => acts.push(a) } }),
   });
@@ -100,37 +101,40 @@ test('what she names is all that opens: a closed place opens the moment she name
   const r = rig();
   await wait();
   assert.deepEqual(closedTo(r.her.now().can), ['think', 'see', 'make']);
-  r.up(['talk', 'see']);
+  r.up(['talk', 'toss']);
   assert.deepEqual([r.her.now().home, closedTo(r.her.now().can)], ['open', ['think', 'make']]);
   assert.deepEqual(Object.keys(CLOSED).sort(), ['make', 'see', 'think']);
 });
 
-test('whatever her side names, this build opens only what stands on its own list: with everything named, every place is closed and nothing half-built shows', async () => {
+test('whatever her side names, this build opens only what stands on its own list: with everything named, See opens, and Make and Think with what she holds, and nothing half-built shows', async () => {
   const every = ['talk', 'history', 'brain', 'holds', 'think', 'see', 'make', 'minds', 'note', 'push', 'ring', 'toss', 'late', 'explain', 'something of a later day'];
   const r = rig({ opens: OPENS });
   await wait(); r.up(every);
   assert.deepEqual([...r.her.now().can].sort(), ['brain', 'history', 'holds', 'push', 'talk', 'toss']);
-  assert.deepEqual(closedTo(r.her.now().can), ['think', 'see', 'make']);
-  assert.equal(homeSays(r.her.now())?.text, HOME.nothing, 'what she holds is none of the places: it is on Home, and nothing in it waits');
+  assert.deepEqual(closedTo(r.her.now().can), []);
+  assert.equal(homeSays(r.her.now())?.text, HOME.nothing, 'what waits in it stands on Home first, and nothing does');
+  for (const [named, closed] of [[['holds'], ['see']], [['reminders'], ['see', 'make']], [['talk', 'history', 'toss'], ['think', 'make']]] as const) assert.deepEqual(closedTo(named), closed, `${named}: what fills a place opens it`);
   r.say({ type: 'hello', abilities: ['history'] });
   assert.deepEqual(r.her.now().can, ['history'], 'the list opens nothing that she does not name');
-  assert.deepEqual([...OPENS], ['talk', 'history', 'toss', 'push', 'reminders', 'brain', 'holds'], 'toss: the plus in his writing line, and what stands behind it; brain: who thinks for her, under her name; push and reminders: his locked phone rings, and the glass shows nothing of it; holds: what her hands made');
+  assert.deepEqual([...OPENS], ['talk', 'history', 'toss', 'push', 'reminders', 'brain', 'holds'], 'toss: the place See, and the plus in his writing line; brain: who thinks for her, under her name; push and reminders: his locked phone rings, and what is ahead stands in Think; holds: what her hands made');
   const app = fs.readFileSync('App.tsx', 'utf8');
   assert.match(app, /makeHer\(\{[\s\S]*\bopens: OPENS\b[\s\S]*\}\);/, 'and the app gives its list');
-  assert.match(app, /\bopens: OPENS\.filter\(\(a\) => \(a !== 'push' \|\| mayRing\(PhonePush\)\) && \(a !== 'reminders' \|\| !!PhonePush\?\.later\)\)/, 'without her ring, where iOS does not let this build ring; and without the phone’s own, in a build that has none');
+  assert.match(app, /\bopens: OPENS\.filter\(\(a\) => \(a !== 'push' \|\| mayRing\(PhonePush\)\) && \(a !== 'reminders' \|\| !!PhonePush\?\.later\) && \(a !== 'toss' \|\| !!PhoneMedia\?\.pick\)\)/, 'without her ring, where iOS does not let this build ring; without the phone’s own, in a build that has none; and See stays closed where there is nothing to pick with');
 });
 
 test('nothing says too early that she cannot do it yet: with a way home she has a breath from the start, once, to name what this build can open; without one nothing is waited for', async () => {
-  const none = rig({ door: null }), locked = rig({ door: 'locked' }), sleeps = rig({ kept: { opened: true } }), quick = rig(), built = rig({ opens: OPENS }), all = 'talk think see make', own = 'talk history toss push reminders brain holds', unsure = () => [none, locked, sleeps, quick, built].map((r) => r.her.now().unsure.join(' '));
-  assert.deepEqual(unsure(), [all, all, all, all, own], 'her door is being read; a build that opens no place says from the start that they are closed');
+  const none = rig({ door: null }), locked = rig({ door: 'locked' }), sleeps = rig({ kept: { opened: true } }), quick = rig(), built = rig({ opens: OPENS }), all = 'talk think toss make', own = 'talk history toss push reminders brain holds', unsure = () => [none, locked, sleeps, quick, built].map((r) => r.her.now().unsure.join(' '));
+  assert.deepEqual(unsure(), [all, all, all, all, own], 'her door is being read; a name of a place that this build has nothing for is not waited for');
   await wait();
   assert.deepEqual(unsure(), ['', '', all, all, own]);
-  quick.up(['talk', 'see']); built.up(['talk', 'see']);
+  quick.up(['talk', 'toss']); built.up(['talk', 'toss']);
   assert.deepEqual([quick, built].map((r) => r.her.now().unsure), [[], []]);
-  assert.ok(!quick.seen.some((n) => !n.unsure.includes('see') && closedTo(n.can).includes('see')), 'a home that answers quickly: See never says that it is closed');
+  for (const r of [quick, built]) assert.ok(!r.seen.some((n) => !n.unsure.includes('toss') && closedTo(n.can).includes('see')), 'a home that answers quickly: See never says that it is closed');
   assert.ok(!built.seen.some((n) => !n.unsure.includes('talk') && !n.can.includes('talk')), 'nor does Teach say that she can do nothing');
+  assert.deepEqual([none, locked, quick, built].map((r) => silent(r.her.now())), [null, null, null, null], 'without a way home the places say what they always say, and where home has answered they know');
   await wait(page.unsureMs + 20);
   assert.deepEqual(sleeps.seen.at(-1)!.unsure, [], 'the breath is over, and the screens hear of it');
+  assert.equal(silent(sleeps.her.now()), HOME.slow, 'home has not answered yet: nobody says that she can’t');
   sleeps.her.front(false); sleeps.her.front(true); sleeps.drop();
   assert.deepEqual(sleeps.her.now().unsure, [], 'and it does not begin again when he comes back');
 });
@@ -138,9 +142,9 @@ test('nothing says too early that she cannot do it yet: with a way home she has 
 test('home does not answer: after a while she says so and rests; the first answer ends it. A door that never opened yet may be a wrong address, and that note stays', async () => {
   const r = rig({ awayMs: 20, kept: { opened: true } });
   await wait(40);
-  assert.deepEqual([r.her.now().away, homeSays(r.her.now())?.text], [true, HOME.away]);
+  assert.deepEqual([r.her.now().away, homeSays(r.her.now())?.text, silent(r.her.now())], [true, HOME.away, HOME.away], 'and so do the places');
   r.up();
-  assert.deepEqual([r.her.now().away, r.her.now().home], [false, 'open']);
+  assert.deepEqual([r.her.now().away, r.her.now().home, silent(r.her.now())], [false, 'open', null]);
   r.drop(); await wait(40);
   assert.equal(r.her.now().away, true);
   r.her.touch(); await wait();
@@ -354,6 +358,7 @@ test('what Home says, in the order that counts: an answer that came or waits to 
 const road = () => { const on: { id: string; words: string; own?: true; stop: AbortSignal; went: (w: Went) => void }[] = [], give: Give = (_, it, words, stop) => new Promise((went) => { on.push({ id: it.id, words, own: it.private, stop, went }); }); return { on, give }; };
 const out = (r: ReturnType<typeof rig>) => r.socks[0].sent.filter((j) => j.type !== 'history');   // what went to her by the line; that it asks for the thread as soon as it is open is no word of his
 const picture = (id: string): Given => ({ id, name: 'Photo', looks: 'small', load: { kind: 'picture', body: 'bWFkZSB1cA==', mime: 'image/jpeg', name: `${id}.jpg` } }), ids = (g: readonly Given[]) => g.map((x) => x.id);
+const WHYS = [['away', GIVES.not.away], ['later', GIVES.not.later], ['full', GIVES.not.full], ['big', GIVES.not.big], ['unread', GIVES.not.unread], ['key', NOTES.N18]] as const;
 
 test('what he gives her goes up before his line, one thing after the other, and his line follows when she has all of it; until then the glass shows that it is on its way, and nothing says more', async () => {
   const { on, give } = road(), r = rig({ give }), at = () => { const n = r.her.now(); return [ids(n.given), n.giving, n.draft, n.his, n.note]; }, lines = () => out(r).map((j) => j.type);
@@ -379,7 +384,7 @@ test('what he gives her goes up before his line, one thing after the other, and 
 });
 
 test('what does not reach her stays in his line with his words, and one sentence says why; his next touch gives her only what she does not have', async () => {
-  for (const [went, says] of [['away', GIVES.not.away], ['later', GIVES.not.later], ['full', GIVES.not.full], ['big', GIVES.not.big], ['unread', GIVES.not.unread], ['key', NOTES.N18]] as const) {
+  for (const [went, says] of WHYS) {
     const { on, give } = road(), r = rig({ give }), at = () => { const n = r.her.now(); return [ids(n.given), n.giving, n.draft, n.his, n.note]; };
     await wait(); r.up(['talk', 'toss']);
     r.her.draft('Look'); r.her.give(picture('a')); r.her.give(picture('b')); r.her.write('Look');
@@ -437,6 +442,76 @@ test('what his phone could not give says why: too big, not to be opened, or the 
   assert.equal(r.her.now().note, '', 'the next thing ends it');
 });
 
+// before: See was a closed page. What he had to show her went with the plus of his writing line, and nobody listened when it was there
+const sees = (r: ReturnType<typeof rig>) => { const n = r.her.now(); return [n.sees?.it.id, n.sees?.stands, n.note, n.open]; };
+test('what he shows her in See goes up at once and alone; her word that she has it stands while she begins to listen, and his question ends it; the next one goes up in the same talk', async () => {
+  const { on, give } = road(), r = rig({ give });
+  await wait(); r.up(['talk', 'toss']);
+  r.her.draft('Buy clay'); r.her.give({ ...picture('x'), private: true });
+  r.her.see(picture('a'));
+  assert.deepEqual([sees(r), on.map((x) => [x.id, x.words, x.own])], [['a', 'goes', '', false], [['a', '', undefined]]]);
+  on[0].went('kept'); await wait();
+  assert.deepEqual([sees(r), homeSays(r.her.now())?.text], [['a', 'has', SEE.has, false], SEE.has], 'on Home too, if he has gone there meanwhile');
+  assert.ok(r.her.now().sees?.it.load, 'the picture is whole for as long as it stands there');
+  r.her.touch('see'); await wait();
+  r.say({ type: 'state', state: 'listening' });
+  assert.deepEqual(sees(r), ['a', 'has', SEE.has, true]);
+  r.say({ type: 'heard', text: 'what is it' });
+  assert.deepEqual([sees(r), r.her.now().his], [['a', 'has', '', true], 'what is it']);
+  assert.deepEqual([r.her.now().draft, ids(r.her.now().given), r.her.now().giving, r.her.now().gave], ['Buy clay', ['x'], false, []], 'what waits in his writing line has stayed there');
+  r.say({ type: 'sentence', id: 1, text: 'A bowl.', filler: false }); r.say({ type: 'done' }); r.say({ type: 'state', state: 'idle' }); r.say({ type: 'state', state: 'listening' });
+  r.her.see(null); r.her.see(picture('b'));
+  assert.deepEqual(sees(r), ['b', 'goes', '', true]);
+  on[1].went('kept'); await wait();
+  assert.deepEqual(sees(r), ['b', 'has', SEE.has, true]);
+  r.her.writes(true);
+  assert.deepEqual(sees(r), ['b', 'has', '', true], 'he takes the pen and asks in letters');
+  r.her.writes(false); r.her.see(picture('c')); on[2].went('kept'); await wait(); r.her.end();
+  assert.deepEqual(sees(r), ['c', 'has', '', false], 'End takes her word along');
+});
+
+test('what did not get there in See says why and goes again as the same thing; while one is on its way the next one takes its place; another home has seen nothing of it', async () => {
+  for (const [went, says] of WHYS) {
+    const { on, give } = road(), r = rig({ give });
+    await wait(); r.up(['talk', 'toss']);
+    r.her.see(picture('a')); on[0].went(went); await wait();
+    assert.deepEqual(sees(r), ['a', 'not', says, false], went);
+    r.her.see(r.her.now().sees!.it);
+    assert.deepEqual([sees(r), on.map((x) => x.id)], [['a', 'goes', '', false], ['a', 'a']]);
+    on[1].went('kept'); await wait();
+    assert.deepEqual(sees(r), ['a', 'has', SEE.has, false]);
+  }
+  const { on, give } = road(), r = rig({ give });
+  await wait(); r.up(['talk', 'toss']);
+  r.her.see(picture('a')); r.her.see(picture('b'));
+  on[0].went('away'); await wait();
+  assert.deepEqual([on[0].stop.aborted, sees(r)], [true, ['b', 'goes', '', false]], 'nothing more is said of the first');
+  await r.her.keepDoor({ ...DOOR, address: 'https://other.example' });
+  assert.deepEqual([on[1].stop.aborted, sees(r)], [true, ['b', 'not', '', false]], 'it waits there for his touch');
+  r.her.see(r.her.now().sees!.it); on[2].went('kept'); await wait();
+  await r.her.keepDoor(DOOR);
+  assert.deepEqual(sees(r), [undefined, undefined, '', false]);
+});
+
+test('in See her other words come first: a camera that is off, that she heard nothing, and "One moment." to a written line while the picture is on its way; of a file only its name stays', async () => {
+  const { on, give } = road(), r = rig({ give });
+  await wait(); r.up(['talk', 'toss']);
+  r.her.see({ not: 'camera' });
+  assert.deepEqual(sees(r), [undefined, undefined, GIVES.not.camera, false]);
+  r.her.see(null);
+  assert.equal(r.her.now().note, '', 'he looks for another one');
+  r.her.see({ id: 'f', name: 'list.txt', load: { kind: 'file', body: 'bWFkZSB1cA==', mime: 'text/plain', name: 'list.txt' } });
+  r.her.draft('What is in it?');
+  assert.deepEqual([r.her.write('What is in it?'), r.her.now().note, r.her.now().draft, out(r)], [false, HOME.slow, 'What is in it?', []], 'his line would be there before it');
+  on[0].went('kept'); await wait();
+  assert.deepEqual([sees(r), r.her.now().sees?.it], [['f', 'has', SEE.has, false], { id: 'f', name: 'list.txt' }]);
+  r.her.touch('see'); await wait();
+  r.say({ type: 'state', state: 'listening' }); r.say({ type: 'error', code: 'empty' }); r.say({ type: 'state', state: 'idle' });
+  assert.deepEqual(sees(r), ['f', 'has', NOTES.N1, false]);
+  assert.equal(r.her.write('What is in it?'), true);
+  assert.deepEqual([r.her.now().his, r.her.now().note, on.length], ['What is in it?', '', 1], 'she has it: his line goes out alone');
+});
+
 test('an act of his goes to her side once, with its own number', async () => {
   const r = rig();
   r.her.act({ on: 'tent', does: 'yes' }); r.her.act({ on: 'tent', does: 'yes' });
@@ -473,6 +548,22 @@ test('her reminders come over her line to the notices of this phone, and she hea
   r.say(list); await wait(5); assert.deepEqual([set.size, said().at(-1)], [0, []]);
   r.drop(); await wait(5); assert.deepEqual([...set.keys()], ['r1'], 'her line is gone: nobody else tells him');
   await wait(550); r.up([]); await wait(5); assert.equal(set.size, 0, 'her server does not ring this way any more');
+});
+
+test('what she reminds him of stands on the glass as she said it last, also on a phone that rings nothing by itself; not any more once she does not name it, and another door knows nothing of it', async () => {
+  const r = rig(), all = [{ id: 'r1', at: Date.now() + 60_000, title: 'Her', body: 'The fern.' }], words = () => r.her.now().reminds.map((x) => x.body);
+  await wait(); r.up(['reminders']); assert.deepEqual(words(), []);
+  r.say({ type: 'reminders', all }); assert.deepEqual([words(), r.seen.at(-1)!.reminds.length], [['The fern.'], 1], 'and the screens hear of it');
+  r.drop(); assert.deepEqual(words(), ['The fern.'], 'her line is gone, his fern is not');
+  await wait(550); r.up([]); assert.deepEqual(words(), []);
+  r.say({ type: 'reminders', all }); assert.equal(await r.her.keepDoor({ ...DOOR, address: 'https://another.example' }), 'kept'); assert.deepEqual(words(), []);
+});
+
+test('her card on the lock screen lies there for as long as a talk is open, in his look, and hears that she speaks only once he has left the app', async () => {
+  const got: (string | CardPicture)[] = [], r = rig({ card: { look: () => 'peach', native: { may: () => true, begin: async (p) => { got.push(`laid ${p.look}`); return true; }, turn: (p) => { got.push(p); }, end: () => { got.push('gone'); } } } });
+  await wait(); r.up(); assert.deepEqual(got, []); r.her.touch(); await wait(5); r.say({ type: 'state', state: 'listening' }); r.say({ type: 'state', state: 'speaking' }); assert.deepEqual(got, ['laid peach']);
+  await wait(2050); r.her.front(false); const now = got.at(-1) as CardPicture; assert.ok(now.speaks && now.look === 'peach', JSON.stringify(got));
+  r.her.close(); assert.equal(got.at(-1), 'gone');
 });
 
 test('who thinks for her is asked and shown only where she names it: then under her name stands a sentence he can change, by home\'s word alone, and no touch on it goes to her day', async () => {
@@ -530,7 +621,7 @@ test('Teach says nothing that is not so: each line of what she can do hangs on a
   for (const l of TEACH.can[1]) assert.ok([...NAMED, ...TOOLS].includes(l.by), l.says);
   assert.deepEqual(TEACH.can[1].flatMap((l) => (TOOLS.includes(l.by) ? [l.by] : [])).sort(), [...TOOLS].sort());
   // before: her first end stood until `see`. She looks at a picture that he gives her since she takes one (`toss`); the place See is more than that
-  assert.deepEqual(TEACH.ends[1].map((l) => l.until), ['toss', 'holds', 'push', 'reminders', 'think'], 'and her hands work since they are named, before the place Make opens');
+  assert.deepEqual(TEACH.ends[1].map((l) => l.until), ['toss', 'holds', 'push', 'reminders', 'think'], 'and Make opens with what her hands made');
 });
 
 // a screen names a word, a hand and a measure; it types none

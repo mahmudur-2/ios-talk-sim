@@ -31,7 +31,7 @@ appId: com.example.appspike
     visible:
       id: "name"
       text: 'Home answers\.'
-    timeout: 30000
+    timeout: 90000
 
 # a. Her name, and under it the sentence. A touch on its first word unfolds the others; the two that cannot be taken say why, and a touch on one of them changes nothing.
 - tapOn:

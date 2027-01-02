@@ -6,10 +6,10 @@ import type { NeedToHer, Ring } from '../talk/needs.ts';
 import { makeLater } from './later.ts';
 
 const r = (id: string, at: number): Ring => ({ id, at, title: 'Her', body: `made-up ${id}` }), rest = () => new Promise((ok) => setTimeout(ok, 5));
-// says: what he answers when the iPhone asks him; may: he has answered with a yes already
-function phone({ says = true, may = true } = {}) {
+// says: what he answers when the iPhone asks him; may: he has answered with a yes already; sees: where the iPhone may show a notice at all
+function phone({ says = true, may = true, sees = true } = {}) {
   const set = new Map<string, number>(), shown: string[] = [], said: NeedToHer[] = [], waits: { ms: number; f: () => void }[] = []; let asked = 0, now = 0;
-  const native = { later: async (id: string, _t: string, _b: string, at: number) => { if (at <= now) return shown.includes(id); if (!may) { asked++; may = says; } if (!may) return false; set.set(id, at); return true; }, never: (ids: string[]) => { ids.forEach((id) => set.delete(id)); }, own: async () => ({ device: 'd1', may, waiting: [...set.keys()], shown: [...shown] }) };
+  const native = { later: async (id: string, _t: string, _b: string, at: number) => { if (at <= now) return shown.includes(id); if (!may) { asked++; may = says; } if (!may) return false; set.set(id, at); return true; }, never: (ids: string[]) => { ids.forEach((id) => set.delete(id)); }, own: async () => ({ device: 'd1', may, waiting: [...set.keys()], shown: sees ? [...shown] : [] }) };
   const clock = (ms: number, f: () => void) => { const w = { ms, f }; waits.push(w); return () => { const i = waits.indexOf(w); if (i >= 0) waits.splice(i, 1); }; };
   return { set, shown, said, waits, asked: () => asked, goes: (to: number) => { now = to; for (const [id, at] of set) if (at <= to) { set.delete(id); shown.push(id); } }, later: makeLater(native, (j) => said.push(j), clock, () => now) };
 }
@@ -45,6 +45,16 @@ test('its hour comes while they talk, and he hangs up before she gets to say it:
   p.later.talks(false, true); await rest(); assert.deepEqual([...p.set], [['b', 60 * MIN], ['a', 6 * MIN + 3_000]]); assert.deepEqual(p.said.at(-1), says(['a', 'b']));
   p.later.has(list); await rest(); assert.deepEqual([...p.set], [['b', 60 * MIN], ['a', 6 * MIN + 3_000]], 'the same list again moves nothing'); assert.deepEqual(p.said.at(-1), says(['a', 'b']));
   p.later.has([list[1]]); await rest(); assert.deepEqual([...p.set.keys()], ['b'], 'she has told him');
+});
+
+test('"again in ten minutes": one that has rung gets a new hour under its own id, is set anew, and does not stand among what he has seen', async () => {
+  const p = phone(); p.later.has([r('a', MIN)]); await rest(); p.goes(MIN); p.later.has([r('a', 10 * MIN), r('b', 20 * MIN)]); await rest();
+  assert.deepEqual([...p.set], [['a', 10 * MIN], ['b', 20 * MIN]]); assert.deepEqual(p.said.at(-1), says(['a', 'b'], []));
+});
+
+test('he allows notices and lets none of them show: one that she did not get to say is set once and not again and again', async () => {
+  const p = phone({ sees: false }); p.later.talks(true, true); p.later.has([r('a', MIN)]); await rest(); p.goes(2 * MIN); p.later.talks(false, true); await rest(); assert.deepEqual([...p.set], [['a', 2 * MIN + 3_000]]);
+  p.goes(2 * MIN + 5_000); p.waits.at(-1)!.f(); await rest(); assert.equal(p.set.size, 0); assert.equal(p.waits.length, 0, 'no further look');
 });
 
 test('one that rang before the talk, or that no notice was there for, does not ring when the talk ends', async () => {

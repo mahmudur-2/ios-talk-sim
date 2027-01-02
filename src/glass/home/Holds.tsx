@@ -34,12 +34,15 @@ export function Holds() {
   const back = () => { waits.current = null; setGone((g) => g.filter((x) => x !== undo)); setUndo(null); };
   useEffect(() => { if (!undo) return; const t = setTimeout(() => { tell.current(); setUndo(null); }, holds.undoMs); return () => clearTimeout(t); }, [undo]);
   useEffect(() => () => tell.current(), []);
+  const there = (id: string) => now.holds.things.some((x) => x.id === id);
+  useEffect(() => { setGone((g) => (g.every(there) ? g : g.filter(there))); }, [now.holds]);      // it has left: does she bring it again, it stands here again
 
   let n = 0;                                                               // the lines come one after another, from the top
   const comes = (node: ReactNode, key?: string) => <Comes key={key} n={n++}>{node}</Comes>;
   const here = (xs: readonly Thing[]) => xs.filter((x) => !gone.includes(x.id));
   const head = (text: string, away: boolean) => <Fold away={away}>{comes(<T as="label" accessibilityRole="header" style={n ? styles.head : styles.top}>{text}</T>)}</Fold>;
-  const thrown = (x: Thing, line: (calm: () => boolean) => ReactNode) => <Fold key={x.id} away={gone.includes(x.id)}><Throws away={gone.includes(x.id)} onGone={() => letGo(x.id)}>{(calm) => comes(line(calm))}</Throws></Fold>;
+  // what she is on right now is not thrown away: her hands go on, and it would stand here again in a moment. "Stop that" is a word to her
+  const thrown = (x: Thing, line: (calm: () => boolean) => ReactNode) => x.stands === 'now' || x.stands === 'waiting' ? comes(line(() => true), x.id) : <Fold key={x.id} away={gone.includes(x.id)}><Throws away={gone.includes(x.id)} onGone={() => letGo(x.id)}>{(calm) => comes(line(calm))}</Throws></Fold>;
   const lines = (xs: readonly Thing[], follows = false) => xs.map((x) => thrown(x, (calm) => <Line thing={x} calm={calm} top={follows || x.id !== here(xs)[0]?.id} />));
   const later = all ? ahead : ahead.slice(0, holds.reminders), more = ahead.length - later.length;
   return (

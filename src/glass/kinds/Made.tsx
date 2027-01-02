@@ -10,8 +10,8 @@ import { useGlass, useHer } from '../here.ts';
 import { thin } from '../light/paint.ts';
 import { Press, useLook } from '../look.tsx';
 import { Picture } from '../Picture.tsx';
-import { Words } from '../Words.tsx';
 import type { From } from './Itself.tsx';
+import { Paragraphs } from './Plain.tsx';
 
 export function Made({ thing: { title, open, body: { sight, says } }, opens }: { thing: ThingOf<'made'>; opens?: (from: From) => void }) {
   const l = useLook(), { her } = useHer(), { size } = useGlass(), at = useRef<ComponentRef<typeof View>>(null), wide = size.width - 2 * sheet.side, whole = Math.round(wide * sight.high), high = Math.min(whole, made.high), round = Math.min(l.shape.block, high / 4), file = open?.what === 'page' ? open.file : null;
@@ -28,7 +28,7 @@ export function Made({ thing: { title, open, body: { sight, says } }, opens }: {
   return (
     <View>
       {file && opens ? <Press testID="made" label={`${title}. ${THING.page}`} onPress={touched}>{picture}</Press> : picture}
-      {says ? <View style={{ marginTop: shows.under }}><Words testID="made-says" as="older" text={says} max={wide} left still /></View> : null}
+      {says ? <View style={{ marginTop: shows.under }}><Paragraphs as="older" text={says} max={wide} /></View> : null}
     </View>
   );
 }

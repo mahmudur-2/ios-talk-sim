@@ -11,7 +11,7 @@ import { HIGH } from '../talk/held-look.ts';
 import { makeHeldStub, THINGS } from '../talk/held-stub.ts';
 import type { Made } from '../talk/held-stub.ts';
 import { parseNeed } from '../talk/needs.ts';
-import { ANSWER_MS, fileOf, LATER_MS, makeHeld, MOST, thingsOf } from './held.ts';
+import { AGAIN_MS, ANSWER_MS, fileOf, LATER_MS, makeHeld, MOST, thingsOf } from './held.ts';
 import type { FileFetch } from './held.ts';
 import type { Door } from './shell.ts';
 
@@ -25,14 +25,14 @@ function rig(o: { told?: string; fetch?: FileFetch } = {}) {
   });
   side.watch((h) => seen.push(h));
   const list = (things: readonly unknown[]) => side.receive({ type: 'holds', things: [...things] }), hello = (...abilities: string[]) => side.receive({ type: 'hello', abilities });
-  const late = () => { for (const t of [...timers]) { timers.delete(t); t.f(); } }, x = (id: string) => side.now().things.find((t) => t.id === id);
+  const late = (ms?: number) => { for (const t of [...timers]) if (ms === undefined || t.ms === ms) { timers.delete(t); t.f(); } }, x = (id: string) => side.now().things.find((t) => t.id === id);
   let n = 0;
   return { side, sent, seen, at, hers, timers, list, hello, late, x, act: (on: string, does: string) => side.act({ on, does, n: ++n }), up: (things: readonly unknown[] = THINGS) => { hello('talk', 'holds'); list(things); }, answers: () => list(hers.act(sent.at(-1)!)) };
 }
 
 test('her list, whole: seven things in her order, each in the shape the screens draw, and the files know whose they are', () => {
   const all = thingsOf(THINGS), page = all.find((x) => x.id === 'H4')! as Extract<Thing, { kind: 'made' }>;
-  assert.deepEqual(all.map((x) => `${x.id} ${x.kind} ${x.stands}`), ['H7 plain now', 'H6 change ready', 'H5 plain failed', 'H4 made done', 'H3 plain done', 'H2 change done', 'H1 answer done']);
+  assert.deepEqual(all.map((x) => `${x.id} ${x.kind} ${x.stands}`), ['H7 plain now', 'H6 change yes', 'H5 plain failed', 'H4 made done', 'H3 plain done', 'H2 change done', 'H1 answer done']);
   assert.deepEqual([page.picture, page.body.sight, page.open], ['H4/look.jpg', { picture: 'H4/look.jpg', high: HIGH }, { file: 'H4/page.html', what: 'page' }]);
   assert.deepEqual(all[1].asks, { by: 'slide', words: 'Put it in' });
   assert.deepEqual([all[4].answers, all[5].result, all[5].receipt?.back, all[0].steps?.length], [[{ id: 'back', words: 'Put it back in' }], { says: 'It’s in.', undo: 'touch' }, 'touch', 2]);
@@ -98,7 +98,7 @@ test('the numbers go on over a new start of the app: her side remembers them, an
 test('a touch that did nothing says why, and can be made again; the reason is no mark of a later state', () => {
   const r = rig();
   r.up(); r.hers.no('It didn’t go in: the file is open in another program.'); r.act('H6', 'yes'); r.answers();
-  assert.deepEqual([r.x('H6')!.touch, r.x('H6')!.stands, !!r.x('H6')!.asks, r.x('H6')!.result?.says], ['not', 'ready', true, 'It didn’t go in: the file is open in another program.']);
+  assert.deepEqual([r.x('H6')!.touch, r.x('H6')!.stands, !!r.x('H6')!.asks, r.x('H6')!.result?.says], ['not', 'yes', true, 'It didn’t go in: the file is open in another program.']);
   r.act('H6', 'yes');
   assert.equal(r.x('H6')!.touch, 'sent');
   r.answers();
@@ -132,7 +132,9 @@ test('the line breaks after his touch: where the first list of the new line show
   r.act('H2', 'undo');
   assert.equal(r.sent.length, 1, 'nor does a new one go out between the two');
   r.list(THINGS);
-  assert.deepEqual([r.sent.length, r.sent[1], r.sent[2].on, r.x('H6')!.touch], [3, first, 'H2', 'sent']);
+  assert.deepEqual([r.sent.length, r.sent[1].on, r.x('H6')!.touch], [2, 'H2', 'sent'], 'what never went out goes out now; she may still be at work on the other one');
+  r.late(AGAIN_MS);
+  assert.deepEqual([r.sent.length, r.sent[2], r.x('H6')!.touch], [3, first, 'sent']);
   r.hers.act(first); r.list(r.hers.act(first));
   assert.deepEqual([r.hers.acts().length, r.x('H6')!.result?.says, r.x('H2')!.touch], [1, 'It’s in.', 'sent'], 'it counted once');
   // it was done before the line broke; or she has made another thing of it since, to which he never said yes

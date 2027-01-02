@@ -78,7 +78,7 @@ function Renewed({ of }: { of: Renews }) {
   return (
     <View>
       {is.id ? <T as="caption" testID="settings.renewed">{`${ABOUT.renewed}${when}. ${is.says ?? ''}`}</T> : null}
-      {is.on && is.next ? <T as="caption" testID="settings.renew-next">{ABOUT.renewNext}</T> : null}
+      {is.on && is.next ? <Words testID="settings.renew-next" as="caption" text={ABOUT.renewNext} max={size.words} left still /> : null}
       <View style={{ marginTop: page.quiet }}><Words testID="settings.renews" as="quiet" text={is.on ? ABOUT.renewsOn : ABOUT.renewsOff} max={size.words} left still onHandle={() => of.turn(!is.on)} /></View>
     </View>
   );

@@ -68,9 +68,11 @@ export function makeHeldStub(first: readonly Made[] = THINGS) {
   };
 }
 
-// the page of H4: as her side makes one, with everything in it. It loads nothing; its button shows that what runs in it runs. Its picture: held-look.ts
+// the page of H4: as her side makes one, with everything in it. It loads nothing; its button shows that what runs in it runs. Its picture: held-look.ts. Her side puts a lock before the first byte of every page, and the lock lets no script of a page
+// run in a browser where one of its doors is missing. So this one asks for the same doors, and its button answers only where a real page of hers would run
+const DOORS = `<script>(()=>{try{const get=(C,k)=>Object.getOwnPropertyDescriptor(C.prototype,k).get;trustedTypes.createPolicy('default',{createHTML:(s)=>s});for(const k of['destination','userInitiated','downloadRequest'])get(NavigateEvent,k);for(const k of['url','sameDocument'])get(NavigationDestination,k);navigation.addEventListener('navigate',()=>{})}catch{document.write('<meta http-equiv="Content-Security-Policy" content="script-src \\'none\\'">')}})()</script>`;
 const row = (name: string, left: string) => `<div class="r"><b>${name}</b><span class="n">${left}</span></div>`;
-export const PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Glaze stock</title><style>
+export const PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; require-trusted-types-for 'script'; trusted-types default">${DOORS}<meta name="viewport" content="width=device-width,initial-scale=1"><title>Glaze stock</title><style>
 :root{color-scheme:light dark;--t:#1c1b1f;--b:#faf8f5;--m:#6b6570;--l:#ddd6cf;--a:#b4532a}@media(prefers-color-scheme:dark){:root{--t:#f1eef4;--b:#151318;--m:#a39cab;--l:#332f38;--a:#f09a6b}}
 body{margin:0 auto;font:17px/1.5 system-ui;color:var(--t);background:var(--b);padding:28px 20px 60px;max-width:680px}h1{font-size:28px;line-height:1.2;margin:0 0 6px}.s{color:var(--m);margin:0 0 24px}
 .big{border-left:3px solid var(--a);padding:2px 0 2px 16px;margin:0 0 28px}.r{display:flex;justify-content:space-between;gap:16px;padding:12px 0;border-top:1px solid var(--l)}.n{color:var(--a);font-variant-numeric:tabular-nums}

@@ -3,8 +3,9 @@
 // - A broken thing is left out and never the whole list; a kind that is not read here is shown plainly. Her words are words: a bracket in them is no handle.
 // - His touch goes out once, under a number of its own, and the thing is marked until she has answered (touch: 'sent'). Her next list is the truth; but while a job of hers runs a new list comes every
 //   few seconds, so only one in which this very thing stands otherwise is the answer. None for ANSWER_MS: then it stands as she says, or home was not reached.
-// - A line that broke took a touch with it, perhaps. Where the first list on the new line shows the thing as he touched it, the same touch goes out again under the same number; where it stands otherwise
-//   that is the answer, or no longer what he saw when he said yes: nothing goes out. What he throws away is thrown away however it stands.
+// - A line that broke took a touch with it, perhaps. Where the first list on the new line shows the thing as he touched it, the same touch goes out again under the same number, but not before AGAIN_MS: her
+//   side knows a number only on the line it came by, and may still be at work on the first. Where it stands otherwise that is the answer, or no longer what he saw when he said yes: nothing goes out. What he
+//   throws away is thrown away however it stands.
 // - Home says one thing at a time: what waits for his yes, then what is finished and new to him. The words are hers, the two answers the app's.
 // - A file of a thing comes from her door with the two headers, once, and stays in memory: her door says no-store, so a picture drawn twice would else be fetched twice, also in the moment it grows.
 // On the phone's disk lies nothing of all this but the ids that Home has told him of (told).
@@ -19,7 +20,7 @@ import type { Clock } from '../talk/talk-line.ts';
 import { addressOk } from './shell.ts';
 import type { Door } from './shell.ts';
 
-export const MOST = 30, ANSWER_MS = 10_000, FILE_MS = 15_000, LATER_MS = 4 * 60 * 60_000;       // ANSWER_MS: her door gives her 8 s. LATER_MS: so long Home is quiet about what he put off
+export const MOST = 30, ANSWER_MS = 10_000, AGAIN_MS = 4_000, FILE_MS = 15_000, LATER_MS = 4 * 60 * 60_000;       // ANSWER_MS: her door gives her 8 s. LATER_MS: so long Home is quiet about what he put off
 
 // ---- her list, read
 const obj = (v: unknown) => (typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
@@ -60,12 +61,13 @@ function receiptOf(v: unknown): Receipt | undefined {
 function thingOf(v: unknown): Thing | null {
   const x = obj(v), id = typeof x?.id === 'string' && ID.test(x.id) ? x.id : '', title = text(x?.title), line = text(x?.line), stands = one(x?.stands, STANDS);
   if (!x || !id || !title || !line || !stands) return null;
-  const came = obj(x.came), b = obj(x.body) ?? {}, kind = one(x.kind, ['answer', 'change', 'made'] as const), body = kind && READ[kind](id, b), proof = obj(x.proof), says = text(proof?.says), result = obj(x.result), became = text(result?.says), opens = obj(x.open), what = one(opens?.what, ['page', 'file'] as const), file = named(id, opens?.file);
+  const came = obj(x.came), asks = askOf(x.asks), b = obj(x.body) ?? {}, kind = one(x.kind, ['answer', 'change', 'made'] as const), body = kind && READ[kind](id, b), proof = obj(x.proof), says = text(proof?.says), result = obj(x.result), became = text(result?.says), opens = obj(x.open), what = one(opens?.what, ['page', 'file'] as const), file = named(id, opens?.file);
   return {
-    id, stands, title, line, lives: one(x.lives, ['think', 'see', 'make', 'teach'] as const) ?? null, tint: five(x.tint) ?? 1, ...maybe('string', five(x.string)), ...maybe('project', text(x.project)),
+    id, stands: asks && stands === 'ready' ? 'yes' : stands, title, line,            // her side says that it is ready; on the glass what waits for his yes has a word of its own, and with it her signal
+    lives: one(x.lives, ['think', 'see', 'make', 'teach'] as const) ?? null, tint: five(x.tint) ?? 1, ...maybe('string', five(x.string)), ...maybe('project', text(x.project)),
     came: { how: one(came?.how, ['said', 'wrote', 'shared', 'showed'] as const) ?? 'said', when: text(came?.when) ?? '', words: text(came?.words) ?? '' },
     ...maybe('picture', named(id, x.picture)), ...maybe('open', file && what && { file, what }), ...maybe('called', text(x.called)), ...maybe('shelf', text(x.shelf)), ...(x.older === true ? { older: true as const } : {}),
-    ...maybe('proof', says && { says, more: texts(proof?.more) }), ...maybe('steps', texts(x.steps).length ? texts(x.steps) : undefined), ...maybe('asks', askOf(x.asks)), ...maybe('answers', answersOf(x.answers)),
+    ...maybe('proof', says && { says, more: texts(proof?.more) }), ...maybe('steps', texts(x.steps).length ? texts(x.steps) : undefined), ...maybe('asks', asks), ...maybe('answers', answersOf(x.answers)),
     ...maybe('result', became && { says: became, ...maybe('undo', one(result?.undo, BACK)) }), ...maybe('wonders', text(x.wonders)), ...maybe('receipt', receiptOf(x.receipt)), ...maybe('night', text(x.night)),
     ...(body ? { kind, body } : { kind: 'plain', body: { text: text(b.text) ?? '' } }),
   } as Thing;
@@ -78,7 +80,7 @@ export function thingsOf(list: readonly unknown[]): Thing[] {
 
 // ---- the side
 export type FileFetch = (url: string, init: { method: 'GET'; headers: Record<string, string> }) => Promise<{ ok: boolean; url?: string; text(): Promise<string>; arrayBuffer(): Promise<ArrayBuffer> }>;
-type Sent = { a: Act & { n: number }; was: string; heard: boolean; off?: () => void };           // was: how the thing stood then; heard: a list has come since
+type Sent = { a: Act & { n: number }; was: string; out: boolean; heard: boolean; off?: () => void };           // was: how the thing stood then; out: it has gone out on a line; heard: a list has come since
 const TO_HER: readonly string[] = ['yes', 'undo', 'back', 'gone'];
 // what of a thing his touch can change, and whether it still offers what he touched
 const how = (x: Thing | undefined) => JSON.stringify([x?.stands, x?.asks, x?.answers, x?.result]);
@@ -123,7 +125,7 @@ export function makeHeld(o: { door: () => Door | null; send: (j: NeedToHer) => b
     const { on, does, n } = s.a;
     s.off?.();
     s.heard = false;
-    if (!first) o.send({ type: 'act', n, on, does });                      // the line is closed, or its first list has not come: it goes out behind that one
+    if (!first && o.send({ type: 'act', n, on, does })) s.out = true;       // the line is closed, or its first list has not come: it goes out behind that one
     s.off = clock(ANSWER_MS, () => {
       if (does === 'gone' && !s.heard) return goes(s);                     // he has thrown it away, and it stays away until she says otherwise
       over(on);
@@ -142,7 +144,7 @@ export function makeHeld(o: { door: () => Door | null; send: (j: NeedToHer) => b
     }
     const again = first;
     first = false;
-    if (again) for (const s of sent.values()) goes(s);
+    if (again) for (const s of sent.values()) if (s.out) { s.off?.(); s.off = clock(AGAIN_MS, () => goes(s)); } else goes(s);
     for (const name of files.keys()) if (!things.some((x) => name.startsWith(`${x.id}/`))) files.delete(name);
     points(); changed();
   }
@@ -177,7 +179,7 @@ export function makeHeld(o: { door: () => Door | null; send: (j: NeedToHer) => b
       }
       if (on === 'home' || !TO_HER.includes(does)) return;
       over(on); marks.delete(on); tell(on);
-      const s: Sent = { a: { on, does, n: from + n }, was: how(x), heard: false };
+      const s: Sent = { a: { on, does, n: from + n }, was: how(x), out: false, heard: false };
       sent.set(on, s); goes(s); changed();
     },
     file(name) {

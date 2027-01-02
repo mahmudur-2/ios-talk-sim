@@ -123,9 +123,9 @@ test('motion tokens honour reduce-motion across all 8 themes (instant timings, n
 });
 
 // The rule is as it was: a colour is written in a list, never in a screen. Dec 27, 2026: two lists stand beside themes.ts, because her light
-// (bodies.ts) and the page's grounds (dress.ts) have colours that no theme token holds. For them the rule grew: it now covers the whole
+// (bodies.ts), the page's grounds (dress.ts) and her card on the lock screen (card.ts) have colours that no theme token holds. For them the rule grew: it now covers the whole
 // glass, every folder of it, and there also a colour that stands inside a longer text.
-const COLOUR_LISTS = ['themes.ts', 'bodies.ts', 'dress.ts'];
+const COLOUR_LISTS = ['themes.ts', 'bodies.ts', 'dress.ts', 'card.ts'];
 test('no invented colours: App.tsx and all UI/look/glass source files use only the colour lists in src/look', () => {
   const files = ['App.tsx'];
   for (const dir of ['src/ui', 'src/look', 'src/glass']) {

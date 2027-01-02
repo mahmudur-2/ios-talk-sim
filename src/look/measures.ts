@@ -90,6 +90,9 @@ export const asks = { pad: 20, foot: 6, gap: 8, most: 144, slide: 18, room: 56, 
 // a sentence he can change. under: the row of its states; caption, from: what stands under it; dims: while it can still be taken back; travels: ms for what changes its seat, where the look has a spring and the page is a browser
 export const line = { under: 10, words: 18, rows: 20, caption: 6, from: 6, goes: 14, dims: 0.4, travels: 360 } as const;
 export const think = { point: 6, pointGap: 12, says: 4, block: 18, why: 8, caption: 12, answers: 14, high: 40, pair: 10, handle: 22, settled: 10 } as const;   // the shelf and the guesses. high: her two answers
+// Make and Think, filled. apart, rows: between two pictures, beside and under each other; tall: no picture is taller, for a width of 1; under, when: its name, and the hour; few: a change
+// of no more letters than this stands there as its words; point: before what is alive, out in the margin; breathMs: so it breathes while she is on it
+export const work = { apart: 14, rows: 26, tall: 1.25, under: 10, when: 2, few: 44, says: 3, point: 8, pointGap: 9, breathMs: 2400 } as const;
 export const taught = { rules: 22, says: 6, next: 20, runs: 22, from: 8, picture: 236 } as const;   // the sheet of an ability, a connection, a limit
 export const minds = { apart: 14, caption: 290, under: 2, hand: 14, as: 6, wakes: 0.6, breathMs: 2400, sleeps: 0.4, wakingMs: 1500 } as const;   // the names she can take. hand: a line under them that has a handle stands so far off, or it takes the touches on the words over it; wakingMs: they stay so long when one is waking
 export const chapters = { top: 34, apart: 26, state: 4, lines: 14, sunk: 0.45, goneMs: 140 } as const;   // the page about her: her three sentences, and the lines of the one that is open
@@ -122,6 +125,8 @@ export const change = { under: 6, between: 14, apart: 12, mark: 0.22, high: 360 
 export const receipt = { block: 20, line: 6, who: 20, handle: 14, when: 76, step: 8 } as const;
 
 // See. sight: a picture with her light on its spot (dims: the rest of the picture keeps this much; off: the ring stands so far outside the part; point: her light on its way; restMs: before she
-// looks whether the sheet stands, and then after each askMs); shows: the place and what follows from a sight (column: a kept step; fact: a date or a sum)
+// looks whether the sheet stands, and then after each askMs); shows: the place and what follows from a sight (column: a kept step; fact: a date or a sum). large: what he shows her stands no higher than
+// this part of the screen; dims: it is no clearer than this until she has it; small: the ways once more, small beside her first line (the sign, the gap); file: a file stands there as a block (its edges);
+// lastsMs: so long it lies before her at home after she had it, and so long it stands there for him
 export const sight = { high: 300, dims: 0.62, off: 6, corners: 8, line: 2, band: 14, glow: 0.22, point: 8, opensMs: 320, restMs: 180, askMs: 50, tries: 40 } as const;
-export const shows = { row: 18, tile: [104, 138] as const, gap: 12, sign: 28, line: 1.7, caption: 8, under: 16, factGap: 10, fact: { fontSize: 22, lineHeight: 28 }, step: 12, column: 107, pairs: 18, means: 2 } as const;
+export const shows = { row: 18, tile: [104, 138] as const, gap: 12, sign: 28, line: 1.7, caption: 8, under: 16, factGap: 10, fact: { fontSize: 22, lineHeight: 28 }, step: 12, column: 107, pairs: 18, means: 2, large: 0.33, dims: 0.6, small: [22, 8] as const, file: [18, 22] as const, lastsMs: 10 * 60_000 } as const;

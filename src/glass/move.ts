@@ -21,6 +21,7 @@ export const word = (ahead: number, delay: number) => ({ animationName: { from: 
 export const turns = (from: string, to: string, delay: number) => ({ animationName: { from: { color: from }, to: { color: to } }, animationDuration: page.quickMs, animationDelay: delay, animationFillMode: both });
 // a sign that stands for as long as something goes on, and turns; where the phone asks for less movement it breathes
 const BREATH = { from: { opacity: 1 }, '50%': { opacity: page.last }, to: { opacity: 1 } }, ROUND = { from: { transform: [{ rotate: '0deg' }] }, to: { transform: [{ rotate: '360deg' }] } };
+export const breathes = (ms: number) => ({ animationName: BREATH, animationDuration: ms, animationIterationCount: 'infinite' as const, animationTimingFunction: 'ease-in-out' as const });
 export const spins = (ms: number, still: boolean) => ({ animationName: still ? BREATH : ROUND, animationDuration: still ? 2 * ms : ms, animationIterationCount: 'infinite' as const, animationTimingFunction: still ? ('ease-in-out' as const) : ('linear' as const) });
 // pages change with the bubble: the new one comes from the side it runs to, the old one goes the other way. No screen slides as a whole
 export const comes = (side: number, still: boolean) => ({ animationName: { from: { opacity: 0, transform: [{ translateX: still ? 0 : page.shift * side }] }, to: { opacity: 1, transform: [{ translateX: 0 }] } }, animationDuration: page.comesMs, animationFillMode: both });

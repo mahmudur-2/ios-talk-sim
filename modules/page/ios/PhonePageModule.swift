@@ -81,6 +81,10 @@ public final class PhonePageView: ExpoView, WKNavigationDelegate {
 
   public func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
     let scroll = web.scrollView
+    // from here on a page with no ground of its own stands on white, as in every browser. Until here nothing white flashes up before it
+    web.isOpaque = true
+    web.backgroundColor = nil
+    scroll.backgroundColor = nil
     if scroll.contentOffset.y <= 0 { scroll.contentOffset = CGPoint(x: 0, y: -scroll.contentInset.top) }
     onThere()
   }

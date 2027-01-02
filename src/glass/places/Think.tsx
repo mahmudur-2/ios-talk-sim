@@ -1,10 +1,11 @@
 // Think: what he said, asked and tried here, newest first, and under it her guesses and his. A place of its own for a full head: she listens
-// and does not answer between his sentences.
-import { useRef, useState } from 'react';
+// and does not answer between his sentences. As long as her side cannot do that (`think`), a hard question begins a talk like any other, and under it stands
+// what is really there: what she is on, what she reminds him of, and what she found out.
+import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 import type { Guess, Thing } from '../../contract/things.ts';
 import { list, page, press, think } from '../../look/measures.ts';
-import { FIRST_LINES, THOUGHTS } from '../../look/words.ts';
+import { FIRST_LINES, THOUGHTS, WORK } from '../../look/words.ts';
 import { useGlass, useHer } from '../here.ts';
 import { Bullet } from '../home/Bullet.tsx';
 import { Button, Press, T, useLook } from '../look.tsx';
@@ -14,8 +15,29 @@ import { Block } from './Block.tsx';
 import { Fold } from './Fold.tsx';
 import { List } from './List.tsx';
 import { Page } from './Page.tsx';
+import { Filled, Job, Row } from './Row.tsx';
+import { hourOf, thoughtOf } from './work.ts';
 
-export function Think() {
+export const Think = () => (useHer().now.can.includes('think') ? <Whole /> : <Today />);
+
+// the hour that a reminder has goes on while he reads: it is drawn anew when the next one is over, and each minute, so that tomorrow becomes today
+const MINUTE = 60_000;
+function Today() {
+  const { talk } = useGlass(), { now } = useHer(), [at, tick] = useState(Date.now), { on, ahead, found } = thoughtOf(now.holds.things, now.reminds, at), next = ahead.length ? Math.min(at + MINUTE, ...ahead.map((r) => r.at)) : 0;
+  const none = WORK.none[!now.can.includes('holds') ? 'ahead' : now.can.includes('reminders') ? 'both' : 'found'], parts = [on, ahead, found].map((x) => x.length > 0);
+  useEffect(() => { if (!next) return; const t = setTimeout(() => tick(Date.now()), Math.max(0, next - Date.now())); return () => clearTimeout(t); }, [at, next]);
+  return (
+    <Page id="think" first={WORK.hard} onFirst={() => talk()}>
+      <Filled id="think" some={parts.includes(true)} none={none}>
+        {parts[0] ? <List first label={WORK.now}>{on.map((x) => <Job key={x.id} thing={x} />)}</List> : null}
+        {parts[1] ? <List first={!parts[0]} label={WORK.ahead}>{ahead.map((r) => <Row key={r.id} testID={`ahead-${r.id}`} says={r.body}><T as="quiet">{hourOf(r.at, at)}</T></Row>)}</List> : null}
+        {parts[2] ? <List first={!parts[0] && !parts[1]} label={WORK.found}>{found.map((x) => <Job key={x.id} thing={x} />)}</List> : null}
+      </Filled>
+    </Page>
+  );
+}
+
+function Whole() {
   const { talk } = useGlass(), { now } = useHer(), [first, second] = FIRST_LINES.think, shelf = now.holds.things.filter((x) => x.lives === 'think' && x.shelf), { guesses = [] } = now.holds;
   return (
     <Page id="think" first={first} second={second} onFirst={() => talk('long')} onSecond={(n) => talk(n ? 'test' : 'explain')}>

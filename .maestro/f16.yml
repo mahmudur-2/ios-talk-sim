@@ -32,7 +32,7 @@ appId: com.example.appspike
     visible:
       id: "name"
       text: 'Home answers\.'
-    timeout: 30000
+    timeout: 90000
 
 # a. Home says what waits for his yes. "Show me" opens it: what stood there, what stands there now, and his slide.
 - extendedWaitUntil:

@@ -1,0 +1,77 @@
+# F20: her card on his lock screen and her light in the black pill at the top, while they talk (src/outside/card.ts, modules/card, plugins/card). He touches her, locks the phone, wakes it, and the card
+# lies there: her light is gathered. She answers, and light goes out of her to both edges. Then he is out of the app with the phone open, and her light stands in the pill. iOS draws all of it outside the
+# app, so nothing on it has a name that this tool could read: the pictures are for eyes, and what counts is that the talk goes on behind the locked screen and ends as always.
+# Made-up words only, given by the workflow with -e (STUB).
+appId: com.example.appspike
+---
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/reset"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "before F20: /reset answered 200"
+- launchApp:
+    stopApp: true
+    clearState: false
+    clearKeychain: false
+
+# a. A talk, and the phone is locked. He wakes it: the card lies there, and she listens.
+- tapOn:
+    id: "light"
+    waitToSettleTimeoutMs: 500
+- assertVisible:
+    id: "light"
+    text: "She listens"
+- takeScreenshot: talk
+- pressKey: Lock
+- pressKey: Home   # wake
+- takeScreenshot: card-listens
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/hear?answer=slow"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F20 a: her ear is open behind the locked screen"
+
+# b. She answers: light goes out of her.
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/go"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F20 b: she answers"
+- takeScreenshot: card-speaks-1
+- takeScreenshot: card-speaks-2
+- takeScreenshot: card-speaks-3
+- takeScreenshot: card-speaks-4
+
+# c. The phone is open and the app not in front: her light in the black pill.
+- pressKey: Home   # unlock
+- pressKey: Home
+- takeScreenshot: pill
+
+# d. Back in the app the talk is the same one, and End ends it.
+- launchApp:
+    stopApp: false
+    clearState: false
+    clearKeychain: false
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/counts"
+- assertTrue:
+    condition: "${output.j.lines == 1 && output.j.turns.length >= 1 && output.j.turns[0].stopped == false}"
+    label: "F20 d: one line all the time, and nothing stopped her"
+- tapOn:
+    id: "bar-end"
+    waitToSettleTimeoutMs: 500
+- assertVisible:
+    id: "light"
+    text: "She rests"

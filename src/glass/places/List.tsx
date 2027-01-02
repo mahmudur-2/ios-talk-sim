@@ -8,11 +8,12 @@ import { Press, T, useLook } from '../look.tsx';
 import { Words } from '../Words.tsx';
 import { twoOf } from './sentence.ts';
 
-export function List({ label, first, children }: { label: string; first?: boolean; children: ReactNode }) {
+// without a label its first line stands where the label would
+export function List({ label, first, children }: { label?: string; first?: boolean; children: ReactNode }) {
   const { c } = useLook();
   return (
-    <View style={{ marginTop: first ? 0 : list.head }}>
-      <T as="label" accessibilityRole="header">{label}</T>
+    <View style={{ marginTop: (first ? 0 : list.head) - (label ? 0 : list.pad) }}>
+      {label ? <T as="label" accessibilityRole="header">{label}</T> : null}
       {Children.toArray(children).map((x, i) => <View key={i} style={i ? { borderTopWidth: 1, borderColor: c.line } : null}>{x}</View>)}
     </View>
   );

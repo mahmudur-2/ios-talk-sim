@@ -14,6 +14,8 @@
 //     "name": "<the app's real name>", "bundleId": "<the real bundle id>",
 //     "zsign": "<zsign.exe>", "zsignSha256": "<its hash, from the log of the zsign-windows run>",
 //     "builds": "<the folder of kept builds, outside every repository>" }
+// "cardProfile", where there is one: Apple's profile for her card on the lock screen, the second signed part of the app (its id is the app's own with ".card" behind it). Without it the app is
+// signed and sent without that part: everything else is the same, and no card comes.
 // The second app has its own .local/device-next.json with its own "name", "bundleId" and "profile"; all else is the first one's. The lists of
 // what is kept and what was sent (kept.txt, sent.txt; kept-next.txt, sent-next.txt, beside the builds) are each app's own: no build of the second
 // app can be sent as the daily one, whatever is forgotten or mistyped, and "back" goes back in that app alone.
@@ -134,6 +136,13 @@ export function keep(run, gh = /** @type {(args: string[]) => any} */ ((args) =>
   console.log(`device: kept ${headSha.slice(0, 7)} (run ${run})`);
 }
 
+// What zsign is told. Its own release gives the one file of entitlements to every part it signs, and a part that claims the id of the app is refused by the iPhone: only the zsign that our workflow
+// builds with "two" in its version gives each part its own.
+export function signs({ key, profile, cardProfile = '', ent, bundleId, name, ipa, unsigned, zsign }, says = () => String(exec(zsign, ['-v'], { encoding: 'utf8' }))) {
+  if (cardProfile) { entitlements(cardProfile, `${bundleId}.card`); if (!/two/.test(says())) fail('this zsign cannot sign two parts: take the one of the newest zsign-windows run'); }
+  return ['-k', key, '-m', profile, ...(cardProfile ? ['-m', cardProfile] : ['-E']), '-e', ent, '-b', bundleId, '-n', name, '-o', ipa, unsigned];
+}
+
 async function send(which, next) {
   const cfg = config(['key', 'profile', 'name', 'bundleId', 'zsign', 'zsignSha256', 'builds'], next);
   const commit = pick(ledger(cfg.kept), ledger(cfg.sent), which);
@@ -145,8 +154,7 @@ async function send(which, next) {
     const ipa = path.join(tmp, 'signed.ipa');
     fs.writeFileSync(ent, entitlements(cfg.profile, cfg.bundleId));
     const unsigned = path.join(cfg.builds, commit, 'unsigned.ipa');
-    const args = ['-k', cfg.key, '-m', cfg.profile, '-e', ent, '-b', cfg.bundleId, '-n', cfg.name, '-o', ipa, unsigned];
-    exec(cfg.zsign, args, { stdio: 'inherit' });
+    exec(cfg.zsign, signs({ ...cfg, ent, ipa, unsigned }), { stdio: 'inherit' });
     const { version } = JSON.parse(fs.readFileSync(path.join(dir, 'app.json'), 'utf8')).expo;
     console.log(`device: ${commit.slice(0, 7)} signed`);
     await serve({ ipa, id: cfg.bundleId, name: cfg.name, version, onSent: () => fs.appendFileSync(cfg.sent, `${new Date().toISOString()} ${commit}\n`) });

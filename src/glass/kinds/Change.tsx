@@ -10,10 +10,10 @@ import { thin } from '../light/paint.ts';
 import { T, useLook } from '../look.tsx';
 import { Picture } from '../Picture.tsx';
 import { Block } from '../places/Block.tsx';
-import { Words } from '../Words.tsx';
 import { Bars } from './Answer.tsx';
 import { changedLines } from './changed.ts';
 import type { Parts } from './changed.ts';
+import { Paragraphs } from './Plain.tsx';
 
 export function Change({ thing: { title, tint, body: { text, rows, before, after } } }: { thing: ThingOf<'change'> }) {
   const wide = useGlass().size.width - 2 * sheet.side, { c } = useLook(), tall = 'picture' in before && 'picture' in after && before.high > 1 && after.high > 1, half = (wide - change.apart) / 2;
@@ -22,7 +22,7 @@ export function Change({ thing: { title, tint, body: { text, rows, before, after
   const one = (name: string, node: ReactNode, style?: object) => <View style={style}><T as="label" accessibilityRole="header" style={{ marginBottom: change.under }}>{name}</T>{node}</View>;
   return (
     <View>
-      {text ? <View style={{ marginBottom: thing.body }}><Words as="inside" text={text} max={wide} left still /></View> : null}
+      {text ? <View style={{ marginBottom: thing.body }}><Paragraphs as="inside" text={text} max={wide} /></View> : null}
       {rows ? <View style={{ marginBottom: thing.body }}><Bars rows={rows} tint={tint} /></View> : null}
       {was && is ? (
         <Block>{() => <View testID="change">{one(THING.before, drawn(before, wide, THING.before, was, true))}{one(THING.after, drawn(after, wide, THING.after, is), { marginTop: change.between, paddingTop: change.between, borderTopWidth: 1, borderColor: c.line })}</View>}</Block>

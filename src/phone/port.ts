@@ -8,9 +8,10 @@ import type { Renews } from '../renew/renew.ts';
 // ticks silent), the drop joins her seat, or the slide's knob goes home; his yes is taken
 export type Tick = 'tap' | 'soft' | 'yes';
 // something he hands her with his words: a picture or a file. id: its own for good, so a second try is the same thing to her; looks: its small picture, by name (glass/Picture.tsx); a file without
-// one shows its name; private: it stays on his own PC, and no model in the cloud sees it; load: what goes up to her (the mockup's things have none)
+// one shows its name; high: how high the picture is, for a width of 1 (See shows all of it); private: it stays on his own PC, and no model in the cloud sees it; load: what goes up to her (the
+// mockup's things have none)
 export type Load = { kind: 'picture' | 'file'; body: string; mime: string; name: string };
-export type Given = { id: string; name: string; looks?: string; private?: true; load?: Load };
+export type Given = { id: string; name: string; looks?: string; high?: number; private?: true; load?: Load };
 // he chose something and his phone could not give it: too big for her door, not to be opened, or the camera is off for the app. Her note says which (look/words.ts GIVES.not)
 export type NotGiven = { not: 'big' | 'unread' | 'camera' };
 export type Phone = {

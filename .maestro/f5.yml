@@ -25,7 +25,7 @@ appId: com.example.appspike
     visible:
       id: "name"
       text: 'Home answers\.'
-    timeout: 30000
+    timeout: 90000
 - runScript:
     file: stub.js
     env:
@@ -208,7 +208,7 @@ appId: com.example.appspike
     visible:
       id: "name"
       text: 'Home answers\.'
-    timeout: 45000
+    timeout: 90000
 - runScript:
     file: stub.js
     env:

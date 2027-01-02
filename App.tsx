@@ -5,6 +5,7 @@ import * as SecureStore from 'expo-secure-store';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { AppState, Dimensions, Image, Keyboard, Linking } from 'react-native';
+import PhoneCard from './modules/card/index.ts';
 import { PhoneLook } from './modules/look/index.ts';
 import PhoneMedia from './modules/media/index.ts';
 import PhoneOutside from './modules/outside/index.ts';
@@ -46,8 +47,8 @@ const connect: Connect = (url, protocols, headers) => new RNSocket(url, protocol
 const her = makeHer({
   name: herName(PhoneLook?.getName()),                   // the name under the app's icon: this repository is public and does not hold it
   keeps: { door: keychain(SecureStore), ...kept }, connect, sound: shareSound(makePhoneSound(PhoneSound)).port('talk'), outside: makePhoneOutside(PhoneOutside),
-  ...(PhonePush?.later ? { ringer: PhonePush } : {}),
-  mute: true, opens: OPENS.filter((a) => (a !== 'push' || mayRing(PhonePush)) && (a !== 'reminders' || !!PhonePush?.later)), front: AppState.currentState === 'active',   // where iOS does not let this build ring it stays closed: nothing asks him, and Teach goes on saying that she cannot yet
+  ...(PhonePush?.later ? { ringer: PhonePush } : {}), ...(PhoneCard ? { card: { native: PhoneCard, look: () => looks.read().id } } : {}),
+  mute: true, opens: OPENS.filter((a) => (a !== 'push' || mayRing(PhonePush)) && (a !== 'reminders' || !!PhonePush?.later) && (a !== 'toss' || !!PhoneMedia?.pick)), front: AppState.currentState === 'active',   // where iOS does not let this build ring it stays closed: nothing asks him, and Teach goes on saying that she cannot yet. The same with See on a phone that has no picker
 });
 rings(her, { port: makePhonePush(PhonePush), store: pushKeychain(SecureStore) });
 const renews = makeRenew(PhoneRenew, { door: her.theDoor, talks: () => her.now().open });

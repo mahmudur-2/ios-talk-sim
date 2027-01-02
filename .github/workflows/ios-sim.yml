@@ -137,6 +137,13 @@ jobs:
             if [ -f "$p" ]; then plutil -replace restrictedBool.allowPasswordAutoFill.value -bool NO "$p" && echo "AutoFill off: $f" || echo "AutoFill not changed: $f"
             else echo "AutoFill: no $f"; fi
           done
+          # Apple's push service has no account on these machines and tries again without a breath, up to 6,000 lines of log a second from the first minute to the last: beside it one start of the app
+          # took 40 s on Jan 2, and a flow was red for that alone. No flow needs it: her reminders are the phone's own notices. It judges nothing; where it will not stop, the flows run beside it as before.
+          loud() { echo "the simulator's log, lines in 5 s: $(xcrun simctl spawn "$udid" log stream --timeout 5s --style compact 2>/dev/null | wc -l)"; }
+          loud
+          xcrun simctl spawn "$udid" launchctl disable system/com.apple.apsd || true
+          xcrun simctl spawn "$udid" launchctl bootout system/com.apple.apsd && echo "push service: stopped" || echo "push service: still there"
+          sleep 2; loud
           xcrun simctl install booted "$APP_PATH"
           # The app is started with the microphone allowed: no prompt when a talk opens the phone's sound.
           xcrun simctl privacy booted grant microphone "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP_PATH/Info.plist")"
@@ -231,6 +238,18 @@ jobs:
           echo "sound-files: $n"
           [ "$n" = 0 ]
 
+      # F21 is new: her reminders ask for notices, so it comes after F17, which wants a phone that was never asked. A flow like the others once it was green here
+      - name: F21, Make and Think filled with what is there, a try that does not count yet
+        if: ${{ !cancelled() && env.DOOR == 'kept' && matrix.part == 1 }}
+        continue-on-error: true
+        timeout-minutes: 8
+        env:
+          MAESTRO_DRIVER_STARTUP_TIMEOUT: 120000
+          MAESTRO_CLI_NO_ANALYTICS: 1
+        run: |
+          . "$RUNNER_TEMP/flow.sh"
+          flow f21 f21
+
       # F16 is new, and where its slide begins is worked out and not measured: a try of its own, and a flow like the others once it was green here
       - name: F16, her made things, a try that does not count yet
         if: ${{ !cancelled() && env.DOOR == 'kept' && matrix.part == 2 }}
@@ -242,6 +261,30 @@ jobs:
         run: |
           . "$RUNNER_TEMP/flow.sh"
           flow f16 f16
+
+      # F20 is new, and what it shows iOS draws outside the app: the pictures are for eyes. A flow like the others once it was green here
+      - name: F20, her card on the lock screen, a try that does not count yet
+        if: ${{ !cancelled() && env.DOOR == 'kept' && matrix.part == 3 }}
+        continue-on-error: true
+        timeout-minutes: 8
+        env:
+          MAESTRO_DRIVER_STARTUP_TIMEOUT: 120000
+          MAESTRO_CLI_NO_ANALYTICS: 1
+        run: |
+          . "$RUNNER_TEMP/flow.sh"
+          flow f20 f20
+
+      # F19 is new. A flow like the others once it was green here
+      - name: F19, the place See, a try that does not count yet
+        if: ${{ !cancelled() && env.DOOR == 'kept' && matrix.part == 4 }}
+        continue-on-error: true
+        timeout-minutes: 8
+        env:
+          MAESTRO_DRIVER_STARTUP_TIMEOUT: 120000
+          MAESTRO_CLI_NO_ANALYTICS: 1
+        run: |
+          . "$RUNNER_TEMP/flow.sh"
+          flow f19 f19
 
       # F10 is a try: the pull in the middle of a sheet runs on an iPhone's own scrolling, and no other check has that. It comes after every flow that counts, it has
       # two tries, and it can make this run neither red nor longer than the minutes it is given here.
@@ -351,7 +394,7 @@ jobs:
           if-no-files-found: ignore
 
       # the tool writes them into the folder takeScreenshot of that flow; those of a red flow lie in its own folder, above
-      - name: Keep the pictures that a green flow took of the glass (F8, F11 to F18)
+      - name: Keep the pictures that a green flow took of the glass (F8, F11 to F19)
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -366,7 +409,7 @@ jobs:
           # Apple's tools write the App Intents of the app's own target into one Metadata.appintents folder of the .app.
           # Each check prints a line "intent-list ok: ..." or "intent-list FAIL: ..." (then exit 1); the last line is "intent-list: PASS".
           [ -n "$APP_PATH" ] || { echo "intent-list FAIL: no app was built"; exit 1; }
-          dirs=$(find "$APP_PATH" -type d -iname 'Metadata.appintents')
+          dirs=$(find "$APP_PATH" -type d -iname 'Metadata.appintents' -not -path '*/PlugIns/*')   # her card's part has its own, if any
           n=$(printf '%s\n' "$dirs" | grep -c . || true)
           [ "$n" = 1 ] || { echo "intent-list FAIL: $n Metadata.appintents folders"; printf '%s\n' "$dirs"; exit 1; }
           echo "intent-list ok: 1 Metadata.appintents folder: ${dirs#"$APP_PATH"/}"

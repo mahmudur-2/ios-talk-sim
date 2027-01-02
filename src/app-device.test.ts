@@ -8,7 +8,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { config, entitlements, keep, pick, serve } from '../app-device.mjs';
+import { config, entitlements, keep, pick, serve, signs } from '../app-device.mjs';
 
 const A = 'a'.repeat(40), B = 'b'.repeat(40), B2 = 'b1'.padEnd(40, '0'), C = 'c'.repeat(40);
 const TEAM = 'MADEUP0000', ID = 'com.example.madeup';
@@ -135,6 +135,13 @@ test('the player test names no value twice: Swift refuses that', () => {
   const names = [...fs.readFileSync(path.join(import.meta.dirname, '..', 'modules', 'sound', 'test', 'main.swift'), 'utf8').matchAll(/^(?:let|var|func|(?:final )?class|struct) (\w+)/gm)].map((m) => m[1]);
   assert.ok(names.length > 20);
   assert.deepEqual(names.filter((n, i) => names.indexOf(n) !== i), []);
+});
+
+test('what zsign is told: without a profile for her card its part is left out; with one both parts are signed, and only by the zsign that gives each its own', () => {
+  const o = { key: 'k', profile: 'p', ent: 'e', bundleId: ID, name: 'N', ipa: 'o', unsigned: 'u', zsign: 'z' }, card = profile({ app: `${TEAM}.${ID}.card` });
+  assert.deepEqual(signs(o, () => assert.fail('not asked')), ['-k', 'k', '-m', 'p', '-E', '-e', 'e', '-b', ID, '-n', 'N', '-o', 'o', 'u']);
+  assert.deepEqual(signs({ ...o, cardProfile: card }, () => 'version: 1.1.3-two').slice(2, 7), ['-m', 'p', '-m', card, '-e']);
+  assert.throws(() => signs({ ...o, cardProfile: card }, () => 'version: 1.1.3'), /cannot sign two parts/); assert.throws(() => signs({ ...o, cardProfile: profile() }, () => '1.1.3-two'), /not for the bundle id/);
 });
 
 // a profile as Apple gives it: a plain plist inside a signed envelope (here made-up bytes around it)

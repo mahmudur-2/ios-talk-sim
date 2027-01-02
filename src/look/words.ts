@@ -37,15 +37,10 @@ export const FIRST_LINES = {
 
 // A place that is not open yet: what she cannot do, what opens it, and what she says once on the day it opens
 export const CLOSED = {
-  think: ['I can’t take a long talk yet.', 'It opens when nothing you say can get lost on the way home.', 'I can take a long talk now. Say all of it.'],
+  think: ['I can’t show you what I find out yet.', 'It opens when home can bring it to your phone.', 'What I find out for you stands here now.'],
   see: ['I can’t look yet.', 'It opens when home can take a picture from you.', 'I can look now. Show me something.'],
-  make: ['I can’t make things yet.', 'It opens when I have hands at home.', 'I have hands now. Tell me what should exist.'],
+  make: ['I can’t show you my work here yet.', 'Say on Home what should exist, and I make it on your PC.', 'I have hands now. Tell me what should exist.'],
 } as const;
-// Make, while it is closed but her hands work already
-export const MAKE_MEANWHILE = ['I can’t show my work in here yet.', 'Tell me on Home what should exist. What I made waits there: pull up.'] as const;
-
-// See, while it is closed but she takes a picture with his words already: "I can’t look yet" would not be true any more
-export const SEE_MEANWHILE = ['I can’t look from here yet.', 'Give it to me on Home: touch the pen, then the plus.'] as const;
 
 // Teach, as long as her side has no hands and no doors: what she can do, and where she ends. by: the ability she names, or the tool in her
 // code, that makes the sentence true. shows: only while that place is closed
@@ -65,11 +60,17 @@ export const TEACH = {
   ]],
   ends: ['WHERE I END', [
     { says: 'I can’t look at a picture or a file yet. A road for them at home opens that.', until: 'toss' },
-    { says: 'I can’t make or change things yet. Hands at home open that.', until: 'holds' },
+    { says: 'What I make and change on your PC, I can’t show you here yet.', until: 'holds' },
     { says: 'I can’t bring you news on a locked phone yet. A door at home opens that.', until: 'push' },
     { says: 'I can’t ring you yet. Until then I tell you a reminder at your next word.', until: 'reminders' },
     { says: 'I can’t take a long talk yet. It opens when nothing you say can get lost on the way home.', until: 'think' },
   ]],
+} as const;
+
+// Make and Think, filled with what is really there (glass/places/work.ts). hard: how Think begins for as long as she cannot take a long talk; none: nothing is there yet
+export const WORK = {
+  hard: '[Ask me something hard.]', now: 'Now', ahead: 'Ahead', found: 'Found out', tomorrow: 'Tomorrow',
+  none: { make: 'What I make for you stands here.', found: 'What I find out for you stands here.', ahead: 'What I remind you of stands here.', both: 'What I find out for you stands here, and what I remind you of.' },
 } as const;
 
 // Think and Teach, once her side opens them
@@ -170,5 +171,5 @@ export const THINKS = {
   says: 'As [who], at [how much] effort.', today: 'For today.', stays: 'Until you change it.', back: 'Back to usual', until: 'until',
   not: { asleep: 'That one sleeps right now.', no: 'That didn’t go through. I think as before.', away: 'I can’t reach home to change that.' },
 } as const;
-// See: the three ways in, and where he is in a guide
-export const SEE = { newest: 'Your newest screenshot', shots: 'Screenshots', camera: 'Camera', photos: 'Photos', step: ['Step', 'of'] } as const;
+// See: the ways in, her word once she has what he shows her, what a touch does on one that did not get there, and where he is in a guide
+export const SEE = { newest: 'Your newest screenshot', shots: 'Screenshots', camera: 'Camera', photos: 'Photos', file: 'File', has: 'I have it. Ask me.', again: 'Send it again', step: ['Step', 'of'] } as const;

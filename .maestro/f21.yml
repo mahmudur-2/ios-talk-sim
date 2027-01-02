@@ -1,0 +1,151 @@
+# F21: the places Make and Think, filled with what is really there. Her side names `holds` and `reminders`, and neither `make` nor `think`: both places open with that. Think shows what she is on, what she
+# reminds him of with its hour as people say it, and what she found out; an answer opens at a touch. Make shows the page she made as its picture and the change that waits for his yes; he gives it from
+# there, and the line says so at once. Its pictures stay with the run.
+# Made-up values only, given by the workflow with -e (STUB).
+# A line of a place it touches by the words themselves: they are hers, and no part of the app is named after them. The phone reads a line aloud as one sentence: its name, then what stands under it.
+appId: com.example.appspike
+---
+# before each flow: /reset, and a new start of the app (data and Keychain kept). Here her side names it before the app's line opens
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/reset"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "before F21: /reset answered 200"
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/holds?on=1"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "before F21: /holds?on=1 answered 200"
+- launchApp:
+    stopApp: true
+    clearState: false
+    clearKeychain: false
+- extendedWaitUntil:
+    visible:
+      id: "name"
+      text: 'Home answers\.'
+    timeout: 90000
+
+# a. Think, before she reminds him of anything: what she is on, and what she found out. Then a reminder is ahead (25 hours: tomorrow, and in the last hour of a day the day after): it stands there at
+# once, while he looks. An iPhone that was never asked about notices asks now; the answer is of no matter here.
+- tapOn:
+    id: "bar-think"
+    waitToSettleTimeoutMs: 500
+- extendedWaitUntil:
+    visible:
+      text: 'Go through the whole shop and tell\. Counting which of the open points are really done\.'
+    timeout: 8000
+- assertVisible:
+    text: 'Ask me something hard\.'
+- takeScreenshot: think
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/remind?in=90000&says=Water%20the%20fern."
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F21 a: one reminder is ahead"
+- tapOn:
+    text: "Allow"
+    optional: true
+    waitToSettleTimeoutMs: 500
+- extendedWaitUntil:
+    visible:
+      text: 'Water the fern\.'
+    timeout: 8000
+- assertVisible:
+    text: '(Tomorrow|[A-Z][a-z]+day), \d+:\d\d (AM|PM)'
+- takeScreenshot: think-ahead
+
+# b. What she found out opens at a touch, and its sheet goes down by its head.
+- tapOn:
+    text: 'The November kiln bill\. You fired eleven times.*'
+    waitToSettleTimeoutMs: 500
+- extendedWaitUntil:
+    visible:
+      id: "title"
+      text: 'The November kiln bill'
+    timeout: 8000
+- takeScreenshot: answer
+- swipe:
+    start: 50%, 20%
+    end: 50%, 85%
+    waitToSettleTimeoutMs: 500
+
+# c. Make: the change that waits for his yes, with her signal, and the page as its picture.
+- tapOn:
+    id: "bar-make"
+    waitToSettleTimeoutMs: 500
+- extendedWaitUntil:
+    visible:
+      text: 'Glaze stock\..*'
+    timeout: 8000
+- assertVisible:
+    text: 'What should exist\?'
+- assertVisible:
+    text: 'A typo in the header\..*It waits for your yes\.'
+- takeScreenshot: make
+- tapOn:
+    text: 'Glaze stock\..*'
+    waitToSettleTimeoutMs: 500
+- extendedWaitUntil:
+    visible:
+      id: "made"
+    timeout: 8000
+- takeScreenshot: page-in-its-sheet
+- swipe:
+    start: 50%, 20%
+    end: 50%, 85%
+    waitToSettleTimeoutMs: 500
+
+# d. His yes, given from here: the change is in, and its line does not wait any more. (88 %: as in F16; the picture before it gives the sheet the time to rest.)
+- tapOn:
+    text: 'A typo in the header\..*It waits for your yes\.'
+    waitToSettleTimeoutMs: 500
+- assertVisible:
+    id: "title"
+    text: "A typo in the header"
+- assertVisible:
+    text: 'February classes'
+- takeScreenshot: change
+- swipe:
+    start: 14%, 88%
+    end: 95%, 88%
+    waitToSettleTimeoutMs: 500
+- extendedWaitUntil:
+    visible:
+      id: "thing-result"
+      text: 'It’s in\..*'
+    timeout: 8000
+- swipe:
+    start: 50%, 20%
+    end: 50%, 85%
+    waitToSettleTimeoutMs: 500
+- assertNotVisible:
+    text: '.*It waits for your yes\.'
+- assertVisible:
+    text: 'Glaze stock\..*'
+- takeScreenshot: make-after
+
+# e. A hard question begins a talk like any other.
+- tapOn:
+    id: "bar-think"
+    waitToSettleTimeoutMs: 500
+- tapOn:
+    text: 'Ask me something hard\.'
+    waitToSettleTimeoutMs: 500
+- extendedWaitUntil:
+    visible:
+      id: "bar-end"
+    timeout: 8000
+- takeScreenshot: she-listens-in-think
+- tapOn:
+    id: "bar-end"
+    waitToSettleTimeoutMs: 500

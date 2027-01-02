@@ -1,7 +1,8 @@
 name: zsign-windows
 
 # The signing tool for this PC (unit B8): zsign, built here from its pinned commit on a free Windows runner, as its
-# own release job builds it (windows-2022, Visual Studio 2022, build/windows/vs2022/zsign.sln). One change: zsign's
+# own release job builds it (windows-2022, Visual Studio 2022, build/windows/vs2022/zsign.sln). Two changes: one line of its own, so that
+# each signed part of an app gets its own entitlements; and zsign's
 # tree carries prebuilt OpenSSL libraries, and OpenSSL is the part that reads his key and signs, so they are replaced
 # by OpenSSL built from its source by vcpkg. The log prints the hash of zsign.exe; the PC runs the file of this run
 # only when its hash equals that line. No key, no secret, no repository checkout.
@@ -28,7 +29,7 @@ jobs:
         shell: bash
     env:
       ZSIGN_COMMIT: 9299685bab7ef99827e06e5dfda93af747386590 # zsign v1.1.3, MIT
-      ZSIGN_VERSION: 1.1.3
+      ZSIGN_VERSION: 1.1.3-two   # two: our one change, below
     steps:
       - name: Fetch zsign at its pinned commit
         run: |
@@ -37,6 +38,9 @@ jobs:
           git -C "$src" fetch -q --depth 1 https://github.com/zhlynn/zsign.git "$ZSIGN_COMMIT"
           git -C "$src" checkout -q FETCH_HEAD
           [ "$(git -C "$src" rev-parse HEAD)" = "$ZSIGN_COMMIT" ] || { echo "zsign-windows FAIL: zsign commit"; exit 1; }
+          # One line of it changes: the entitlements that are given with -e are those of the app. A second part, which comes with a profile of its own, gets what stands in that profile
+          perl -0pi -e 's/(zsaList\.back\(\)\.Init\(strCertFile, strPKeyFile, provFile, )strEntitleFile/$1(&provFile == &arrProvFiles.front() ? strEntitleFile : string())/' "$src/src/zsign.cpp"
+          [ "$(grep -c 'arrProvFiles.front() ? strEntitleFile : string()' "$src/src/zsign.cpp")" = 1 ] || { echo "zsign-windows FAIL: the one line of zsign is not where it was"; exit 1; }
           echo "SRC=$src" >> "$GITHUB_ENV"
           echo "zsign-windows: zsign at $ZSIGN_COMMIT"
 

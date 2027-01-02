@@ -11,13 +11,14 @@ import { thin } from '../light/paint.ts';
 import { T, useLook } from '../look.tsx';
 import { run } from '../move.ts';
 import { Words } from '../Words.tsx';
+import { Paragraphs } from './Plain.tsx';
 
 export function Answer({ thing: x }: { thing: ThingOf<'answer'> }) {
   const { size, phone } = useGlass(), { text, rows, copies } = x.body, [copied, setCopied] = useState(false);
   useEffect(() => { if (!copied) return; const t = setTimeout(() => setCopied(false), talked.copiedMs); return () => clearTimeout(t); }, [copied]);
   return (
     <View>
-      <Words as="inside" text={text} max={size.width - 2 * sheet.side} left still />
+      <Paragraphs as="inside" text={text} max={size.width - 2 * sheet.side} />
       {rows ? <Bars rows={rows} tint={x.tint} /> : null}
       {copies ? <View style={{ marginTop: thing.body }}><Words testID="answer-copy" as="quiet" text={copied ? TALKED.copied : `[${TALKED.copy}]`} max={size.words} left still onHandle={copied ? undefined : () => { phone.copy(`${x.title}\n${text}`); setCopied(true); }} /></View> : null}
     </View>

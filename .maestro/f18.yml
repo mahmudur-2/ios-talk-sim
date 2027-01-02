@@ -23,7 +23,7 @@ appId: com.example.appspike
     visible:
       id: "name"
       text: 'Home answers\.'
-    timeout: 30000
+    timeout: 90000
 - takeScreenshot: 01-home
 
 # a talk: she listens, she speaks

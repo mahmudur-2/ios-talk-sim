@@ -14,6 +14,7 @@ const SAYS_MS = 60_000, LONG_MS = 12 * 3_600_000, SOON_MS = 3_000;           // 
 
 export function makeLater(native: NativeLater, send: (j: NeedToHer) => void, clock: Clock = realClock, now: () => number = Date.now): Later {
   let all: readonly Ring[] | null = null, next = false, talk = false, hers = false, began = Infinity, works = false, offs: (() => void)[] = [], rang = () => {};
+  const late = new Set<string>();                                            // what rang after its hour, by id and hour: once, also where he lets nothing of it show
   // her word takes over from the notices whose minute comes while they talk
   const says = () => { offs.forEach((off) => off()); offs = !hers ? [] : (all ?? []).filter((r) => r.at > now() && r.at - now() < LONG_MS).map((r) => clock(Math.max(0, r.at - SAYS_MS - now()), () => native.never([r.id]))); };
   async function goes() {
@@ -24,13 +25,14 @@ export function makeLater(native: NativeLater, send: (j: NeedToHer) => void, clo
       next = false;
       try {
         const own = await native.own(), gone = own.waiting.filter((id) => !list.some((r) => r.id === id));
-        Object.assign(has, { device: own.device, shown: own.shown });
+        Object.assign(has, { device: own.device, shown: own.shown.filter((id) => !list.some((r) => r.id === id && r.at > now())) });      // one that has rung and has a new hour is ahead of him again
         if (gone.length) native.never(gone);
         for (const r of list) {
           const ahead = r.at - now();
           if (ahead <= 0 && (own.waiting.includes(r.id) || own.shown.includes(r.id))) { rings.push(r.id); continue; }      // it has rung, or does so in this moment
           if (hers && ahead <= SAYS_MS || talk && !own.may) continue;
-          const at = ahead > 0 || r.at < began ? r.at : now() + SOON_MS;
+          const once = `${r.id} ${r.at}`, at = ahead > 0 || r.at < began || late.has(once) ? r.at : now() + SOON_MS;
+          if (at !== r.at) late.add(once);
           if (await native.later(r.id, r.title, r.body, at)) { rings.push(r.id); if (at > now()) soon = Math.min(soon, at); }
         }
       } catch { /* the phone did not take them: she rings him the other way */ }

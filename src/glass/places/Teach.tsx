@@ -5,6 +5,7 @@ import Animated from 'react-native-reanimated';
 import { page } from '../../look/measures.ts';
 import { FIRST_LINES, TAUGHT, TEACH } from '../../look/words.ts';
 import type { Teach as Taught } from '../../contract/things.ts';
+import { silent } from '../her.ts';
 import { useGlass, useHer } from '../here.ts';
 import { appear } from '../move.ts';
 import { Line, List } from './List.tsx';
@@ -28,13 +29,13 @@ function Whole({ teach }: { teach: Taught }) {
 }
 
 // everything she can do today she does in a talk: when she does not name the talk, there is none of it. Both lists come as one, once it is known what she can,
-// and anew in one fade when home answers later: nothing that he reads is pushed away under his eyes
+// and anew in one fade when home answers later: nothing that he reads is pushed away under his eyes. While home is silent neither of them is known. What he can show her leads to the place where he does it
 function Today() {
-  const { now } = useHer(), { talk } = useGlass(), [first] = FIRST_LINES.teach, { can, ends } = teachOf(now.can), is = can.length ? 'both' : now.unsure.includes('talk') ? 'waits' : 'ends', [was] = useState(is);
+  const { now } = useHer(), { talk, go } = useGlass(), [first] = FIRST_LINES.teach, { can, ends } = teachOf(now.can), is = can.length ? 'both' : now.unsure.includes('talk') ? 'waits' : 'ends', [was] = useState(is);
   return (
-    <Page id="teach" first={first}>
-      {is === 'waits' ? null : <Animated.View key={is} style={is === was ? null : appear(page.comesMs)}>
-        {can.length ? <List first label={TEACH.can[0]}>{can.map((x) => <Line key={x.says} says={x.says} testID={`can-${x.by}`} onPress={() => talk()} />)}</List> : null}
+    <Page id="teach" first={first} second={is === 'ends' ? silent(now) : null}>
+      {is === 'waits' || silent(now) ? null : <Animated.View key={is} style={is === was ? null : appear(page.comesMs)}>
+        {can.length ? <List first label={TEACH.can[0]}>{can.map((x) => <Line key={x.says} says={x.says} testID={`can-${x.by}`} onPress={() => { if (x.by === 'toss') go('see'); else talk(); }} />)}</List> : null}
         <List first={!can.length} label={TEACH.ends[0]}>{ends.map((x) => <Line key={x.says} says={x.says} testID={`ends-${x.until}`} />)}</List>
       </Animated.View>}
     </Page>

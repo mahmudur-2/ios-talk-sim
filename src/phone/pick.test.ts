@@ -4,9 +4,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { NativeGives, Picked } from '../../modules/media/index.ts';
+import { bytesToBase64 } from '../jobs/base64.ts';
 import { TOSS_MAX_BYTES } from '../jobs/toss.ts';
 import { GIVES } from '../look/words.ts';
-import { makePick, MOST_BYTES, takes } from './pick.ts';
+import { highOf, makePick, MOST_BYTES, takes } from './pick.ts';
 
 const from = (comes: Picked | Error) => { const asked: Parameters<NativeGives['pick']>[] = []; return { asked, pick: makePick({ pick: async (...a) => { asked.push(a); if (comes instanceof Error) throw comes; return comes; } })! }; };
 
@@ -22,6 +23,15 @@ test('a picture stands in his line as a small one, and goes up whole; a file sho
     { id: 'k1', name: GIVES.photo, looks: 'data:image/jpeg;base64,c21hbGw=', load: { kind: 'picture', body: 'd2hvbGU=', mime: 'image/jpeg', name: 'kiln.jpg' } });
   assert.deepEqual(await from({ canceled: false, id: 'k2', kind: 'file', base64: 'd2hvbGU=', mime: 'text/plain', name: 'list.txt' }).pick('file'),
     { id: 'k2', name: 'list.txt', load: { kind: 'file', body: 'd2hvbGU=', mime: 'text/plain', name: 'list.txt' } });
+});
+
+// the first bytes of a made-up JPEG: what a phone writes before the part that says how large the picture is (its name, its colours, its tables), then that part, then the picture itself
+const jpeg = (high: number, wide: number, is = 0xc0) => { const part = (what: number, ...bytes: number[]) => [0xff, what, 0, bytes.length + 2, ...bytes], two = (n: number) => [n >> 8, n & 255]; return bytesToBase64(Uint8Array.from([0xff, 0xd8, ...part(0xe0, ...Array(14).fill(0)), ...part(0xe2, ...Array(200).fill(0xff)), ...part(0xdb, ...Array(65).fill(9)), ...part(0xc4, ...Array(29).fill(1)), ...part(is, 8, ...two(high), ...two(wide), 3), 0xff, 0xda, ...Array(40).fill(7)])); };
+test('a picture says how high it is, so that See can show all of it; a file and a picture that does not say it are as before', async () => {
+  assert.deepEqual([highOf(jpeg(1568, 1176)), highOf(jpeg(882, 1568)), highOf(jpeg(1200, 1200, 0xc2))], [1568 / 1176, 882 / 1568, 1]);
+  for (const odd of ['', 'd2hvbGU=', jpeg(0, 0), jpeg(1568, 1176).slice(0, 320)]) assert.equal(highOf(odd), undefined);
+  const high = async (kind: 'picture' | 'file') => { const it = await from({ canceled: false, id: 'k3', kind, base64: jpeg(1568, 1176), mime: 'image/jpeg', name: 'kiln.jpg' }).pick('photo'); return it && 'high' in it ? it.high : 'none'; };
+  assert.deepEqual([await high('picture'), await high('file')], [1568 / 1176, 'none']);
 });
 
 test('what the phone could not give says why, and never throws into the glass', async () => {

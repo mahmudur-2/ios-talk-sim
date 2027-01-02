@@ -86,6 +86,9 @@ jobs:
           git -C "$src" fetch -q --depth 1 https://github.com/zhlynn/zsign.git "$ZSIGN_COMMIT"
           git -C "$src" checkout -q FETCH_HEAD
           [ "$(git -C "$src" rev-parse HEAD)" = "$ZSIGN_COMMIT" ] || { echo "device-dry FAIL: zsign commit"; exit 1; }
+          # One line of it changes: the entitlements that are given with -e are those of the app. A second part, which comes with a profile of its own, gets what stands in that profile
+          perl -0pi -e 's/(zsaList\.back\(\)\.Init\(strCertFile, strPKeyFile, provFile, )strEntitleFile/$1(&provFile == &arrProvFiles.front() ? strEntitleFile : string())/' "$src/src/zsign.cpp"
+          [ "$(grep -c 'arrProvFiles.front() ? strEntitleFile : string()' "$src/src/zsign.cpp")" = 1 ] || { echo "device-dry FAIL: the one line of zsign is not where it was"; exit 1; }
           PKG_CONFIG_PATH="$(brew --prefix openssl@3)/lib/pkgconfig" make -C "$src/build/macos" clean all
           echo "ZSIGN=$src/bin/zsign" >> "$GITHUB_ENV"
           echo "device-dry: zsign built at $ZSIGN_COMMIT: $("$src/bin/zsign" -v 2>&1 | head -1)"
@@ -152,7 +155,7 @@ jobs:
       - name: Sign with the throwaway key, with the new id and name
         run: |
           cd "$RUNNER_TEMP/dry"
-          "$ZSIGN" -k dry.p12 -p "$DRY_PASS" -m dry.mobileprovision -e ent.plist -b "$DRY_ID" -n "$DRY_NAME" \
+          "$ZSIGN" -k dry.p12 -p "$DRY_PASS" -m dry.mobileprovision -E -e ent.plist -b "$DRY_ID" -n "$DRY_NAME" \
             -o signed.ipa "$RUNNER_TEMP/unsigned.ipa"
           [ -s signed.ipa ] || { echo "device-dry FAIL: no signed.ipa"; exit 1; }
           echo "device-dry: signed with the throwaway key: signed.ipa $(stat -f %z signed.ipa) bytes"
@@ -227,8 +230,43 @@ jobs:
           echo "device-dry: send's entitlements: the keychain group narrowed to $DRY_TEAM.$DRY_ID"
           # zsign with send's arguments. With a bare key zsign takes the certificate from the profile, then chains it only to
           # Apple's own intermediates (zsign src/openssl.cpp at the pinned commit): a throwaway CA must stop it at the chain.
-          out=$("$ZSIGN" -k leaf.key -m dry.mobileprovision -e send-ent.plist -b "$DRY_ID" -n "$DRY_NAME" -o send.ipa "$RUNNER_TEMP/unsigned.ipa" 2>&1 || true)
+          out=$("$ZSIGN" -k leaf.key -m dry.mobileprovision -E -e send-ent.plist -b "$DRY_ID" -n "$DRY_NAME" -o send.ipa "$RUNNER_TEMP/unsigned.ipa" 2>&1 || true)
           echo "$out" | tail -n 20
           grep -qF "Can't find paired certificate" <<< "$out" && fail "the bare key found no certificate of its own in the profile"
           grep -qF "Unknown issuer hash" <<< "$out" || fail "zsign did not stop at the chain of the throwaway CA"
           echo "device-dry: send's form: the bare key found its certificate in the profile; zsign stops at the chain, as it must for a certificate that Apple did not issue"
+
+      - name: Without a profile for her card on the lock screen, the second signed part is left out and the app is whole
+        run: |
+          cd "$RUNNER_TEMP/dry"
+          fail() { echo "device-dry FAIL: $1"; exit 1; }
+          opened() { rm -rf "$1" && mkdir "$1" && (cd "$1" && unzip -q "$2"); }
+          opened plain "$RUNNER_TEMP/unsigned.ipa"; [ -n "$(find plain/Payload -type d -name '*.appex' -print -quit)" ] || fail "the build holds no second part"
+          opened one "$PWD/signed.ipa"; [ -z "$(find one/Payload -type d -name '*.appex' -print -quit)" ] || fail "the second part is there, and nothing signs it"
+          app=$(echo one/Payload/*.app); codesign --verify --deep --strict --verbose=2 "$app" > part.txt 2>&1 || true
+          grep -qxF "$app: valid on disk" part.txt || { cat part.txt; fail "without its second part the app is not valid"; }
+          echo "device-dry: no profile for the card: the app is signed without it"
+
+      # only for the day when he has Apple's profile for it: no build waits for this step
+      - name: Her card on the lock screen with a profile of its own, a try that does not count
+        continue-on-error: true
+        run: |
+          cd "$RUNNER_TEMP/dry"
+          fail() { echo "device-dry FAIL: $1"; exit 1; }
+          O="$(brew --prefix openssl@3)/bin/openssl"
+          part() { find "$1/Payload" -type d -name '*.appex' -print -quit; }
+          opened() { rm -rf "$1" && mkdir "$1" && (cd "$1" && unzip -q "$2"); }
+          ents() { codesign -d --entitlements - --xml "$1" 2>/dev/null | plutil -convert xml1 -o - -; }
+          whole() { codesign --verify --deep --strict --verbose=2 "$1" > part.txt 2>&1 || true; grep -qxF "$1: valid on disk" part.txt || { cat part.txt; fail "$2"; }; }
+          # each part has its own id, its own profile and its own entitlements
+          sed "s|<string>$DRY_TEAM.$DRY_ID</string>|<string>$DRY_TEAM.$DRY_ID.card</string>|" profile.plist > card.plist
+          "$O" cms -sign -signer leaf.crt -inkey leaf.key -nodetach -binary -outform DER -in card.plist -out card.mobileprovision
+          "$ZSIGN" -k dry.p12 -p "$DRY_PASS" -m dry.mobileprovision -m card.mobileprovision -e ent.plist -b "$DRY_ID" -n "$DRY_NAME" -o two.ipa "$RUNNER_TEMP/unsigned.ipa"
+          opened two "$PWD/two.ipa"; app=$(echo two/Payload/*.app); card=$(part two); [ -n "$card" ] || fail "the second part is gone"
+          whole "$app" "with both parts the app is not valid"
+          [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$card/Info.plist")" = "$DRY_ID.card" ] || fail "the id of the second part"
+          ents "$card" | grep -qF "<string>$DRY_TEAM.$DRY_ID.card</string>" || fail "the second part does not claim its own id"
+          ents "$app" | grep -qF "<string>$DRY_TEAM.$DRY_ID</string>" || fail "the app does not claim its own id"
+          cmp -s "$card/embedded.mobileprovision" card.mobileprovision || fail "the second part carries another profile"
+          cmp -s "$app/embedded.mobileprovision" dry.mobileprovision || fail "the app carries another profile"
+          echo "device-dry: two profiles: each part has its own id, profile and entitlements"

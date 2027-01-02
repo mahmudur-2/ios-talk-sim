@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useReducer, useRef } from 'react';
 import { talked } from '../../look/measures.ts';
 import type { Where } from '../../look/places.ts';
+import { GIVES, NOTES, SEE } from '../../look/words.ts';
 import type { Now } from '../her.ts';
 
 export type Answer = { key: number; lines: readonly string[] };
@@ -27,14 +28,17 @@ export const shown = (x: Exchange | null, home: boolean, open: boolean) => x !==
 export const stands = (x: Exchange | null, note: string) => x !== null && (says(x) || note !== '');
 
 // From one moment to the next. A talk that ends takes its words with it, and so does a step to another place, unless it ended with a note (then what was said stays above it until his next
-// touch). What he wrote, and her answer, stay for a while after the keyboard is gone: he closed it to read. So long, and no longer, does a note keep them where she has something for him
+// touch). What he wrote, and her answer, stay for a while after the keyboard is gone: he closed it to read. So long, and no longer, does a note keep them where she has something for him.
+// In See her word about what he shows her stands there without a talk too, from the moment she says it
+const OF_IT: readonly string[] = [SEE.has, ...Object.values(GIVES.not), NOTES.N18];
 type Moment = Pick<Now, 'his' | 'her' | 'open' | 'state' | 'note'>;
 export type Followed = { x: Exchange | null; on: boolean; wrote: boolean; now: Moment | null; at: Where; writing: boolean };
 export const NOTHING: Followed = { x: null, on: false, wrote: false, now: null, at: 'home', writing: false };
 export function next(was: Followed, now: Moment, at: Where, writing: boolean): Followed {
   if (was.now === now && was.at === at && was.writing === writing) return was;
   const on = now.open || writing || now.state !== 'idle', wrote = on ? !now.open : was.wrote;
-  const x = on || was.on ? follows(was.x ?? begins(now.her), now) : was.x;  // her last words and the end of the talk may come in one moment
+  const ofIt = at === 'see' && was.at === at && now.note !== was.now?.note && OF_IT.includes(now.note);
+  const x = on || was.on ? follows(was.x ?? begins(now.her), now) : was.x ?? (ofIt ? begins(now.her) : null);  // her last words and the end of the talk may come in one moment
   return { x: !on && (!(wrote || now.note) || was.at !== at) ? null : x, on, wrote, now, at, writing };
 }
 
