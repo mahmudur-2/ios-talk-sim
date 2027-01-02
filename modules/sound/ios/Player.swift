@@ -9,7 +9,8 @@
 //   the generation of its piece, and a halt makes every older one stale: nothing halted gets `ended`.
 // - pause() and resume(): silent where she is, and on from there (Apple: the player's sample time does not advance while it is
 //   paused). A piece given meanwhile waits too: nothing but resume() or halt() ends a pause, dropAll() neither.
-// - A piece that cannot be played gets `dropped`, with its why.
+// - A piece that cannot be played gets `dropped`, with its why. moved: nothing is wrong with the piece, its engine stopped or went away under it: JavaScript keeps it and
+//   gives it again once the sound stands (src/sound/phone.ts). Apple calls the handlers of what waits also when the engine stops by itself: none of that counts as ended.
 // Every method runs on `queue`; every handler of Apple's comes back to it (a player is never stopped inside Apple's handler).
 import AVFoundation
 
@@ -27,7 +28,7 @@ struct Manner {
 
 final class Player {
   var ended: (PieceKey) -> Void = { _ in }
-  var dropped: (PieceKey, String) -> Void = { _, _ in }
+  var dropped: (_ key: PieceKey, _ why: String, _ moved: Bool) -> Void = { _, _, _ in }
 
   private let engine: AVAudioEngine
   private let queue: DispatchQueue
@@ -50,13 +51,13 @@ final class Player {
 
   // Behind the pieces that wait. pcm: 16-bit mono little-endian samples at `rate`.
   func play(_ key: PieceKey, rate: Double, pcm: Data) {
-    guard engine.isRunning else { return dropped(key, "the sound engine is not running") }
+    guard engine.isRunning else { return dropped(key, "the sound engine is not running", true) }
     guard (8000.0...192_000.0).contains(rate), pcm.count >= 2, pcm.count % 2 == 0,
       let piece = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1) else {
-      return dropped(key, "not 16-bit mono sound at a usable rate: \(pcm.count) bytes at \(rate) Hz")
+      return dropped(key, "not 16-bit mono sound at a usable rate: \(pcm.count) bytes at \(rate) Hz", false)
     }
     if rate != format.sampleRate {
-      guard waiting.isEmpty else { return dropped(key, "\(rate) Hz while a piece at \(format.sampleRate) Hz plays") }
+      guard waiting.isEmpty else { return dropped(key, "\(rate) Hz while a piece at \(format.sampleRate) Hz plays", false) }
       node.stop()
       engine.disconnectNodeOutput(node)
       engine.connect(node, to: engine.mainMixerNode, format: piece)   // Apple: reconnect only upstream of a mixer (this is)
@@ -64,7 +65,7 @@ final class Player {
     }
     let frames = AVAudioFrameCount(pcm.count / 2)
     guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames), let out = buffer.floatChannelData?[0] else {
-      return dropped(key, "no buffer for \(frames) samples")
+      return dropped(key, "no buffer for \(frames) samples", false)
     }
     buffer.frameLength = frames
     pcm.withUnsafeBytes { raw in
@@ -80,8 +81,7 @@ final class Player {
     }
     if !node.isPlaying && !paused {
       guard engine.isRunning else {   // the engine stopped since the check above: play() would stop the whole app
-        waiting.removeAll { $0 == key }
-        return dropped(key, "the sound engine is not running")
+        return dropAll("the sound engine is not running")
       }
       node.play()
     }
@@ -121,18 +121,20 @@ final class Player {
     node.play()
   }
 
-  // The engine stopped by itself (the phone's sound changed its way): every piece that waits is dropped.
+  // The engine stopped, or is about to go (the phone's sound changed its way): every piece that waits goes back, in order.
   func dropAll(_ why: String) {
     let lost = waiting, silent = paused
     halt()
     paused = silent                      // she was silent for him: the pieces that come next wait for resume() or halt() too
-    lost.forEach { dropped($0, why) }
+    lost.forEach { dropped($0, why, true) }
   }
 
   // Apple's handlers can reach `queue` in any order (they come from its own threads). The pieces play in a row on one node,
   // so the end of a piece is also the end of every piece before it: those end first, in order; their own handlers find nothing.
   private func finished(_ key: PieceKey, _ generation: Int) {
-    guard generation == self.generation, let i = waiting.firstIndex(of: key) else { return }
+    guard generation == self.generation else { return }
+    guard engine.isRunning else { return dropAll("the sound engine stopped") }
+    guard let i = waiting.firstIndex(of: key) else { return }
     let done = waiting[...i]
     waiting.removeFirst(i + 1)
     done.forEach { ended($0) }

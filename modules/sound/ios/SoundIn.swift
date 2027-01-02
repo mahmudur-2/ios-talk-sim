@@ -28,15 +28,10 @@ final class FirstSound {
   }
 }
 
-// Where her voice would come out of a new engine. again: it must be the earbuds and their music link did not come (the road phone), so another
-// road is tried; lost: it came out of the earbuds before, and they are gone, so she must not sound at all. was: before the move, "" at the
-// opening; now: the way out once the session is active. Both as PhoneSoundModule.out names them.
-enum WayOut { case go, again, lost }
-func wayOut(phone: Bool, buds: Bool, was: String, now: String) -> WayOut {
-  if now == "earbuds" { return .go }
-  if phone && buds { return .again }
-  return was == "earbuds" ? .lost : .go
-}
+// Whether a new engine may play her voice where it would come out now. Only the road phone is particular: it is there to have her in the earbuds over their music link, and
+// where that did not come, another road is tried. Else she sounds wherever the phone's sound goes, also when the earbuds went away during the change: he hears her go on.
+// now: the way out once the session is active, as PhoneSoundModule.out names it.
+func mayPlay(phone: Bool, buds: Bool, now: String) -> Bool { now == "earbuds" || !(phone && buds) }
 
 // The first channel alone, as a new buffer of `mono` (the same rate, 32-bit float, one channel); nil: it has no such sound.
 func firstChannel(_ buffer: AVAudioPCMBuffer, _ mono: AVAudioFormat) -> AVAudioPCMBuffer? {

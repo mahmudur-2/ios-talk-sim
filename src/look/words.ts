@@ -97,7 +97,7 @@ export const NOTES = {
   N1: 'I heard nothing. Touch me and try again.', N2: 'I’m still answering.', N3: 'My ears aren’t ready. Try again.', N4: 'My voice didn’t come through. My words are here.',
   N5: 'I have no room to answer right now. Try again in a while.', N6: 'I couldn’t answer that. Ask again.', N7: 'The line to home dropped. I’m opening it again.',
   N8: 'A call or another app took the sound. Touch me to go on.', N9: 'The microphone is off for me. [Turn it on in the iPhone’s Settings.]', N10: 'The phone’s sound didn’t start. Touch me and try again.',
-  N11: 'The line to home dropped. Touch me again.', N12: 'I heard nothing more, so I stopped listening.', N13: 'Your earbuds went away. Touch me to go on.', N14: 'I didn’t get the end of that. Say or write the rest again.',
+  N11: 'The line to home dropped. Touch me again.', N12: 'I heard nothing more, so I stopped listening.', N13: 'Something else has the sound. I go on when it’s free.', N14: 'I didn’t get the end of that. Say or write the rest again.',
   N15: 'That’s too long to send while we talk. End the talk, then send it.', N16: 'The line to home is closed. Your words are still here: send them again in a moment.',
   N17: 'My door at home didn’t open. Check your internet, then [my address] behind my name.', N18: 'My door at home refused this phone. Check [the two parts of the key] behind my name.',
   N19: 'The line to home dropped. Send it again.',

@@ -86,7 +86,7 @@ final class Rig {
       player = Player(engine: engine, queue: queue, rate: rate)
     }
     try engine.start()
-    if let player = player { player.dropped = { [unowned self] _, why in self.trouble = "the player dropped a piece: \(why)" } }
+    if let player = player { player.dropped = { [unowned self] _, why, _ in self.trouble = "the player dropped a piece: \(why)" } }
   }
 
   // The pieces that are due now.

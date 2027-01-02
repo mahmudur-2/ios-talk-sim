@@ -16,7 +16,7 @@ import type { ToHer } from '../talk/lines.ts';
 import { FIRST_WAIT_MS } from '../talk/talk-line.ts';
 import type { Clock, Connect, LineSocket, Piece } from '../talk/talk-line.ts';
 import { makeTalkGate } from './boot.ts';
-import { FIRST_VIEW, N1, N10, N11, N12, N13, N14, N15, N16, N17, N18, N19, N2, N3, N4, N5, N6, N7, N8, N9, makeTalk, oldSound } from './talk.ts';
+import { FAILS, FIRST_VIEW, N1, N10, N11, N12, N13, N14, N15, N16, N17, N18, N19, N2, N3, N4, N5, N6, N7, N8, N9, makeTalk, oldSound } from './talk.ts';
 import type { View } from './talk.ts';
 
 const DOOR = { address: 'https://door.example', clientId: 'made-up-id.access', clientSecret: 'made-up-secret' };
@@ -322,8 +322,11 @@ test('a written line that crosses the end of her listening goes out on the next 
   room.m.send('how is\n the kiln'); room.her({ type: 'heard', text: 'and now the weather' }); room.her({ type: 'state', state: 'thinking' });
   assert.deepEqual([room.view().his, room.view().note, back.splice(0)], ['and now the weather', N2, ['how is\n the kiln']]);
   const ears = rig({ restore: (x) => back.push(x) }); await begin(ears);
-  ears.m.send('and the glaze'); crosses(ears, 'ears');
-  assert.deepEqual([ears.m.isVoiceOpen(), ears.view().note, ears.view().his, back], [false, N3, '', ['and the glaze']]);
+  ears.m.send('and the glaze'); crosses(ears, 'ears');                       // her ears failed: the talk goes on, and his line with it
+  assert.deepEqual([ears.m.isVoiceOpen(), ears.view().note, ears.view().his, back], [true, N3, 'and the glaze', []]);
+  const full = rig({ restore: (x) => back.push(x) }); await begin(full);
+  full.m.send('and the glaze'); crosses(full, 'plan_limit');
+  assert.deepEqual([full.m.isVoiceOpen(), full.view().note, full.view().his, back], [false, N5, '', ['and the glaze']]);
 });
 
 // before: she heard on while he wrote, over a line that has no End; his silence closed nothing for five minutes then, and ten seconds after he had folded the line it did
@@ -499,14 +502,23 @@ test('T5 her sound: each piece goes to the player as it comes, in order; the cue
   assert.deepEqual([r.played(), r.view().state], [[1, 2], 'idle']);
 });
 
-test('T5 a piece that cannot be played is dropped: its sentence is never reported; the turn goes on', async () => {
+// before: its sentence was never reported, and her side waited a minute for the word
+test('T5 a piece that cannot be played: the turn goes on, and its sentence is reported when its turn comes, never before the one he still hears', async () => {
   const r = rig();
   await begin(r);
   const [a, b, c] = answer(r, S1, S2, 'A third one.');
   r.snd.emit({ type: 'dropped', turn: b.turn, id: b.id, seq: b.seq, why: 'made-up' });
-  r.ended(a); r.ended(c);
+  assert.deepEqual(r.played(), [], 'she is still at the first');
+  r.ended(a);
+  assert.deepEqual(r.played(), [1, 2]);
+  r.ended(c);
   r.her({ type: 'done' });
-  assert.deepEqual([r.played(), r.starts()], [[1, 3], 2], 'none for sentence 2; the next turn starts');
+  assert.deepEqual([r.played(), r.starts(), r.m.isVoiceOpen()], [[1, 2, 3], 2, true]);
+  const first = rig();
+  await begin(first);
+  const [x] = answer(first, S1); first.her({ type: 'done' });
+  first.snd.emit({ type: 'dropped', turn: x.turn, id: x.id, seq: x.seq, why: 'made-up' });
+  assert.deepEqual([first.played(), first.starts()], [[1], 2], 'nothing of her answer could be played: his next turn comes all the same');
 });
 
 test('T6 her done and her last sound played: the next start goes out by itself, with out read again; not while her sound plays', async () => {
@@ -622,17 +634,48 @@ test('T8 End in her answer, then Talk before her done: N2 while her old answer s
   assert.deepEqual([b.view().note, b.snd.did.at(-1), b.starts()], [N2, 'close', 1], 'no done in 30 s');
 });
 
-test('T9 her errors in plain words: each closes the talk with its note and no stop; no start follows', async () => {
-  for (const [code, note] of [['empty', N1], ['ears', N3], ['voice', N4], ['plan_limit', N5], ['brain', N6], ['zzz', N6]]) {
+test('T9 his quiet and no room in her plan close the talk with their note and no stop; no start follows', async () => {
+  for (const [code, note] of [['empty', N1], ['plan_limit', N5]]) {
     const r = rig();
     await begin(r);
-    if (code === 'voice') { r.m.send('how is the kiln'); r.her({ type: 'state', state: 'thinking' }); r.her({ type: 'sentence', id: 1, text: S1, filler: false }); }
     r.her({ type: 'error', code });
     r.her({ type: 'state', state: 'idle' });
     r.tick(60_000);
     assert.deepEqual([r.view().state, r.view().note, r.snd.did.at(-1), r.sent().some((j) => j.type === 'stop'), r.starts()], ['idle', note, 'close', false, 1], code);
-    if (code === 'voice') assert.deepEqual(r.view().her, [S1], 'her words stay');
   }
+});
+
+// before: each of these ended the call, and he had to begin anew
+test('T9 a turn of hers that went wrong ends no talk: its note stands until she has heard him again, and she listens again by herself', async () => {
+  for (const [code, note] of [['ears', N3], ['voice', N4], ['brain', N6], ['zzz', N6]]) {
+    const r = rig();
+    await begin(r);
+    if (code === 'voice') { r.her({ type: 'heard', text: 'how is the kiln' }); r.her({ type: 'state', state: 'thinking' }); r.her({ type: 'sentence', id: 1, text: S1, filler: false }); }
+    r.her({ type: 'error', code });
+    r.her({ type: 'state', state: 'idle' });
+    assert.deepEqual([r.m.isVoiceOpen(), r.view().note, r.snd.did.includes('close'), r.sent().some((j) => j.type === 'stop'), r.starts()], [true, note, false, false, 1], code);
+    if (code === 'voice') assert.deepEqual(r.view().her, [S1], 'her words stay');
+    r.tick(FIRST_WAIT_MS);
+    assert.equal(r.starts(), 2, code);
+    r.listen(); r.frames(2);
+    assert.deepEqual([r.view().state, r.view().note, r.last().bins.length], ['listening', note, 2], `${code}: he sees what happened while she hears him`);
+    r.her({ type: 'heard', text: 'how is the kiln' });
+    assert.equal(r.view().note, '', code);
+  }
+});
+
+test(`T9 ${FAILS} turns in a row that went wrong close the talk with their note; an answer between them counts anew; what was missed goes with the talk`, async () => {
+  const r = rig();
+  await begin(r);
+  const wrong = () => { r.her({ type: 'error', code: 'brain' }); r.her({ type: 'state', state: 'idle' }); };
+  for (let i = 1; i < FAILS; i++) { wrong(); r.tick(2_000); r.listen(); }
+  const [p] = answer(r, S1); r.her({ type: 'done' }); r.ended(p); r.listen();
+  for (let i = 1; i < FAILS; i++) { wrong(); assert.equal(r.m.isVoiceOpen(), true); r.tick(2_000); r.listen(); }
+  const n = r.starts();
+  wrong(); r.tick(60_000);
+  assert.deepEqual([r.m.isVoiceOpen(), r.view().note, r.snd.did.at(-1), r.starts()], [false, N6, 'close', n]);
+  await r.m.talk(); r.listen();
+  assert.equal(r.view().note, '');
 });
 
 test('T9 empty in a later turn: N12, the quiet close', async () => {
@@ -695,17 +738,20 @@ test('T11 a the dead line, on the clock given from outside: 5 s after a start wi
   assert.equal(r.view().note, '');
 });
 
-test('T11 b the line closes in her answer: her sound halts, nothing of the cut turn is reported, N7; it opens again by the growing wait and the start goes out again', async () => {
+// before: her voice broke off in the word she was at
+test('T11 b the line closes in her answer: what is here of it plays to its end, nothing of the cut turn is reported, N7; it opens again by the growing wait, and the start goes out when she is done', async () => {
   const r = rig();
   await begin(r);
   const [a, b] = answer(r, S1, S2);
   r.drop();
-  assert.deepEqual([r.view().line, r.view().state, r.view().note, r.snd.did.at(-1)], ['closed', 'idle', N7, 'halt']);
-  r.ended(a); r.ended(b);
+  assert.deepEqual([r.view().line, r.view().state, r.view().note, r.snd.did.includes('halt')], ['closed', 'speaking', N7, false]);
+  r.ended(a);
   r.tick(FIRST_WAIT_MS - 1);
   assert.equal(r.sockets.length, 1);
   r.tick(1);
   r.up();
+  assert.deepEqual(r.last().sent, [], 'not over her voice');
+  r.ended(b);
   assert.deepEqual([r.last().sent, r.played()], [[{ type: 'start', mode: 'here', timeZone: ZONE, out: 'speaker', rate: 16_000 }], []]);
   r.listen();
   assert.deepEqual([r.view().line, r.view().state, r.view().note], ['open', 'listening', '']);
@@ -754,34 +800,53 @@ test('T11 c the patience: 30 s in a row with no line closes the talk with N11; 3
   assert.deepEqual([c.view().state, c.view().note, c.snd.did.includes('close')], ['listening', '', false]);
 });
 
-test('T12 the sound is taken: a call closes the talk with N8, the earbuds gone with N13 (stop, idle, the sound given back); nothing starts again by itself', async () => {
-  for (const [e, note] of [[{ type: 'taken' }, N8], [{ type: 'out', out: 'speaker', lost: true }, N13]] as const) {
-    const r = rig();
-    await begin(r);
-    answer(r, S1);
-    r.snd.emit(e);
-    r.her({ type: 'state', state: 'idle' }); r.her({ type: 'done' });
-    r.tick(60_000);
-    assert.deepEqual([r.view().state, r.view().note, r.sent().filter((j) => j.type === 'stop').length, r.snd.did.at(-1), r.starts()], ['idle', note, 1, 'close', 1]);
-  }
-});
-
-test('T12 the earbuds gone in her answer: the sound is given back in the same step, and a piece of hers that still comes goes to no player', async () => {
+test('T12 the sound is taken for good: the talk closes with N8 (stop, idle, the sound given back); nothing starts again by itself', async () => {
   const r = rig();
   await begin(r);
   answer(r, S1);
-  const n = r.snd.plays.length;
+  r.snd.emit({ type: 'taken' });
+  r.her({ type: 'state', state: 'idle' }); r.her({ type: 'done' });
+  r.tick(60_000);
+  assert.deepEqual([r.view().state, r.view().note, r.sent().filter((j) => j.type === 'stop').length, r.snd.did.at(-1), r.starts()], ['idle', N8, 1, 'close', 1]);
+});
+
+// before: the talk closed, and the rest of her answer was lost
+test('T12 the earbuds go away in her answer: she goes on, each piece that still comes goes to the player, and his next turn says where she sounds now', async () => {
+  const r = rig();
+  r.snd.opens({ ok: true, out: 'earbuds' });
+  await begin(r);
+  const [a] = answer(r, S1);
   r.snd.emit({ type: 'out', out: 'speaker', lost: true });
-  assert.deepEqual([r.snd.did.at(-1), r.view().note], ['close', N13]);
-  r.her({ type: 'audio', id: 1, seq: 2, sampleRate: 24_000 }); r.last().onmessage?.({ data: new ArrayBuffer(480) });
-  assert.equal(r.snd.plays.length, n, 'no piece after the earbuds went away');
+  assert.deepEqual([r.snd.did.filter((d) => d === 'halt' || d === 'close'), r.view().note, r.view().state], [[], '', 'speaking']);
+  const b = r.piece(1, 2);
+  r.her({ type: 'done' }); r.ended(a); r.ended(b);
+  assert.deepEqual(r.sent().slice(-2), [{ type: 'played', id: 1 }, { type: 'start', mode: 'here', timeZone: ZONE, out: 'speaker', rate: 16_000 }]);
+});
+
+test('T12 something else has the sound for a moment (a call that rings): N13, no turn of his begins and his quiet closes nothing; back, she goes on and then hears him', async () => {
+  const r = rig();
+  await begin(r);
+  const [p] = answer(r, S1);
+  r.snd.emit({ type: 'away', on: true });
+  assert.deepEqual([r.view().note, r.m.isVoiceOpen(), r.snd.did.includes('halt')], [N13, true, false]);
+  r.her({ type: 'done' }); r.tick(35_000);
+  r.snd.emit({ type: 'away', on: false });
+  assert.deepEqual([r.view().note, r.view().state, r.starts()], ['', 'speaking', 1]);
+  r.ended(p);
+  assert.equal(r.starts(), 2);
+  r.listen(); r.frames(3);                                  // it rings while he is silent: her ear gets nothing, and that is not his quiet
+  r.snd.emit({ type: 'away', on: true });
+  r.her({ type: 'error', code: 'empty' }); r.her({ type: 'state', state: 'idle' }); r.tick(35_000);
+  assert.deepEqual([r.m.isVoiceOpen(), r.view().note, r.starts()], [true, N13, 2]);
+  r.snd.emit({ type: 'away', on: false });
+  assert.deepEqual([r.view().note, r.starts()], ['', 3]);
 });
 
 test('T13 the note: emptied when a talk opens and at each listening of hers', async () => {
   const r = rig();
   await begin(r);
-  r.her({ type: 'error', code: 'ears' });
-  assert.equal(r.view().note, N3);
+  r.her({ type: 'error', code: 'plan_limit' });
+  assert.equal(r.view().note, N5);
   const talk = r.m.talk();
   assert.equal(r.view().note, '', 'a talk opens');
   await talk;

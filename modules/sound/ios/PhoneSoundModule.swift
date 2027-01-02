@@ -8,9 +8,10 @@
 // - his sound: the microphone's buffers made 16 kHz 16-bit mono, sent as `frame` only while mic(true);
 // - her sound: Player.swift (`ended`, `dropped`; volume, pause and resume for his cut-in);
 // - the screen: awake(true) keeps it on while a talk is open; close() gives the phone's own lock time back;
-// - Apple's notices: an interruption (and on iOS 27 the session's own "inactive") gives `taken`; a route change gives `out`,
-//   with `lost` when the earbuds went away; a change of the engine's input or output starts the engine again;
-//   `way` tells how the microphone runs after each of these, and `first` whether a new road gives any sound.
+// - Her voice never stops for good here: whatever takes the engine away under her pieces sends them back (`dropped` with moved), and JavaScript gives them again
+//   once an engine runs (src/sound/phone.ts). Apple's notices: an interruption (a call that he takes, Siri, an alarm) gives `away`, and its end gives `away` off; a
+//   route change gives `out`, with `lost` when the earbuds went away, and she goes on where the phone's sound goes; a change of the engine's input or output starts
+//   the engine again; `way` tells how the microphone runs after each of these, and whether an engine runs at all; `first` whether a new road gives any sound.
 // Nothing is written to a file, and nothing leaves the phone from here.
 import AVFoundation
 import ExpoModulesCore
@@ -34,19 +35,19 @@ public class PhoneSoundModule: Module {
   private let mic = OSAllocatedUnfairLock(initialState: Mic())
   private var engine: AVAudioEngine?
   private var player: Player?
-  private var observers: [NSObjectProtocol] = []
+  private var notices: [NSObjectProtocol] = []   // the session's, as long as a talk is open, also while no engine runs: the end of a call is one
+  private var changes: NSObjectProtocol?         // the engine's own
   private var told = ""        // the way out last told
-  private var gone = false     // `taken` was told for this talk
   private var talking = false  // a talk is open, also while a new engine starts
   private var road = Road.call
   private var run = 0          // the number of the engine
-  private var moved = false    // this talk was on a road that is not call
+  private var off = false      // something else has the sound now: `away` was told
   private var manner = Manner()   // how she plays, while no engine runs in an open talk
   private var chosen = false   // the phone's own microphone was asked for
 
   public func definition() -> ModuleDefinition {
     Name("PhoneSound")
-    Events("frame", "ended", "dropped", "out", "taken", "way", "first")
+    Events("frame", "ended", "dropped", "out", "away", "way", "first")
 
     AsyncFunction("open") { (road: String, buds: Bool, promise: Promise) in
       DispatchQueue.main.async {
@@ -60,7 +61,7 @@ public class PhoneSoundModule: Module {
     }
     AsyncFunction("move") { (road: String, buds: Bool, promise: Promise) in
       self.queue.async {
-        guard self.talking, !self.gone else { return promise.resolve(Self.no("sound", "no talk is open")) }
+        guard self.talking else { return promise.resolve(Self.no("sound", "no talk is open")) }
         promise.resolve(self.start(Road(rawValue: road) ?? .call, buds: buds, moving: true))
       }
     }
@@ -89,7 +90,7 @@ public class PhoneSoundModule: Module {
     Function("play") { (turn: Int, id: Int, seq: Int, sampleRate: Double, pcm: Data) in
       let key = PieceKey(turn: turn, id: id, seq: seq)
       self.queue.async {
-        guard let player = self.player else { return self.dropped(key, "no talk is open, or the earbuds went away") }
+        guard let player = self.player else { return self.dropped(key, "no engine is there", self.talking) }
         player.play(key, rate: sampleRate, pcm: pcm)
       }
     }
@@ -128,17 +129,16 @@ public class PhoneSoundModule: Module {
   }
 
   // On queue: the session, the engine (with voice processing on the road call), his sound and her player. moving: a talk is open, and only its
-  // engine changes: the microphone's gate and her loudness stay, her pieces that wait are dropped.
-  // buds: her voice must come out of the earbuds. No piece of hers plays before this is over: each waits for the queue.
+  // engine changes: the microphone's gate and her loudness stay, her pieces that wait go back.
+  // buds: her voice is to come out of the earbuds. No piece of hers plays before this is over: each waits for the queue.
   private func start(_ wish: Road, buds: Bool, moving: Bool = false) -> [String: Any] {
     if !moving { manner = Manner() }
     if moving, let old = self.player {
       manner = old.manner   // before stop(): its halt ends a pause
       old.dropAll("the phone's sound changed its way")
     }
-    stop(keepMic: moving)
+    stop(moving: moving)
     talking = moving
-    let was = moving ? told : ""
     let session = AVAudioSession.sharedInstance()
     do {
       road = try prepare(session, wish)
@@ -150,7 +150,7 @@ public class PhoneSoundModule: Module {
       waits -= 1
       Thread.sleep(forTimeInterval: 0.2)
     }
-    if let no = refused(session, wish, buds, was, moving) { return no }
+    if let no = refused(session, wish, buds, moving) { return no }
     var engine = make()
     var tries = moving ? 5 : 0
     while tries > 0, engine.inputNode.outputFormat(forBus: 0).sampleRate == 0 {   // while earbuds change over, the input can have no format for a moment
@@ -161,7 +161,7 @@ public class PhoneSoundModule: Module {
     run += 1
     let player = Player(engine: engine, queue: queue, rate: 24000)
     player.ended = { [weak self] k in self?.sendEvent("ended", ["turn": k.turn, "id": k.id, "seq": k.seq]) }
-    player.dropped = { [weak self] k, why in self?.dropped(k, why) }
+    player.dropped = { [weak self] k, why, moved in self?.dropped(k, why, moved) }
     player.like(manner)
     guard tap(engine) else { return failed("the microphone gives no sound format", moving) }
     do {
@@ -174,32 +174,22 @@ public class PhoneSoundModule: Module {
     log.notice("open: road \(self.road.rawValue, privacy: .public), voice processing \(engine.inputNode.isVoiceProcessingEnabled, privacy: .public)")
     self.engine = engine
     self.player = player
-    observe(session, engine)
-    if let no = refused(session, wish, buds, was, moving) { return no }   // they went while the engine started; from here on the notices tell it
-    gone = false
+    changes = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil) { [weak self] _ in
+      self?.queue.async { self?.restart() }
+    }
+    if notices.isEmpty { observe(session) }
+    if let no = refused(session, wish, buds, moving) { return no }   // they went while the engine started; from here on the notices tell it
+    off = false
     talking = true
-    moved = road != .call || (moving && moved)
     told = Self.out(session.currentRoute)
     return ["ok": true, "out": told, "clean": engine.inputNode.isVoiceProcessingEnabled, "facts": facts(session, engine)]   // clean: her own voice is taken out of the microphone
   }
 
-  // nil: her voice may come out where it does now (wayOut). Else nothing of the engine is left. Earbuds that are gone: told as routeChanged tells
-  // it (T12), and nothing starts any more in this talk.
-  private func refused(_ session: AVAudioSession, _ wish: Road, _ buds: Bool, _ was: String, _ moving: Bool) -> [String: Any]? {
-    let now = Self.out(session.currentRoute)
-    switch wayOut(phone: wish == .phone, buds: buds, was: was, now: now) {
-    case .go:
-      return nil
-    case .again:
-      stop(keepMic: moving)
-      return failed("the earbuds did not take her sound", moving)
-    case .lost:
-      stop(keepMic: moving)
-      gone = true
-      told = now
-      sendEvent("out", ["out": now, "lost": true])
-      return Self.no("sound", "the earbuds went away")
-    }
+  // nil: her voice may come out where it does now (mayPlay). Else nothing of the engine is left, and JavaScript tries another road.
+  private func refused(_ session: AVAudioSession, _ wish: Road, _ buds: Bool, _ moving: Bool) -> [String: Any]? {
+    if mayPlay(phone: wish == .phone, buds: buds, now: Self.out(session.currentRoute)) { return nil }
+    stop(moving: moving)
+    return failed("the earbuds did not take her sound", moving)
   }
 
   private func make() -> AVAudioEngine {
@@ -223,6 +213,8 @@ public class PhoneSoundModule: Module {
       if wish == .studio, !studio(session, options) { road = .plain }
       if road != .studio { try session.setCategory(.playAndRecord, mode: .default, options: options) }
     }
+    // Apple: a call that only rings (as a banner) then does not touch the sound; only one that he takes does
+    _ = try? session.setPrefersNoInterruptionsFromSystemAlerts(true)
     try session.setActive(true)
     if road == .phone {   // Apple: only after the category is set and the session is active
       if let own = session.availableInputs?.first(where: { $0.portType == .builtInMic }) {
@@ -263,11 +255,11 @@ public class PhoneSoundModule: Module {
     ]
   }
 
-  // Tells how the microphone runs after a change. stopped: the engine stopped for it and could not go on.
-  private func way(stopped: Bool = false) {
-    guard let engine, !gone else { return }
+  // Tells how the microphone runs after a change. stopped: no engine runs: it could not go on, or not yet. dead: whatever it says of itself
+  private func way(dead: Bool = false) {
+    guard let engine else { return }
     var e = facts(AVAudioSession.sharedInstance(), engine)
-    e["stopped"] = stopped
+    e["stopped"] = dead || !engine.isRunning
     sendEvent("way", e)
   }
 
@@ -322,63 +314,63 @@ public class PhoneSoundModule: Module {
 
   // On a road that is not call: whether the engine's microphone gives any sound (SoundIn.swift).
   private func first(_ run: Int, _ live: Bool) {
-    guard run == self.run, engine != nil, !gone else { return }
+    guard run == self.run, engine != nil else { return }
     sendEvent("first", ["run": run, "live": live, "muted": Self.muted()])
   }
 
-  private func observe(_ session: AVAudioSession, _ engine: AVAudioEngine) {
+  private func observe(_ session: AVAudioSession) {
     let center = NotificationCenter.default
-    observers = [
+    notices = [
       center.addObserver(forName: AVAudioSession.interruptionNotification, object: session, queue: nil) { [weak self] note in
-        let type = (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt).flatMap(AVAudioSession.InterruptionType.init(rawValue:))
-        guard type == .began else { return }
-        self?.queue.async { self?.taken() }
+        guard let type = (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt).flatMap(AVAudioSession.InterruptionType.init(rawValue:)) else { return }
+        self?.queue.async { self?.away(type == .began) }
       },
+      // Apple: every audio object is dead then, and new ones are to be made
       center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: session, queue: nil) { [weak self] _ in
-        self?.queue.async { self?.taken() }
+        self?.queue.async { self?.way(dead: true) }
       },
-      center.addObserver(forName: AVAudioSession.routeChangeNotification, object: session, queue: nil) { [weak self] note in
-        let reason = (note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt).flatMap(AVAudioSession.RouteChangeReason.init(rawValue:))
-        let before = note.userInfo?[AVAudioSessionRouteChangePreviousRouteKey] as? AVAudioSessionRouteDescription
-        self?.queue.async { self?.routeChanged(reason, before) }
-      },
-      center.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil) { [weak self] _ in
-        self?.queue.async { self?.restart() }
+      center.addObserver(forName: AVAudioSession.routeChangeNotification, object: session, queue: nil) { [weak self] _ in
+        self?.queue.async { self?.routeChanged() }
       },
     ]
     #if compiler(>=6.4)   // Swift 6.4 comes with Xcode 27 and the iOS 27 SDK, where the session's life-cycle notices are
     if #available(iOS 27.0, *) {
-      observers.append(center.addObserver(forName: AVAudioSession.didBecomeInactiveNotification, object: session, queue: nil) { [weak self] _ in
-        self?.queue.async { self?.taken() }
+      notices.append(center.addObserver(forName: AVAudioSession.didBecomeInactiveNotification, object: session, queue: nil) { [weak self] note in
+        let context = note.userInfo?[AVAudioSession.deactivationContextKey] as? AVAudioSession.DeactivationContext
+        guard context?.source != .app else { return }   // the talk gave it back itself
+        self?.queue.async { self?.away(true) }
+      })
+      notices.append(center.addObserver(forName: AVAudioSession.resumptionRecommendationNotification, object: session, queue: nil) { [weak self] note in
+        let context = note.userInfo?[AVAudioSession.resumptionContextKey] as? AVAudioSession.ResumptionContext
+        guard context?.recommendation == .shouldResume else { return }
+        self?.queue.async { self?.away(false) }
       })
     }
     #endif
   }
 
-  // A call or another app took the sound: told once; the talk closes it (close()).
-  private func taken() {
-    guard engine != nil, !gone else { return }
-    gone = true
-    sendEvent("taken")
+  // Something else has the phone's sound (a call that he took, Siri, an alarm), or has given it back. What becomes of the talk JavaScript decides (src/sound/roads.ts).
+  private func away(_ on: Bool) {
+    guard talking, on != off else { return }
+    off = on
+    if on { player?.dropAll("something else has the phone's sound") }
+    sendEvent("away", ["on": on])
   }
 
-  private func routeChanged(_ reason: AVAudioSession.RouteChangeReason?, _ before: AVAudioSessionRouteDescription?) {
+  // The way out changed, and her voice goes with it, also from the earbuds to the loudspeaker, as in a phone call. Where the engine stopped for it, restart() has its own notice.
+  private func routeChanged() {
     guard engine != nil else { return }
-    let now = Self.out(AVAudioSession.sharedInstance().currentRoute)
-    // a change of the road can itself look like earbuds that went away: then they are still the way out
-    let lost = reason == .oldDeviceUnavailable && before.map(Self.out) == "earbuds" && !(moved && now == "earbuds")
-    defer { if !lost { way() } }
-    guard lost || now != told else { return }
-    if lost { player?.halt(); player = nil }   // T12: her sound never jumps to the loudspeaker; her pieces are dropped until close()
+    let now = Self.out(AVAudioSession.sharedInstance().currentRoute), was = told
     told = now
-    sendEvent("out", ["out": now, "lost": lost])
+    if now != was { sendEvent("out", ["out": now, "lost": was == "earbuds"]) }
+    way()
   }
 
-  // Apple stopped the engine (the phone's input or output changed its rate or channels): her pieces that wait are dropped, his
-  // sound is tapped again in the new format, and the engine runs on. If it cannot, the sound is gone: taken.
+  // Apple stopped the engine (the phone's input or output changed its rate or channels): her pieces that wait go back, his sound is tapped again in the new format, and the
+  // engine runs on. Whether it does, `way` says; if not, JavaScript asks for a new one (move).
   // While earbuds change over, the input can have no format for a moment: then it is tried again, 5 times 0.2 s apart.
   private func restart(_ tries: Int = 5) {
-    guard let engine, let player, !gone, !engine.isRunning else { return }
+    guard let engine, let player, !off, !engine.isRunning else { return }
     player.dropAll("the phone's sound changed its way")
     engine.inputNode.removeTap(onBus: 0)
     if tries > 0, engine.inputNode.outputFormat(forBus: 0).sampleRate == 0 {
@@ -392,18 +384,21 @@ public class PhoneSoundModule: Module {
       guard tap(engine) else { throw NSError(domain: "phone-sound", code: 1) }
       engine.prepare()
       try engine.start()
-      way()
     } catch {
       log.error("the engine did not start again: \(error.localizedDescription, privacy: .public)")
-      if road == .call { taken() } else { way(stopped: true) }   // on another road a new engine is tried first (move)
     }
+    way()
   }
 
-  // On queue: the notices unheard, the mic off, her sound halted, the engine off. The session stays as it is.
-  private func stop(keepMic: Bool = false) {
-    observers.forEach { NotificationCenter.default.removeObserver($0) }
-    observers = []
-    if !keepMic { mic.withLock { $0 = Mic() } }
+  // On queue: her sound halted, the engine off. moving: the talk stays open, and with it the microphone's gate and the session's notices. The session stays as it is.
+  private func stop(moving: Bool = false) {
+    if let changes { NotificationCenter.default.removeObserver(changes) }
+    changes = nil
+    if !moving {
+      notices.forEach { NotificationCenter.default.removeObserver($0) }
+      notices = []
+      mic.withLock { $0 = Mic() }
+    }
     player?.halt()
     engine?.inputNode.removeTap(onBus: 0)
     engine?.stop()
@@ -415,6 +410,7 @@ public class PhoneSoundModule: Module {
   private func close() {
     guard engine != nil || talking else { return }
     talking = false
+    off = false
     stop()
     do {
       try AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
@@ -423,8 +419,8 @@ public class PhoneSoundModule: Module {
     }
   }
 
-  private func dropped(_ k: PieceKey, _ why: String) {
-    sendEvent("dropped", ["turn": k.turn, "id": k.id, "seq": k.seq, "why": why])
+  private func dropped(_ k: PieceKey, _ why: String, _ moved: Bool) {
+    sendEvent("dropped", ["turn": k.turn, "id": k.id, "seq": k.seq, "why": why, "moved": moved])
   }
 
   // Earbuds are connected: told by the devices. Only before a talk opens; once the session is active its way out says it (out), since he can

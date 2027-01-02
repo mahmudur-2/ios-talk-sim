@@ -46,7 +46,7 @@ final class Rig {
     try engine.enableManualRenderingMode(.offline, format: format, maximumFrameCount: block)   // before the mixer is touched
     player = Player(engine: engine, queue: queue, rate: rate)
     player.ended = { [unowned self] k in self.events.append("ended \(k.seq)") }
-    player.dropped = { [unowned self] k, why in self.events.append("dropped \(k.seq): \(why)") }
+    player.dropped = { [unowned self] k, why, moved in self.events.append("dropped \(k.seq): \(why)\(moved ? " (moved)" : "")") }
     try engine.start()
   }
 
@@ -148,6 +148,21 @@ e.queue.sync { e.player.resume() }
 let onward = try e.render(pieceFrames)
 check(onward.contains { $0 != 0 }, "and it sounds after resume")
 
+// the sound changes its way: each piece that waits goes back to be given again, in order, and so does one that comes while no engine runs; an engine that stops under
+// her ends no piece (Apple calls the handlers of what waits also then)
+let h = try Rig()
+for n in 1...3 { h.play(n, pcm(n)) }
+_ = try h.render(pieceFrames / 2)
+h.queue.sync { h.player.dropAll("test") }
+check(h.settle(3) == ["dropped 1: test (moved)", "dropped 2: test (moved)", "dropped 3: test (moved)"], "the pieces that wait go back in order: \(h.settle(3))")
+let k = try Rig()
+for n in 1...2 { k.play(n, pcm(n)) }
+_ = try k.render(pieceFrames / 2)
+k.engine.stop()
+k.play(3, pcm(3))
+let eventsK = k.settle(1)
+check(!eventsK.isEmpty && eventsK.allSatisfy { $0.hasPrefix("dropped ") && $0.hasSuffix("(moved)") }, "the engine stops under her: nothing counts as ended, and a piece given then goes back: \(eventsK)")
+
 // 5. a new engine in the middle of a talk: silent for him and as loud as the player before it
 let f = try Rig(), g = try Rig()
 let manner: Manner = f.queue.sync {   // as a move does it: read, then the pieces dropped and the player halted
@@ -179,12 +194,8 @@ let left = firstChannel(sound(0.5, -0.5), one)
 check(left?.frameLength == 24000 && left!.floatChannelData![0][0] == 0.5 && left!.floatChannelData![0][1] == -0.5, "two channels that would cancel each other: the first one, whole")
 
 // 7. where her voice comes out after a new engine
-check(wayOut(phone: true, buds: true, was: "", now: "earbuds") == .go && wayOut(phone: false, buds: false, was: "speaker", now: "speaker") == .go,
-  "the earbuds, or the loudspeaker as before: she may sound")
-check(wayOut(phone: false, buds: false, was: "earbuds", now: "speaker") == .lost && wayOut(phone: false, buds: true, was: "earbuds", now: "unknown") == .lost,
-  "the earbuds went away during the change: she must not sound")
-check(wayOut(phone: true, buds: true, was: "", now: "speaker") == .again && wayOut(phone: true, buds: true, was: "earbuds", now: "speaker") == .again,
-  "the music link did not come: another road")
-check(wayOut(phone: false, buds: true, was: "", now: "speaker") == .go, "a talk that opens and finds no earbuds after all: the loudspeaker")
+check(mayPlay(phone: true, buds: true, now: "earbuds") && mayPlay(phone: false, buds: false, now: "speaker"), "the earbuds, or the loudspeaker as before: she may sound")
+check(mayPlay(phone: false, buds: true, now: "speaker") && mayPlay(phone: false, buds: true, now: "unknown"), "the earbuds went away during the change, or a talk opens and finds none: she sounds where the phone does")
+check(!mayPlay(phone: true, buds: true, now: "speaker"), "the music link did not come: another road")
 
 print("player-offline: PASS")

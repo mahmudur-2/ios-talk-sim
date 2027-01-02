@@ -452,8 +452,12 @@ test('a television that never stops talking: eight cuts while she thinks, one ov
   assert.equal(cuts, EAR.rowMax + THINK_MAX);
 });
 
-test('nothing of his sound stays in memory after End, an error of hers, a call, or a line that dropped', async () => {
-  const over: [string, (w: World) => void][] = [['End', (w) => w.m.end()], ['her error', (w) => w.her({ type: 'error', code: 'ears' })], ['a call', (w) => w.sound({ type: 'taken' })], ['the app closes', (w) => w.m.close()], ['the line dropped', (w) => w.last().onclose?.()]];
+test('nothing of his sound stays in memory after End, no room in her plan, a call, or a line that dropped; after a turn of hers that went wrong only the newest 0.3 s', async () => {
+  const wrong = await world();
+  assert.ok(wrong.m.holds() > 15);
+  wrong.her({ type: 'error', code: 'ears' });
+  assert.ok(wrong.m.holds() <= 15, 'the talk goes on, and no more of his sound waits than before each word of his');
+  const over: [string, (w: World) => void][] = [['End', (w) => w.m.end()], ['no room in her plan', (w) => w.her({ type: 'error', code: 'plan_limit' })], ['a call', (w) => w.sound({ type: 'taken' })], ['the app closes', (w) => w.m.close()], ['the line dropped', (w) => w.last().onclose?.()]];
   for (const [name, end] of over) {
     const w = await world();                                  // he has spoken 0.4 s in this turn
     assert.ok(w.m.holds() > 0, name);
@@ -821,8 +825,8 @@ test('a television, with a rowMax of 3 from her line: after three cut-ins in a r
 
 test('the screen stays on while a talk is open, also while nobody touches it, and goes back to normal however the talk ends', async () => {
   const over: [string, (w: World) => void][] = [
-    ['End', (w) => w.m.end()], ['a call', (w) => w.sound({ type: 'taken' })], ['the earbuds went away', (w) => w.sound({ type: 'out', out: 'speaker', lost: true })],
-    ['her error', (w) => w.her({ type: 'error', code: 'ears' })], ['30 s with no line', (w) => { w.last().onclose?.(); w.live(31_000); }], ['the app closes', (w) => w.m.close()],
+    ['End', (w) => w.m.end()], ['a call', (w) => w.sound({ type: 'taken' })],
+    ['no room in her plan', (w) => w.her({ type: 'error', code: 'plan_limit' })], ['30 s with no line', (w) => { w.last().onclose?.(); w.live(31_000); }], ['the app closes', (w) => w.m.close()],
   ];
   for (const [name, end] of over) {
     const w = await world();
@@ -1034,11 +1038,11 @@ test('the line drops in the middle of his words, before she was silent for them:
   const short = await world();
   short.answer(); short.live(1200); short.live(240, LOUD); short.live(240); short.last().onclose?.(); back(short);
   assert.equal(note(short), N14, 'a short word that had just ended, and her ear had not said yet what it was');
-  const click = await world();
-  click.answer(); click.live(1200); click.live(60, LOUD); click.last().onclose?.(); back(click);
-  assert.equal(note(click), '');
+  const click = await world();                                // where he has said nothing she talks on, to the end of what is here
+  click.answer(); click.live(1200); click.live(60, LOUD); click.last().onclose?.(); assert.equal(click.sounding(), true); click.live(3000); back(click);
+  assert.deepEqual([note(click), click.played.length], ['', whole.length]);
   const noise = await world();
-  noise.answer(); noise.live(1200); noise.live(600, LOUD); noise.say('none'); noise.live(600, LOUD); noise.say('none'); noise.live(100, LOUD); noise.last().onclose?.(); back(noise);
+  noise.answer(); noise.live(1200); noise.live(600, LOUD); noise.say('none'); noise.live(600, LOUD); noise.say('none'); noise.live(100, LOUD); noise.last().onclose?.(); noise.live(3000); back(noise);
   assert.equal(note(noise), '', 'a noise that goes on: her ear has said twice that no word is in it');
   const kept = await world();
   kept.answer(); kept.live(1200); kept.live(560, LOUD); kept.last().onclose?.(); back(kept);

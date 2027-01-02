@@ -38,7 +38,7 @@ function fakeNative(opened: Opened | Error = { ok: true, out: 'speaker' }) {
     ended: (p: Piece) => on.ended?.({ turn: p.turn, id: p.id, seq: p.seq }),
     dropped: (p: Piece, why: string) => on.dropped?.({ turn: p.turn, id: p.id, seq: p.seq, why }),
     out: (out: 'earbuds' | 'speaker' | 'unknown', lost: boolean) => on.out?.({ out, lost }),
-    taken: () => on.taken?.(),
+    away: (is: boolean) => on.away?.({ on: is }),
   };
   const sound = makePhoneSound(native);
   const events: SoundEvent[] = [];
@@ -105,12 +105,12 @@ test('dropped: the native why reaches the listener and that piece never gets end
   assert.deepEqual(f.events.at(-1), { type: 'dropped', turn: 1, id: 2, seq: 1, why: 'made-up refusal' });
 });
 
-test('taken and out: passed on as they come, with lost', async () => {
+test('out: passed on as it comes, with lost; something else takes the sound of a voice note: it is gone', async () => {
   const f = fakeNative();
   await f.sound.open();
   f.emit.out('earbuds', false);
   f.emit.out('speaker', true);
-  f.emit.taken();
+  f.emit.away(true);
   assert.deepEqual(f.events, [{ type: 'out', out: 'earbuds', lost: false }, { type: 'out', out: 'speaker', lost: true }, { type: 'taken' }]);
 });
 
@@ -167,15 +167,15 @@ test('listen: one listener; the function given back removes it, and an old remov
   const f = fakeNative();
   const seen: SoundEvent[] = [];
   const off = f.sound.listen((e) => seen.push(e));
-  f.emit.taken();
+  f.emit.out('speaker', false);
   assert.equal(f.events.length, 0, 'the first listener was replaced');
   off();
-  f.emit.taken();
+  f.emit.out('speaker', false);
   assert.equal(seen.length, 1);
   const later: SoundEvent[] = [];
   f.sound.listen((e) => later.push(e));
   off();
-  f.emit.taken();
+  f.emit.out('speaker', false);
   assert.equal(later.length, 1);
 });
 

@@ -8,7 +8,7 @@ import type { Clock } from '../talk/talk-line.ts';
 import { makePhoneSound } from './phone.ts';
 import type { Native, NativeEvents } from './phone.ts';
 import type { SoundEvent } from './port.ts';
-import { MOVES, SETTLE_MS, START_MS, parseRoads, reportOf } from './roads.ts';
+import { AGAIN_MS, MOVES, SETTLE_MS, START_MS, TRIES, parseRoads, reportOf } from './roads.ts';
 import type { Facts, Road, Roads } from './roads.ts';
 import { shareSound } from './share.ts';
 
@@ -167,8 +167,10 @@ test('a road that does not start: call at once, at the opening and in a talk; wh
   assert.deepEqual([later.moves(), later.mics().at(-1)?.fell], [['move plain', 'move call'], 'start']);
   const none = world(); await none.open();
   none.refuse.push('plain', 'call');
-  none.way({ ears: true }); await none.pass(1000);
-  assert.deepEqual(none.events.filter((e) => e.type === 'taken').length, 1);
+  none.way({ ears: true }); await none.pass(SETTLE_MS + (TRIES - 1) * AGAIN_MS - 100);
+  assert.equal(none.events.filter((e) => e.type === 'taken').length, 0, 'it is asked for again before that');
+  await none.pass(200);
+  assert.deepEqual([none.events.filter((e) => e.type === 'taken').length, none.moves()], [1, ['move plain', ...Array(TRIES).fill('move call')]]);
 });
 
 test('an engine that stopped and could not go on gets a new one; more than MOVES in 10 s: call, and nothing moves any more', async () => {
@@ -198,12 +200,14 @@ test('the talk closes while a new engine starts: nothing of it reaches the next 
   assert.deepEqual([w.mics(), w.moves(), w.events], [[], ['move plain'], []]);
 });
 
-test('the earbuds go away while a new engine starts: the talk hears that they are lost, closes, and nothing opens on the loudspeaker', async () => {
-  const w = world({ slow: true, refuse: ['plain'] }), seen: SoundEvent[] = []; await w.open();
-  w.sound.listen((e) => { seen.push(e); if (e.type === 'out' && e.lost) w.sound.close(); });   // as the talk does it
+// before: the talk closed, for her sound was never to jump to the loudspeaker. He wants her to go on, as a phone call does
+test('the earbuds go away while a new engine starts for them: the talk goes on, and the next engine is on the loudspeaker\'s road', async () => {
+  const w = world({ slow: true }); await w.open();
   w.way({ ears: true }); await w.pass(SETTLE_MS + 40);
-  w.out(true); w.go(); await w.pass(2 * START_MS);
-  assert.deepEqual([w.moves(), seen], [['move plain'], [{ type: 'out', out: 'speaker', lost: true }]]);
+  w.out(true); w.way({ ears: false }); w.go(); await w.pass(SETTLE_MS + 40);
+  assert.deepEqual(w.moves(), ['move plain', 'move call']);
+  w.go(); await w.pass(2 * START_MS);
+  assert.deepEqual([w.moves(), w.mics().at(-1)?.road, w.events.some((e) => e.type === 'taken')], [['move plain', 'move call'], 'call', false]);
 });
 
 test('a voice note opens on call, whatever her roads are, and its changes move nothing', async () => {
