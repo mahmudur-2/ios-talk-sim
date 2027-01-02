@@ -1,7 +1,7 @@
 // The offline test of the ear that waits for a call (modules/sound/ios/Hark.swift), inside a simulator (.github/workflows/hark-try.yml): the app's own code, with no microphone and no session. The call is made up here: two words out of a sample
 // sound that the makers of the model give with it. So this file knows nothing of her name.
 //   swiftc -F <folder with SherpaOnnxC.framework> -framework SherpaOnnxC modules/sound/ios/Hark.swift modules/sound/test/hark/main.swift -o hark-offline
-//   ./hark-offline <folder with hark-a-*, hark-b-*> <a sound with the call> <second in which the call ends> <a sound without it>
+//   ./hark-offline <folder with hark-call.txt and the recogniser> <a sound with the call> <second in which the call ends> <a sound without it>
 // Each check prints one line "hark-offline ok: ..." or "hark-offline FAIL: ..." (then exit 1); the last line is "hark-offline: PASS".
 import AVFoundation
 
@@ -34,7 +34,7 @@ func hears(_ hark: Hark, _ x: [Float]) -> (at: [Double], sound: Data) {
 
 let args = CommandLine.arguments
 guard args.count == 5, let ends = Double(args[3]) else { print("four things are asked for, see the head"); exit(2) }
-guard let hark = Hark(folder: URL(fileURLWithPath: args[1])) else { check(false, "both models and their words lie there"); exit(1) }
+guard let hark = Hark(folder: URL(fileURLWithPath: args[1])) else { check(false, "the recogniser and the call lie there"); exit(1) }
 check(Hark(folder: URL(fileURLWithPath: "/nowhere")) == nil, "without the files there is no such ear")
 
 let call = sound(args[2]), other = sound(args[4]), quiet = 3.0

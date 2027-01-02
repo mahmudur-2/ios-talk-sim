@@ -32,20 +32,17 @@ jobs:
           echo "PHONE=$udid" >> "$GITHUB_ENV"
           xcrun simctl boot "$udid"
 
-      - name: The finder of the app, and a model with its sample sounds
+      - name: The finder of the app, the recogniser, and sample sounds
         run: |
-          mkdir -p "$RUNNER_TEMP/finder" "$RUNNER_TEMP/model" "$RUNNER_TEMP/files"
+          mkdir -p "$RUNNER_TEMP/finder" "$RUNNER_TEMP/model" "$RUNNER_TEMP/samples" "$RUNNER_TEMP/files"
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/finder.zip" "$(sed -n "s/^const FROM = '\(.*\)';/\1/p" plugins/with-hark.js)"
           unzip -q "$RUNNER_TEMP/finder.zip" -d "$RUNNER_TEMP/finder"
-          curl -fsSL --retry 3 https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2 | tar -xj -C "$RUNNER_TEMP/model" --strip-components 1
-          m="$RUNNER_TEMP/model" p=epoch-12-avg-2-chunk-16-left-64
-          for x in a b; do
-            f="$RUNNER_TEMP/files/hark-$x"
-            cp "$m/encoder-$p.int8.onnx" "$f-encoder.onnx"; cp "$m/decoder-$p.onnx" "$f-decoder.onnx"; cp "$m/joiner-$p.int8.onnx" "$f-joiner.onnx"; cp "$m/tokens.txt" "$f-sounds.txt"
-            echo "▁LOVE LY ▁CHI L D @CALL" > "$f-words.txt"
-          done
-          echo '{"score":1.5,"threshold":0.05,"paths":4}' > "$RUNNER_TEMP/files/hark-a-look.json"
-          echo '{"score":1,"threshold":0.2,"paths":4}' > "$RUNNER_TEMP/files/hark-b-look.json"
+          from=https://github.com/k2-fsa/sherpa-onnx/releases/download
+          curl -fsSL --retry 3 $from/asr-models/sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06.tar.bz2 | tar -xj -C "$RUNNER_TEMP/model" --strip-components 1
+          curl -fsSL --retry 3 $from/kws-models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2 | tar -xj -C "$RUNNER_TEMP/samples" --strip-components 1
+          for x in encoder decoder joiner; do cp "$RUNNER_TEMP/model/$x.onnx" "$RUNNER_TEMP/files/hark-$x.onnx"; done
+          cp "$RUNNER_TEMP"/model/tok*.txt "$RUNNER_TEMP/files/hark-sounds.txt"
+          echo '[Ll]ovely child' > "$RUNNER_TEMP/files/hark-call.txt"
           ls -la "$RUNNER_TEMP/files"
 
       - name: The app's own listener, as a program for the simulator
@@ -57,4 +54,4 @@ jobs:
       - name: It hears the call, near and quiet, and nothing else
         run: |
           xcrun simctl bootstatus "$PHONE" -b | tail -1
-          xcrun simctl spawn "$PHONE" "$RUNNER_TEMP/hark-offline" "$RUNNER_TEMP/files" "$RUNNER_TEMP/model/test_wavs/1.wav" 6.3 "$RUNNER_TEMP/model/test_wavs/0.wav"
+          xcrun simctl spawn "$PHONE" "$RUNNER_TEMP/hark-offline" "$RUNNER_TEMP/files" "$RUNNER_TEMP/samples/test_wavs/1.wav" 6.3 "$RUNNER_TEMP/samples/test_wavs/0.wav"

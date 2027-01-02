@@ -1,10 +1,12 @@
 // Hears one call on the phone itself ("Hey" and her name), for as long as he lets it (PhoneSoundModule.swift owns it, src/sound/hark.ts decides when). Nothing that it hears is written anywhere, and
 // nothing leaves the phone: the last seconds lie in memory, and only when the call was heard do they go the way of his own sound, so that no word behind the name is lost.
 // - Its engine has no voice processing and takes the phone's own microphone, and the music of other apps goes on.
-// - Two small models that were not made for any name (k2-fsa/sherpa-onnx, on the phone's own processor). The first looks for the call in the several ways in which people say it, and is easily content; the
-//   second hears the same seconds once more and is strict. What to look for lies in the app as a text (hark-*.txt, laid in where the app is signed); without these files there is no such ear.
-// - Evened: a voice across the room is made as loud as one beside the phone, for the models know no quiet voices.
-// - In a quiet room no model runs: they wait until something is louder than the room, and then hear the half second before it too.
+// - A ready-made recogniser of English reads along (k2-fsa/sherpa-onnx, on the phone's own processor). It was made for no name: what it writes for the call, in the several ways in which it mishears it,
+//   lies in the app as a text (hark-call.txt), laid in with the recogniser where the app is signed. Without these files there is no such ear. The small finders of names that the same makers have
+//   heard one of 48 voices from across a room, this one most of them (Jan 2).
+// - It may be content too easily: what she then hears goes to her own ear at home, and where that one does not find her name in the first words, the talk is over before she says a word (talk.ts).
+// - Evened: a voice across the room is made as loud as one beside the phone.
+// - In a quiet room nothing runs: it waits until something is louder than the room, and then hears the half second before it too.
 import AVFoundation
 import SherpaOnnxC
 import os
@@ -58,20 +60,20 @@ struct Even {
   }
 }
 
-// One model and what it looks for
-final class Finder {
-  private let spotter: OpaquePointer
+// Reads along, and knows what the call looks like when it is written down
+final class Reader {
+  private let reader: OpaquePointer, looks: [NSRegularExpression]
   private var stream: OpaquePointer?
 
-  // name: the files begin with it (hark-a, hark-b). nil: they are not in this app, or the model does not take them
-  init?(_ name: String, in folder: URL) {
-    func file(_ end: String) -> String { folder.appendingPathComponent("\(name)-\(end)").path }
-    struct Look: Decodable { let score: Float, threshold: Float, paths: Int32 }
-    guard let words = try? String(contentsOfFile: file("words.txt"), encoding: .utf8), !words.isEmpty,
-      let data = FileManager.default.contents(atPath: file("look.json")), let look = try? JSONDecoder().decode(Look.self, from: data) else { return nil }
-    let texts = [file("encoder.onnx"), file("decoder.onnx"), file("joiner.onnx"), file("sounds.txt"), "cpu", words].map { (s: String) -> UnsafeMutablePointer<CChar> in strdup(s) }
+  // nil: the files are not in this app, or the recogniser does not take them
+  init?(in folder: URL) {
+    func file(_ end: String) -> String { folder.appendingPathComponent("hark-\(end)").path }
+    let needs = ["encoder.onnx", "decoder.onnx", "joiner.onnx", "sounds.txt"].map(file)
+    guard let call = try? String(contentsOfFile: file("call.txt"), encoding: .utf8), needs.allSatisfy(FileManager.default.fileExists) else { return nil }
+    looks = call.split(whereSeparator: \.isNewline).filter { !$0.hasPrefix("#") }.compactMap { try? NSRegularExpression(pattern: String($0)) }
+    let texts = (needs + ["cpu", "greedy_search"]).map { (s: String) -> UnsafeMutablePointer<CChar> in strdup(s) }
     defer { texts.forEach { free($0) } }
-    var c = SherpaOnnxKeywordSpotterConfig()
+    var c = SherpaOnnxOnlineRecognizerConfig()
     c.feat_config.sample_rate = Int32(RATE)
     c.feat_config.feature_dim = 80
     c.model_config.transducer.encoder = UnsafePointer(texts[0])
@@ -80,43 +82,41 @@ final class Finder {
     c.model_config.tokens = UnsafePointer(texts[3])
     c.model_config.provider = UnsafePointer(texts[4])
     c.model_config.num_threads = 1
-    c.max_active_paths = look.paths
-    c.num_trailing_blanks = 1
-    c.keywords_score = look.score
-    c.keywords_threshold = look.threshold
-    c.keywords_buf = UnsafePointer(texts[5])
-    c.keywords_buf_size = Int32(strlen(texts[5]))
-    guard let made = SherpaOnnxCreateKeywordSpotter(&c) else { return nil }
-    spotter = made
+    c.decoding_method = UnsafePointer(texts[5])
+    c.max_active_paths = 4
+    c.enable_endpoint = 1                           // a pause begins a new line
+    c.rule1_min_trailing_silence = 1.2
+    c.rule2_min_trailing_silence = 0.8
+    c.rule3_min_utterance_length = 20
+    guard !looks.isEmpty, let made = SherpaOnnxCreateOnlineRecognizer(&c) else { return nil }
+    reader = made
   }
 
   deinit {
     if let stream { SherpaOnnxDestroyOnlineStream(stream) }
-    SherpaOnnxDestroyKeywordSpotter(spotter)
+    SherpaOnnxDestroyOnlineRecognizer(reader)
   }
 
-  // A new beginning. A stream that runs for hours grows, and it forgets itself after a silence in the very moment in which he says the call
   func anew() {
     if let stream { SherpaOnnxDestroyOnlineStream(stream) }
-    stream = SherpaOnnxCreateKeywordStream(spotter)
+    stream = SherpaOnnxCreateOnlineStream(reader)
   }
 
-  // true: the call is in it
-  func hears(_ x: [Float]) -> Bool {
+  // the words since the last pause, as they stand now. ends: the pause is there, and the next words begin a new line
+  func reads(_ x: [Float]) -> (words: String, ends: Bool) {
     if stream == nil { anew() }
-    guard let stream, !x.isEmpty else { return false }
+    guard let stream, !x.isEmpty else { return ("", false) }
     SherpaOnnxOnlineStreamAcceptWaveform(stream, Int32(RATE), x, Int32(x.count))
-    var found = false
-    while SherpaOnnxIsKeywordStreamReady(spotter, stream) == 1 {
-      SherpaOnnxDecodeKeywordStream(spotter, stream)
-      guard let r = SherpaOnnxGetKeywordResult(spotter, stream) else { continue }
-      if let word = r.pointee.keyword, word.pointee != 0 {
-        found = true
-        SherpaOnnxResetKeywordStream(spotter, stream)
-      }
-      SherpaOnnxDestroyKeywordResult(r)
-    }
-    return found
+    while SherpaOnnxIsOnlineStreamReady(reader, stream) == 1 { SherpaOnnxDecodeOnlineStream(reader, stream) }
+    guard let r = SherpaOnnxGetOnlineStreamResult(reader, stream) else { return ("", false) }
+    defer { SherpaOnnxDestroyOnlineRecognizerResult(r) }
+    let words = r.pointee.text.map { String(cString: $0) } ?? "", ends = SherpaOnnxOnlineStreamIsEndpoint(reader, stream) == 1
+    if ends { SherpaOnnxOnlineStreamReset(reader, stream) }
+    return (words.trimmingCharacters(in: .whitespaces), ends)
+  }
+
+  func isCall(_ words: String) -> Bool {
+    !words.isEmpty && looks.contains { $0.firstMatch(in: words, range: NSRange(words.startIndex..., in: words)) != nil }
   }
 }
 
@@ -128,25 +128,25 @@ final class Hark {
 
   private let queue = DispatchQueue(label: "phone-sound.hark", qos: .utility)
   private let log = Logger(subsystem: "phone-sound", category: "hark")
-  private let wide: Finder, strict: Finder
+  private let reader: Reader
   private var ring = Ring(seconds: 8), even = Even()
   private var room: Float = 0.002, loudAt = -RATE   // room: how loud the room is by itself; loudAt: when something was louder, in samples
-  private var open = false, since = 0               // open: the first model runs; since: for so many samples on this stream
-  private var asks: Int?                            // the first model is content: when the second is asked, in samples
+  private var open = false                          // it reads
+  private var line = ""                             // the line that looked like the call, as it stood last
+  private var asks: Int?                            // ... and when it is looked at once more, in samples: a name that is still being said may become another word
   private var calls = false                         // he was heard: his sound goes on to the app
   private var heardAt = -10 * RATE
 
-  static let PRE = RATE / 2, STAYS = 3 * RATE / 2, LONG = 30 * RATE, OVERLAP = 2 * RATE, TAIL = 3 * RATE / 10, AGAIN = 2 * RATE   // in samples
-  static let CALL = 12 * RATE / 5                  // so much is heard again by the second model: the longest call, and a little before it
+  static let PRE = RATE / 2, STAYS = 3 * RATE / 2, TAIL = 3 * RATE / 10, AGAIN = 2 * RATE   // in samples
+  static let CALL = 12 * RATE / 5                   // so much of the sound goes with the call: the longest one, and a little before it
 
-  // where the two models and the words lie: with her sounds, in the app itself. nil: nobody laid them into this one
-  static let folder: URL? = Bundle.main.url(forResource: "hark-a-words", withExtension: "txt").map { $0.deletingLastPathComponent() }
+  // where the recogniser and the call lie: with her sounds, in the app itself. nil: nobody laid them into this one
+  static let folder: URL? = Bundle.main.url(forResource: "hark-call", withExtension: "txt").map { $0.deletingLastPathComponent() }
 
   // nil: what it needs does not lie in this app
   init?(folder: URL?) {
-    guard let folder, let wide = Finder("hark-a", in: folder), let strict = Finder("hark-b", in: folder) else { return nil }
-    self.wide = wide
-    self.strict = strict
+    guard let folder, let reader = Reader(in: folder) else { return nil }
+    self.reader = reader
   }
 
   func takes(_ x: [Float]) { queue.async { self.hears(x) } }
@@ -157,7 +157,7 @@ final class Hark {
   // all that it was given is heard (only for the offline test)
   func settled() { queue.sync {} }
 
-  private func close() { open = false; since = 0 }
+  private func close() { open = false }
 
   private func hears(_ x: [Float]) {
     x.withUnsafeBufferPointer { ring.add($0) }
@@ -165,24 +165,18 @@ final class Hark {
     let now = ring.count
     if louder(x) { loudAt = now }
     guard now - loudAt < Self.STAYS else { return close() }
-    var heard = false
-    if !open || since > Self.LONG {                 // something begins to sound, or this stream has run long enough: a new one, and it hears what was just before too
-      wide.anew()
-      let before = ring.last(open ? Self.OVERLAP : Self.PRE)
+    var x = x
+    if !open {                                      // something begins to sound: a new line, and it reads what was just before too
+      reader.anew()
       open = true
-      since = before.count
-      heard = wide.hears(evened(before))
-    } else {
-      since += x.count
-      heard = wide.hears(evened(x))
+      x = ring.last(Self.PRE)
     }
-    if heard, asks == nil, now - heardAt > Self.AGAIN { asks = now + Self.TAIL }
-    guard let at = asks, now >= at else { return }
+    let said = reader.reads(evened(x))
+    if reader.isCall(said.words) || (asks != nil && !said.words.isEmpty) { line = said.words }
+    if asks == nil, now - heardAt > Self.AGAIN, reader.isCall(said.words) { asks = now + (said.ends ? 0 : Self.TAIL) }
+    guard let at = asks, now >= at || said.ends else { return }
     asks = nil
-    strict.anew()
-    var last = ring.last(Self.CALL + Self.TAIL), fresh = Even()
-    fresh(&last)
-    guard strict.hears(last + [Float](repeating: 0, count: 3 * RATE / 5)) else { return log.info("something like the call") }
+    guard reader.isCall(line) else { return log.info("something like the call") }
     heardAt = now
     calls = true
     log.notice("the call")
