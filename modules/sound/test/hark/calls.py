@@ -3,7 +3,7 @@
 #   python calls.py hear <folder of the model> <out.json> <words to lean towards, with commas> <folder of 16 kHz sounds, or one long sound> [...]
 #   python calls.py shows <out folder> <item of archive.org>:<how many of its files> [...]
 #   python calls.py count <the name, as a pattern> <what was written.json> [...]
-import glob, json, os, re, subprocess, sys, time, urllib.parse, urllib.request, wave
+import glob, json, os, re, shutil, subprocess, sys, time, urllib.parse, urllib.request, wave
 import numpy as np
 
 R = 16000
@@ -68,16 +68,14 @@ def hear(model, out, words, *sounds):
         v.writelines(f"{l.rsplit(' ', 1)[0]}\t{-i}\n" for i, l in enumerate(open(tokens, encoding="utf-8").read().splitlines()) if l)
     open("/tmp/words.txt", "w").write("\n".join(words.split(",")) + "\n")
     said = {}
-    for score in (0, 2, 4, 6):
-        more = dict(decoding_method="modified_beam_search", max_active_paths=4, hotwords_file="/tmp/words.txt", hotwords_score=float(score), modeling_unit="bpe", bpe_vocab="/tmp/bpe.vocab") if score else dict(decoding_method="greedy_search")
+    for score in map(float, os.environ.get("LEANS", "0,2,4,6").split(",")):
+        more = dict(decoding_method="modified_beam_search", max_active_paths=4, hotwords_file="/tmp/words.txt", hotwords_score=score, modeling_unit="bpe", bpe_vocab="/tmp/bpe.vocab") if score else dict(decoding_method="greedy_search")
         ear = sherpa_onnx.OnlineRecognizer.from_transducer(tokens=tokens, encoder=f("encoder.onnx"), decoder=f("decoder.onnx"), joiner=f("joiner.onnx"), num_threads=2, enable_endpoint_detection=True,
             rule1_min_trailing_silence=1.2, rule2_min_trailing_silence=0.8, rule3_min_utterance_length=300, **more)
         for s in sounds:
             files, began = sorted(glob.glob(f"{s}/*.wav")) if os.path.isdir(s) else [s], time.time()
-            if len(files) == 1 and score in (2, 6):  # the hours of talk take their time
-                continue
-            said[f"{os.path.basename(s)} · leans {score}"] = {os.path.basename(p): heard(ear, read(p)) for p in files}
-            print(f"its own: {os.path.basename(s)} · leans {score}: {len(files)} sounds in {time.time() - began:.0f} s", flush=True)
+            said[f"{os.path.basename(s)} · leans {score:g}"] = {os.path.basename(p): heard(ear, read(p)) for p in files}
+            print(f"its own: {os.path.basename(s)} · leans {score:g}: {len(files)} sounds in {time.time() - began:.0f} s", flush=True)
     json.dump(said, open(out, "w"), ensure_ascii=False)
 
 
@@ -90,7 +88,7 @@ def shows(out, *items):
         for x in mp3:
             to = f"{out}/{name}-{len(os.listdir(out))}"
             urllib.request.urlretrieve(f"https://archive.org/download/{name}/{urllib.parse.quote(x['name'])}", to + ".mp3")
-            subprocess.run(["afconvert", "-f", "WAVE", "-d", "LEI16@16000", "-c", "1", to + ".mp3", to + ".wav"], check=True)
+            subprocess.run(["afconvert", "-f", "WAVE", "-d", "LEI16@16000", "-c", "1", to + ".mp3", to + ".wav"] if shutil.which("afconvert") else ["ffmpeg", "-nostdin", "-loglevel", "error", "-i", to + ".mp3", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", to + ".wav"], check=True)
             os.remove(to + ".mp3")
             print("show:", x["name"], f"{os.path.getsize(to + '.wav') / 32000 / 60:.0f} min", flush=True)
 

@@ -1,0 +1,56 @@
+name: hark-lean
+
+# The recogniser that lies in the app, leaning more and more towards a made-up name: how many of 48 voices it hears from across the room, and how often the name comes up in shows in which nobody says it.
+# On small machines, started by hand only.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hark-lean
+  cancel-in-progress: true
+
+jobs:
+  leans:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: calls, leans: "0,2,3" }
+          - { what: calls, leans: "4,5,6" }
+          - { what: shows, leans: "2", items: "theloneranger_201705:3 librivox_community_2013:3" }
+          - { what: shows, leans: "4", items: "theloneranger_201705:3 librivox_community_2013:3" }
+          - { what: shows, leans: "6", items: "theloneranger_201705:3 librivox_community_2013:3" }
+    timeout-minutes: 50
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: The recogniser and the voices
+        run: |
+          command -v ffmpeg > /dev/null || (sudo apt-get update -qq && sudo apt-get install -qq -y ffmpeg > /dev/null)
+          python3 -m venv "$RUNNER_TEMP/py" && "$RUNNER_TEMP/py/bin/pip" install -q sherpa-onnx numpy
+          at=https://github.com/k2-fsa/sherpa-onnx/releases/download; mkdir -p "$RUNNER_TEMP/model" "$RUNNER_TEMP/voices"
+          curl -fsSL --retry 3 $at/asr-models/sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06.tar.bz2 | tar -xj -C "$RUNNER_TEMP/model" &
+          [ "${{ matrix.what }}" = shows ] || for v in en_US-libritts_r en_GB-vctk en_US-l2arctic; do curl -fsSL --retry 3 $at/tts-models/vits-piper-$v-medium-int8.tar.bz2 | tar -xj -C "$RUNNER_TEMP/voices" & done
+          wait
+
+      - name: It hears them
+        env:
+          LEANS: ${{ matrix.leans }}
+        run: |
+          cd "$RUNNER_TEMP"; here="$GITHUB_WORKSPACE/modules/sound/test/hark"
+          if [ "${{ matrix.what }}" = calls ]; then
+            py/bin/python "$here/calls.py" say voices said "Hey Meera!" "Hey Meera, what's next today?"
+            node "$here/room.mjs" said near 0.6 25; node "$here/room.mjs" said far 3.2 15; to="near far"
+          else
+            py/bin/python "$here/calls.py" shows shows ${{ matrix.items }}; to=$(ls shows/*.wav)
+          fi
+          py/bin/python "$here/calls.py" hear model own.json "Hey Meera,Hey Mira,Meera,Mira" $to
+          py/bin/python "$here/calls.py" count "\b(m[eiy]+r+(a|ah|o|uh|e|er)?s?|my ?ra)\b" own.json
