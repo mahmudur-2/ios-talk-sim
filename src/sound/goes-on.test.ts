@@ -165,7 +165,7 @@ test('something else takes the sound in the moment in which a new engine is aske
   await p.begin(); pieces.slice(12).forEach((x) => p.sound.play(x)); await p.pass(1_500);
   p.dies({ ears: false }); await p.pass(SETTLE_MS + 40); p.away(true); await p.pass(9_000);
   assert.equal(whole(p).length, 1);
-  assert.deepEqual(p.events.flatMap((e) => (e.type === 'away' ? [e.on] : e.type === 'taken' ? ['taken'] : [])), [true, false]);
+  assert.deepEqual(p.events.flatMap((e) => (e.type === 'away' ? [e.on ? 'away' : 'back'] : e.type === 'taken' ? ['taken'] : [])), ['away', 'back']);
   const q = phone({ ears: true });
   await q.begin(); pieces.slice(12).forEach((x) => q.sound.play(x)); await q.pass(1_500);
   q.dies({ ears: false }); await q.pass(SETTLE_MS + 40); q.away(true, 2); await q.pass(3_000);
