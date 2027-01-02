@@ -48,6 +48,8 @@ export function makeHark(native: HarkNative | null, keeps: { read(): boolean; wr
 }
 
 // Her ear at home writes her name in many ways: as it is, as another name that sounds like it, or as a word. So one of the first words has to sound like it, no more: the same first letter, and the letters that are
-// heard (no vowels, no doubles) in the same order
+// heard (no vowels, no doubles) in the same order. The word of greeting may have grown together with it ("Yo" and her name written as one)
 const bones = (s: string) => s.toLowerCase().replace(/[^a-z]/g, '').replace(/(?!^)[aeiouyh]/g, '').replace(/(.)\1+/g, '$1');
-export const saysName = (text: string, name: string): boolean => text.trim().split(/\s+/).slice(0, 4).some((w) => bones(w) === bones(name));
+const GREETS = ['yo', 'hey', 'hay', 'hi', 'he', 'ha', 'oh', 'o', 'a', 'e'];
+export const saysName = (text: string, name: string): boolean => text.toLowerCase().trim().split(/\s+/).slice(0, 4).map((w) => w.replace(/[^a-z]/g, ''))
+  .some((w) => [w, ...GREETS.filter((g) => w.startsWith(g + name.slice(0, 1).toLowerCase())).map((g) => w.slice(g.length))].some((x) => bones(x) === bones(name)));

@@ -445,7 +445,7 @@ export function makeTalk(o: {
     historySync = loadingHistory ? 'latest' : 'none';
     drawThread();
   }
-  const isHis = () => { if (named) named = { locked: false }; if (owes) asksThread(); };
+  const isHis = () => { const was = named?.locked; if (named) named = { locked: false }; if (was) line.need({ type: 'unlocked' }); if (owes) asksThread(); };   // her side keeps back what is his until this line comes
 
   function handleNeed(e: NeedFromHer) {
     if (e.type === 'hello') {

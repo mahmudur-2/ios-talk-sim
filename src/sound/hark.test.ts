@@ -50,6 +50,6 @@ test('it says why it rests, and a microphone that he refused is no ear that hear
 });
 
 test('her name as an ear writes it down', () => {
-  for (const s of ['Hey Mira, what is next?', 'Hey, Meera.', 'Mirra?', 'hey Myra can you', 'Okay hey Mirah', 'Hey Maria, what is next?']) assert.equal(saysName(s, 'Mira'), true, s);
-  for (const s of ['', 'Hey there.', 'So I told him about it, Mira', 'Hey, Martha is here', 'Hey Mark']) assert.equal(saysName(s, 'Mira'), false, s);
+  for (const s of ['Hey Mira, what is next?', 'Hey, Meera.', 'Mirra?', 'hey Myra can you', 'Okay hey Mirah', 'Hey Maria, what is next?', 'Yomira, what is next?', 'Heymira.']) assert.equal(saysName(s, 'Mira'), true, s);
+  for (const s of ['', 'Hey there.', 'So I told him about it, Mira', 'Hey, Martha is here', 'Hey Mark', 'Admire it', 'Home are you?']) assert.equal(saysName(s, 'Mira'), false, s);
 });

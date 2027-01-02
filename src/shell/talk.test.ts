@@ -1512,8 +1512,9 @@ test('called by her name behind a locked screen: the talk opens there, its start
   assert.deepEqual([r.snd.did.includes('open'), start(r)?.named, start(r)?.locked], [true, true, true]);
   r.drop(); r.tick(600); r.up(); r.her(HELLO);
   assert.equal(asks(r), 1, 'the line came back: nothing of his thread comes onto a locked phone');
-  r.m.unlocked();
+  r.m.unlocked(); r.m.front(true);
   assert.equal(asks(r), 2);
+  assert.deepEqual(r.sent().map((j) => j.type as string).filter((t) => t === 'unlocked' || t === 'history'), ['history', 'unlocked', 'history'], 'her side hears it first, and once');
   r.listen(); r.her({ type: 'heard', text: 'Hey Meera, what is next?' }); r.her({ type: 'state', state: 'thinking' }); r.her({ type: 'done' }); r.her({ type: 'state', state: 'idle' }); r.tick(600);
   assert.deepEqual([start(r)?.named, start(r)?.locked], [true, false], 'from then on it is his own talk');
 });
