@@ -2,7 +2,8 @@
 // this file into the app's own target: "If an app intent can run in the foreground, its code needs to live in your app bundle" (Apple, openAppWhenRun).
 // - "Talk" opens the app and marks "a press came" (OutsidePress, modules/outside); the app then does what a tap on Talk does. It starts no sound and no recording.
 // - "Talk, phone locked" opens nothing. The phone stays in his pocket, locked, and she listens; the next press ends the talk. Apple lets an app begin to hear behind a locked screen only inside a press
-//   of this kind (AudioRecordingIntent), and only with a Live Activity: her card on the lock screen (modules/card). Where the app's code does not run, or there is no card, it says so.
+//   of this kind (AudioRecordingIntent), and only with a Live Activity: her card on the lock screen (modules/card), which such a press may lay down (LiveActivityIntent). Where the app's code does not
+//   run, or there is no card, it says so.
 // The phrases: Apple's guide, App Shortcuts: "You have to include your app name"; each phrase holds the token, so the real name comes from the build.
 import AppIntents
 import UIKit
@@ -25,7 +26,7 @@ struct TalkIntent: AppIntent {
 }
 
 @available(iOS 18.0, *)
-struct TalkLockedIntent: AudioRecordingIntent {
+struct TalkLockedIntent: AudioRecordingIntent, LiveActivityIntent {
   static let title: LocalizedStringResource = "Talk, phone locked"
   static let description = IntentDescription("The phone stays locked, and she listens. Press again to end.")
   static let openAppWhenRun = false
