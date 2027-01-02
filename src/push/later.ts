@@ -8,14 +8,15 @@
 // One that he asked to be loud ("wake me", "alarm") is an alarm of the iPhone's own, through silent mode and Focus. He may fall asleep with the line open, so two things are not as with a notice: the
 // iPhone's question comes at once, for in this second he has the phone in his hand; and it rings at its minute also while they talk, and she leaves it to the phone (what the answer names in `loud`).
 // Where he lets this app set none it is a notice like the others and not named there: then she must not say "I'll wake you". As long as he has not answered the question, it is not named at all.
-import type { NeedToHer, Ring } from '../talk/needs.ts';
+// What he lets this phone do stands in every answer (may), also in one to an empty list: so she knows it before he asks her whether it will ring.
+import type { Asked, NeedToHer, Ring } from '../talk/needs.ts';
 import { realClock } from '../talk/talk-line.ts';
 import type { Clock } from '../talk/talk-line.ts';
 
 export type NativeLater = {
   later(id: string, title: string, body: string, at: number, turn: number): Promise<boolean>; never(ids: string[]): void;
   alarm?(id: string, says: string, at: number): Promise<boolean>;                                                        // false: he lets this app set none
-  own(): Promise<{ device: string; may: boolean; waiting: string[]; shown: string[]; turn?: number; alarms?: 'yes' | 'ask' | 'no' }>;      // may: he has let this app give notices, so no question comes; alarms: the same for alarms
+  own(): Promise<{ device: string; may: boolean; asks?: boolean; waiting: string[]; shown: string[]; turn?: number; alarms?: Asked }>;      // may: he has let this app give notices, so no question comes; asks: iOS has not asked him yet; alarms: the same for alarms
 };
 export const LINES = 4;                                                       // her sentences for a locked phone: her-1.wav and so on, laid into the app where it is signed
 export type Later = { has: (all: readonly Ring[]) => void; none: () => void; talks: (open: boolean, hears: boolean) => void };       // hears: her line stands, so that she can say one herself
@@ -32,7 +33,7 @@ export function makeLater(native: NativeLater, send: (j: NeedToHer) => void, clo
     if (works) return;
     works = true;
     while (next && all) {
-      const list = all, rung = new Set<string>(), loud: string[] = [], sets: { r: Ring; at: number; alarm: boolean }[] = [], has: { device?: string; shown?: string[] } = {}; let soon = Infinity;
+      const list = all, rung = new Set<string>(), loud: string[] = [], sets: { r: Ring; at: number; alarm: boolean }[] = [], has: { device?: string; shown?: string[]; may?: { rings: Asked; loud: Asked } } = {}; let soon = Infinity;
       next = false;
       try {
         const own = await native.own(), gone = own.waiting.filter((id) => !list.some((r) => r.id === id));
@@ -55,6 +56,8 @@ export function makeLater(native: NativeLater, send: (j: NeedToHer) => void, clo
           else if (!own.may && talk || !await notice()) continue;
           rung.add(r.id); if (at > now()) soon = Math.min(soon, at);
         }
+        const his = own.may ? own : await native.own();                        // he may have answered just now
+        has.may = { rings: his.may ? 'yes' : his.asks ? 'ask' : 'no', loud: his.alarms ?? 'no' };
       } catch { /* the phone did not take them: she rings him the other way */ }
       alarms = loud;
       if (next) continue;

@@ -8,11 +8,11 @@ import { makeLater } from './later.ts';
 const r = (id: string, at: number): Ring => ({ id, at, title: 'Her', body: `made-up ${id}` }), rest = () => new Promise((ok) => setTimeout(ok, 5));
 // says: what he answers when the iPhone asks him; may: he has answered with a yes already; sees: where the iPhone may show a notice at all; alarms: whether he lets the app set any (ask: he has not been asked)
 function phone({ says = true, may = true, sees = true, alarms = undefined as 'yes' | 'ask' | 'no' | undefined } = {}) {
-  const set = new Map<string, number>(), loud = new Map<string, number>(), lines = new Map<string, number>(), shown: string[] = [], said: NeedToHer[] = [], waits: { ms: number; f: () => void }[] = []; let asked = 0, now = 0, turn = -1, answer = (_: boolean) => {};
+  const set = new Map<string, number>(), loud = new Map<string, number>(), lines = new Map<string, number>(), shown: string[] = [], said: NeedToHer[] = [], mays: unknown[] = [], waits: { ms: number; f: () => void }[] = []; let asked = 0, told = false, now = 0, turn = -1, answer = (_: boolean) => {};
   const native = {
-    later: async (id: string, _t: string, _b: string, at: number, line: number) => { if (at <= now) return shown.includes(id); if (!may) { asked++; may = says; } if (!may) return false; loud.delete(id); set.set(id, at); lines.set(id, line); return true; },
+    later: async (id: string, _t: string, _b: string, at: number, line: number) => { if (at <= now) return shown.includes(id); if (!may) { asked++; told = true; may = says; } if (!may) return false; loud.delete(id); set.set(id, at); lines.set(id, line); return true; },
     never: (ids: string[]) => { ids.forEach((id) => { set.delete(id); loud.delete(id); }); },
-    own: async () => ({ device: 'd1', may, waiting: [...set.keys(), ...loud.keys()], shown: sees ? [...shown] : [], turn, ...(alarms && { alarms }) }),
+    own: async () => ({ device: 'd1', may, asks: !may && !told, waiting: [...set.keys(), ...loud.keys()], shown: sees ? [...shown] : [], turn, ...(alarms && { alarms }) }),
     ...(alarms && { alarm: async (id: string, _s: string, at: number) => {
       if (alarms === 'ask') alarms = (await new Promise<boolean>((ok) => { asked++; answer = ok; })) ? 'yes' : 'no';
       if (alarms === 'no' || at <= now) return false;
@@ -21,7 +21,7 @@ function phone({ says = true, may = true, sees = true, alarms = undefined as 'ye
   };
   const clock = (ms: number, f: () => void) => { const w = { ms, f }; waits.push(w); return () => { const i = waits.indexOf(w); if (i >= 0) waits.splice(i, 1); }; };
   const goes = (to: number) => { now = to; for (const all of [set, loud]) for (const [id, at] of [...all].sort((a, b) => a[1] - b[1])) if (at <= to) { all.delete(id); shown.push(id); if (all === set) turn = lines.get(id)!; } };
-  return { set, loud, lines, shown, said, waits, asked: () => asked, answers: (v: boolean) => answer(v), goes, later: makeLater(native, (j) => said.push(j), clock, () => now) };
+  return { set, loud, lines, shown, said, mays, waits, asked: () => asked, answers: (v: boolean) => answer(v), goes, later: makeLater(native, (j) => { const { may: lets, ...rest } = j as Extract<NeedToHer, { type: 'reminders' }>; said.push(rest); mays.push(lets); }, clock, () => now) };
 }
 const MIN = 60_000;
 const says = (rings: string[], shown: string[] = []): NeedToHer => ({ type: 'reminders', device: 'd1', shown, rings });
@@ -138,4 +138,11 @@ test('he lets this app set no alarm: it is a notice like the others, and the ans
 test('it rings with one of her four sentences after the other, in the order of their hours, and goes on where it stopped', async () => {
   const p = phone(); p.later.has([r('late', 50), r('a', 10), r('b', 20)]); await rest(); assert.deepEqual(['a', 'b', 'late'].map((id) => p.lines.get(id)), [0, 1, 2]);
   p.goes(20); p.later.has([r('late', 50), r('c', 30), r('d', 40)]); await rest(); assert.deepEqual(['c', 'd', 'late'].map((id) => p.lines.get(id)), [2, 3, 0]);
+});
+
+test('each answer says what he lets his phone do, also the one to an empty list: she knows it before he asks whether it will ring', async () => {
+  const p = phone({ may: false, alarms: 'ask' }); p.later.has([]); await rest(); assert.deepEqual([p.said, p.mays], [[says([])], [{ rings: 'ask', loud: 'ask' }]]);
+  p.later.has([r('a', 10 * MIN)]); await rest(); assert.deepEqual(p.mays.at(-1), { rings: 'yes', loud: 'ask' }, 'he has said yes in this moment');
+  p.later.has([r('a', 10 * MIN), L('b', 20 * MIN)]); await rest(); p.answers(true); await rest(); assert.deepEqual(p.mays.at(-1), { rings: 'yes', loud: 'yes' });
+  const n = phone({ says: false, may: false }); n.later.has([r('a', 10 * MIN)]); await rest(); assert.deepEqual(n.mays, [{ rings: 'no', loud: 'no' }]);
 });

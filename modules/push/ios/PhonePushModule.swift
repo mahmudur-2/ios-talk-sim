@@ -341,7 +341,7 @@ public class PhonePushModule: Module {
     }
 
     // may: he has let this app give notices. waiting: those that iOS holds and has not given yet, alarms too. shown: those of the last day whose hour is over, and that iOS has given: while he lets this
-    // app give no notices, alarms only. turn: the last of her sentences that rang. alarms: whether he lets this app set alarms
+    // app give no notices, alarms only. asks: iOS has not asked him about notices yet. turn: the last of her sentences that rang. alarms: whether he lets this app set alarms
     AsyncFunction("own") { (promise: Promise) in
       let center = UNUserNotificationCenter.current()
       center.getNotificationSettings { his in
@@ -351,7 +351,7 @@ public class PhonePushModule: Module {
           let waiting = Set(all.map { $0.identifier }).union(Alarms.waiting(Array(own.keys)))
           let over = own.filter { $0.value <= now && $0.value > now - 86_400_000 && !waiting.contains($0.key) }.map { $0.key }
           let shown = over.filter { sees || lines[$0] == OwnNotices.loud }
-          promise.resolve(["device": OwnNotices.device, "may": his.authorizationStatus == .authorized, "waiting": Array(waiting), "shown": shown, "turn": OwnNotices.last(over), "alarms": Alarms.may] as [String: Any])
+          promise.resolve(["device": OwnNotices.device, "may": his.authorizationStatus == .authorized, "asks": his.authorizationStatus == .notDetermined, "waiting": Array(waiting), "shown": shown, "turn": OwnNotices.last(over), "alarms": Alarms.may] as [String: Any])
         }
       }
     }

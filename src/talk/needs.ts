@@ -12,6 +12,7 @@ export type PushDevice = { platform: 'ios'; token: string };                    
 export type JobStatus = 'done' | 'failed';                                                        // 15: result of a toss job
 export type HistoryLine = { id: string; who: 'his' | 'her'; text: string; at: number; model?: string };
 export type Why = 'changed' | 'used' | 'late' | 'unknown';
+export type Asked = 'yes' | 'ask' | 'no';                                                           // what he has said to the iPhone's question; ask: it has not asked him yet
 export type Ring = { id: string; at: number; title: string; body: string; loud?: true };          // a reminder that is still ahead. at: its hour, in ms; title, body: what may stand on a locked phone; loud: he asked for an alarm
 
 // phone -> her
@@ -21,7 +22,7 @@ export type NeedToHer =
   | { type: 'act'; n: number; on: string; does: string; with?: string }                    // his touch on a thing she holds; the same act with the same n counts once
   | { type: 'history'; before?: string; limit: number }                                    // 12
   | { type: 'dropped'; id: string }                                                        // 13: the phone has dropped what the wipe named
-  | { type: 'reminders'; rings: string[]; loud?: string[]; device?: string; shown?: string[] };       // these his phone rings by itself (loud: as an alarm, through silent mode), and these it has shown him in the last day (push/later.ts)
+  | { type: 'reminders'; rings: string[]; loud?: string[]; device?: string; shown?: string[]; may?: { rings: Asked; loud: Asked } };       // these his phone rings by itself (loud: as an alarm, through silent mode), and these it has shown him in the last day; may: what he lets it do (push/later.ts)
 
 // her -> phone
 export type NeedFromHer =
