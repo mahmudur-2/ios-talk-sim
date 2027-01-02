@@ -70,7 +70,7 @@ test('done holds what she finished: a page that only lies in a place is not in i
   assert.deepEqual(done(thing('page', 'done'), { ...thing('kept', 'done'), result: { says: 'Kept.' } }, thing('typo', 'done', 'Today'), thing('map', 'failed')), ['kept', 'typo', 'map']);
 });
 
-const NOW = { door: 'kept', home: 'open', away: false, keeps: false, can: ['holds'], note: '', late: '', news: false, holds: { says: null, things: [] }, earlier: { lines: [], more: false, loading: false } } as unknown as Now;
+const NOW = { door: 'kept', home: 'open', away: false, keeps: false, can: ['holds'], note: '', late: '', news: false, holds: { says: null, things: [] }, reminds: [], earlier: { lines: [], more: false, loading: false } } as unknown as Now;
 test('Home says one thing: what is wrong before what is new, and nothing waits last', () => {
   const text = (n: Partial<Now>) => homeSays({ ...NOW, ...n })?.text;
   assert.equal(text({}), HOME.nothing);
@@ -86,6 +86,10 @@ test('Home says one thing: what is wrong before what is new, and nothing waits l
   assert.equal(homeSays({ ...NOW, holds: asks }), asks.says);
   assert.equal(text({ holds: asks, note: NOTES.N16, away: true }), NOTES.N16);
   assert.equal(text({ can: [] }), undefined, 'a build that names nothing she holds never says that nothing waits');
+  const NOON = Date.parse('2027-01-02T17:00:00Z'), ring = (id: string, h: number, body: string) => ({ id, at: NOON + h * 3_600_000, title: 'Her', body }), reminds = [ring('r1', -0.1, 'Over already.'), ring('r2', 5, 'Call the bank.'), ring('r3', 26, 'Water the fern.')];
+  assert.deepEqual(homeSays({ ...NOW, reminds }, NOON), { text: HOME.nothing, next: { hour: '5:00 PM', says: 'Call the bank.' } }, 'under it stands what she reminds him of next, and never one whose hour is over');
+  assert.deepEqual(homeSays({ ...NOW, reminds }, NOON + 6 * 3_600_000), { text: HOME.nothing, next: { hour: 'Tomorrow, 2:00 PM', says: 'Water the fern.' } });
+  assert.equal(homeSays({ ...NOW, reminds, holds: asks }), asks.says, 'where something waits on him, only that');
 });
 test('how home is, behind her name: it does not answer only where he has given her a way there', () => {
   const is = (x: Partial<Now>) => homeIs({ door: 'kept', home: 'closed', ...x });

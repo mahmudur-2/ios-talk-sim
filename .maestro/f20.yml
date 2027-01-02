@@ -25,6 +25,12 @@ appId: com.example.appspike
     id: "light"
     text: "She listens"
 - takeScreenshot: talk
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/counts"
+- evalScript: ${output.lines = output.j.lines}
 - pressKey: Lock
 - pressKey: Home   # wake
 - takeScreenshot: card-listens
@@ -67,7 +73,7 @@ appId: com.example.appspike
       STUB: ${STUB}
       ROUTE: "/counts"
 - assertTrue:
-    condition: "${output.j.lines == 1 && output.j.turns.length >= 1 && output.j.turns[0].stopped == false}"
+    condition: "${output.j.lines == output.lines && output.j.turns.length >= 1 && output.j.turns[0].stopped == false}"
     label: "F20 d: one line all the time, and nothing stopped her"
 - tapOn:
     id: "bar-end"

@@ -24,7 +24,7 @@ import { makeBrainStub } from '../talk/brain-stub.ts';
 import { THINGS } from '../talk/held-stub.ts';
 import type { LineSocket } from '../talk/talk-line.ts';
 import { atoms, handlesOf, plain } from './handles.ts';
-import { herName, makeHer, silent, wayBackOf } from './her.ts';
+import { herName, makeHer, shutIn, silent, wayBackOf } from './her.ts';
 import type { Her, Keeps, Now } from './her.ts';
 import { homeSays } from './home/says.ts';
 
@@ -101,8 +101,9 @@ test('what she names is all that opens: a closed place opens the moment she name
   const r = rig();
   await wait();
   assert.deepEqual(closedTo(r.her.now().can), ['think', 'see', 'make']);
+  assert.deepEqual([shutIn(r.her.now()), shutIn({ door: 'none', can: [] })], [[], ['think', 'see', 'make']], 'but none looks shut in the bar before she has said what she can, as long as there is a way to her');
   r.up(['talk', 'toss']);
-  assert.deepEqual([r.her.now().home, closedTo(r.her.now().can)], ['open', ['think', 'make']]);
+  assert.deepEqual([r.her.now().home, closedTo(r.her.now().can), shutIn(r.her.now())], ['open', ['think', 'make'], ['think', 'make']]);
   assert.deepEqual(Object.keys(CLOSED).sort(), ['make', 'see', 'think']);
 });
 

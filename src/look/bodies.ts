@@ -37,6 +37,7 @@ export type Part = {
   halo?: Halo;                                         // lamps: the glow of a lit one
   page?: true;                                         // only on a page, never in the small seat of the bar ...
   seat?: true;                                         // ... and only in that seat
+  bar?: true;                                          // with seat: only in the app's own bar, not in the black pill at the top of the phone (card.ts)
 };
 export type Halo = readonly [number, Two<number>];     // how soft, how visible
 
@@ -87,14 +88,16 @@ const MOTES: Holds = { at: FIVE, drift: 4, calls: 'ring', kinds: { ...KINDS, now
 // An orb without an edge: one geometry, two looks. At night she is light: colours that add, and her voice turns her heart white. By day she
 // is coloured glass: colours that deepen, and her voice deepens her heart; a white heart would read as a hole in her. Its two sides never
 // stand more than about 60 px apart and their edges are long: one orb, never two balls.
+// drop: in the small seat of the bar she has an edge, a drop of glass with her light in it. Without one she was a second blue disc there, out of focus, beside the one of the chosen place (his eyes and Google's, Jan 2).
 // the glow round her: it falls off without a bend, because a bend in a fall shows as a faint ring on a light page
 const glow = (rgb: string, a: number): Paint => ({ stops: [1, 0.8426, 0.6914, 0.5472, 0.4109, 0.2841, 0.1689, 0.0694, 0].map((k, i) => [`rgba(${rgb},${+(a * k).toFixed(4)})`, +(0.085 * i).toFixed(3)] as const) });
-type OrbLook = { aura: Two<Paint>; left: Two<string>; right: Pick<Part, 'paint' | 'show' | 'deepens'>; top: Two<string>; heart: Two<string>; voice: Two<string>; covers?: true; holds: Holds };
+type OrbLook = { aura: Two<Paint>; left: Two<string>; right: Pick<Part, 'paint' | 'show' | 'deepens'>; top: Two<string>; heart: Two<string>; voice: Two<string>; covers?: true; holds: Holds; drop: Two<Paint> };
 const orb = (o: OrbLook) => ({ seat: 236, holds: o.holds, parts: [
   { id: 'aura', across: 360, page: true, show: { dark: 1, light: 0.5 }, follows: 'outer', brightens: 0.6, swells: 0.08, paint: o.aura },
   { id: 'left', across: 154, at: [-24, -13], soft: 38, adds: true, deepens: true, show: { dark: 0.9, light: 0.6 }, follows: 'outer', drift: [8, 6, 9], paint: o.left },
   { id: 'right', across: 154, at: [24, 26], soft: 38, adds: true, follows: 'outer', drift: [-7, 8, 11], ...o.right },
   { id: 'top', across: 110, at: [2, -28], soft: 32, adds: true, deepens: true, show: { dark: 0.34, light: 0.3 }, follows: 'outer', drift: [7, -7, 13], paint: o.top },
+  { id: 'drop', across: 172, seat: true, bar: true, show: same(1), follows: 'centre', paint: o.drop },
   { id: 'core', across: 66, at: [-4, -11], soft: 26, show: { dark: 0.62, light: 0 }, follows: 'centre', paint: o.heart },
   { id: 'core by day', across: 90, at: [-2, -6], soft: 30, deepens: !o.covers, show: { dark: 0, light: o.covers ? 0.55 : 0.36 }, follows: 'centre', paint: o.heart },
   { id: 'voice', across: 66, at: [-4, -11], soft: 17, voice: true, show: { dark: 0.98, light: 0 }, follows: 'centre', swells: 0.25, paint: o.voice },
@@ -106,12 +109,14 @@ export const BODIES = {
     aura: { dark: glow('59,156,255', 0.2), light: glow('0,113,227', 0.2) },
     left: both('#3b9cff'), right: { paint: both('#7a68ff'), show: { dark: 0.95, light: 0.62 }, deepens: true }, top: { dark: '#8fc4ff', light: '#7fd0ff' },
     heart: { dark: '#c4e0ff', light: '#2f7fee' }, voice: { dark: '#f2f8ff', light: '#1f5fe0' }, holds: MOTES,
+    drop: { dark: { at: [36, 30], stops: [['#e9f4ff', 0], ['#a9d3ff', 0.2], ['#4f9fff', 0.48], ['#6c68f5', 0.74], ['#4a3fc8', 1]] }, light: { at: [36, 30], stops: [['#e4f2ff', 0], ['#8cc6ff', 0.24], ['#2f86f2', 0.54], ['#5f52dd', 0.8], ['#4a3fc8', 1]] } },
   }),
   ember: orb({
     aura: { dark: glow('255,183,140', 0.18), light: glow('217,104,47', 0.18) },
     left: { dark: '#ffb78c', light: '#ffa06a' }, right: { paint: both('#788cff'), show: { dark: 0.8, light: 0.35 } }, top: { dark: '#ffe6a6', light: '#ffd98a' },
     heart: { dark: '#ffd9b8', light: '#f58a4b' }, voice: { dark: '#fff3d6', light: '#e8602a' }, covers: true,   // by day her cool side and her heart only lie there: peach times blue is mud
     holds: { ...MOTES, heart: [2, { dark: '#fff3d6', light: '#ffb78c' }] },
+    drop: { dark: { at: [36, 30], stops: [['#fff6e2', 0], ['#ffdcb8', 0.2], ['#ffb78c', 0.48], ['#b08ce0', 0.76], ['#788cff', 1]] }, light: { at: [36, 30], stops: [['#fff2dd', 0], ['#ffcf9e', 0.24], ['#f79a5e', 0.56], ['#d9682f', 0.82], ['#b9542a', 1]] } },
   }),
   // a flat disc on a dial; her voice is the dial, which grows thicker
   dial: { seat: 246, holds: { at: [-52, -128, 150, 34, 90].map((a) => on(232, 1.5, a)), calls: 'ring', kinds: {

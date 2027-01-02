@@ -3,7 +3,8 @@
 // it adds only the sentence for a note, and what the phone alone may keep: her door, his unsent words, and that she still owes an answer.
 import type { Act, Held, Side } from '../contract/things.ts';
 import { page } from '../look/measures.ts';
-import { PLACES } from '../look/places.ts';
+import { closedTo, PLACES } from '../look/places.ts';
+import type { PlaceId } from '../look/places.ts';
 import type { ThemeId } from '../look/themes.ts';
 import { ABOUT, GIVES, HOME, NOTES, SEE } from '../look/words.ts';
 import { makeApproval } from '../jobs/approval.ts';
@@ -64,6 +65,8 @@ export type Now = {
 export const herName = (icon?: string | null): string => icon?.trim().split(/\s+/)[0] || 'Her';
 // the phone has no way to her: he has not given it yet, or the phone does not give it back
 export const lost = (n: Pick<Now, 'door'>) => n.door === 'none' || n.door === 'unread';
+// the places that look shut in the bar. At each start she says anew what she can, and until then none does: pale signs that turn bright a second later looked like locks to him (Jan 2). Without a way to her all of them are
+export const shutIn = (n: Pick<Now, 'door' | 'can'>): PlaceId[] => (n.can.length || lost(n) ? closedTo(n.can) : []);
 // there is a way, and home has not answered on it since the app began: what she can is not known then, so nothing says that she can't. Her word for it, a moment long and then the true one; null: none is needed
 export const silent = (n: Pick<Now, 'door' | 'home' | 'can' | 'away'>): string | null => (n.home === 'open' || n.can.length || lost(n) ? null : n.away ? HOME.away : HOME.slow);
 export type Hear = { his: (level: number) => void; hers: (v: HerVoice) => void };

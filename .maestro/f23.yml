@@ -1,0 +1,84 @@
+# F23: how he begins in the places while nothing lies there yet. Think has ready questions: one goes to her at a touch, and her answer comes. Make has beginnings: one opens his line with its words in it.
+# See stands with its large camera. In a talk her light is pictured while she listens and while she speaks, large on Home. Its pictures stay with the run.
+# Made-up values only, given by the workflow with -e (STUB).
+appId: com.example.appspike
+---
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/reset"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "before F23: /reset answered 200"
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/holds?on=1&none=1"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "before F23: she can hold things and holds nothing"
+- launchApp:
+    stopApp: true
+    clearState: false
+    clearKeychain: false
+- extendedWaitUntil:
+    visible:
+      id: "name"
+      text: 'Home answers\.'
+    timeout: 90000
+- takeScreenshot: home
+
+# a. Make: a beginning opens his line, and its words stand in it.
+- tapOn:
+    id: "bar-make"
+    waitToSettleTimeoutMs: 500
+- extendedWaitUntil:
+    visible:
+      id: "make-idea-0"
+    timeout: 8000
+- assertVisible:
+    text: 'What should exist\?'
+- takeScreenshot: make-begins
+- tapOn:
+    id: "make-idea-0"
+    waitToSettleTimeoutMs: 500
+- extendedWaitUntil:
+    visible:
+      id: "composer.field"
+      text: 'Make me a page that shows.*'
+    timeout: 8000
+- takeScreenshot: his-line-begun
+- eraseText: 40
+- tapOn:
+    point: 50%, 30%
+    waitToSettleTimeoutMs: 500
+
+# b. Think: a ready question goes to her as it stands.
+- tapOn:
+    id: "bar-think"
+    waitToSettleTimeoutMs: 500
+- extendedWaitUntil:
+    visible:
+      id: "think-idea-0"
+    timeout: 8000
+- takeScreenshot: think-begins
+- tapOn:
+    id: "think-idea-0"
+    waitToSettleTimeoutMs: 500
+- extendedWaitUntil:
+    visible:
+      text: 'What should I do first today\?'
+    timeout: 8000
+- takeScreenshot: think-asked
+
+# c. See, with the camera large.
+- tapOn:
+    id: "bar-see"
+    waitToSettleTimeoutMs: 500
+- extendedWaitUntil:
+    visible:
+      id: "see-camera"
+    timeout: 8000
+- takeScreenshot: see

@@ -1,5 +1,5 @@
 // A sentence of hers (or his line): the words arrive one after another, in lines that end evenly. First they are drawn unseen, to learn how
-// wide each is. [Square brackets] make a handle: words he can touch, underlined; onHandle gets its number. (free: they are only brackets.) Read aloud, the sentence is one
+// wide each is. [Square brackets] make a handle: words he can touch, in the look's own colour, as everywhere on an iPhone; onHandle gets its number. (free: they are only brackets.) Read aloud, the sentence is one
 // thing, and each handle after it is one link. live: this is what she says now; its newest word has the look's live colour until another comes.
 import { useMemo, useRef, useState } from 'react';
 import type { TextStyle } from 'react-native';
@@ -11,7 +11,6 @@ import { page, press } from '../look/measures.ts';
 import type { Colors } from '../look/themes.ts';
 import { balanced } from './balance.ts';
 import { atoms, handlesOf, plain, tied } from './handles.ts';
-import { thin } from './light/paint.ts';
 import { useLook } from './look.tsx';
 import { rise, turns, word } from './move.ts';
 
@@ -46,12 +45,11 @@ export function Words({ as, text, free = false, max, colour, left = false, gap =
             <Animated.View key={i} style={[{ flexDirection: 'row', maxWidth: max }, j ? { marginLeft: space } : null, arrives(i)]}>
               {words[i].map((p, n) => {
                 if (p.h === null || !onHandle) return <Animated.Text key={n} {...HIDDEN} maxFontSizeMultiplier={page.grows} style={[style, left ? styles.wide : styles.middle, newest(i)]}>{p.t}</Animated.Text>;
-                const h = p.h, before = j > 0 && n === 0 && words[line[j - 1]].at(-1)!.h === h;       // the line under a handle also runs under its spaces
+                const h = p.h;
                 return (
                   <Pressable key={n} testID={testID && i === first(h) ? `${testID}-${h}` : undefined} {...(i === first(h) ? { accessibilityRole: 'link' as const, accessibilityLabel: links[h] } : { accessible: false, ...HIDDEN })} hitSlop={press.slop} onPress={() => onHandle(h)} onPressIn={() => setDown(h)} onPressOut={() => setDown(null)} style={{ opacity: down === h ? 0.6 : 1 }}>
                     <Text maxFontSizeMultiplier={page.grows} style={[style, { color: l.c.accentInk }]}>{p.t}</Text>
                     <View style={styles.reach} />
-                    <View style={{ position: 'absolute', left: before ? -space : 0, right: 0, bottom: Math.round((l.text(as).lineHeight as number) * 0.1), height: 1, backgroundColor: thin(l.c.accent, 0.3) }} />
                   </Pressable>
                 );
               })}

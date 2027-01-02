@@ -11,7 +11,7 @@ import { HIGH } from '../talk/held-look.ts';
 import { makeHeldStub, THINGS } from '../talk/held-stub.ts';
 import type { Made } from '../talk/held-stub.ts';
 import { parseNeed } from '../talk/needs.ts';
-import { AGAIN_MS, ANSWER_MS, fileOf, LATER_MS, makeHeld, MOST, thingsOf } from './held.ts';
+import { AGAIN_MS, ANSWER_MS, FIRST_MS, fileOf, LATER_MS, makeHeld, MOST, thingsOf } from './held.ts';
 import type { FileFetch } from './held.ts';
 import type { Door } from './shell.ts';
 
@@ -144,6 +144,17 @@ test('the line breaks after his touch: where the first list of the new line show
     s.hello('talk', 'holds'); s.list(list);
     assert.deepEqual([s.x('H6')!.touch, s.sent.length], [undefined, 1]);
   }
+});
+
+test('her hello alone, in the middle of an open line, holds no touch of his up: it goes out behind her list, or by itself a moment later', () => {
+  const r = rig();
+  r.up(); r.hello('talk', 'holds', 'reminders');
+  r.act('H6', 'yes');
+  assert.deepEqual([r.sent.length, r.x('H6')?.touch], [0, 'sent'], 'her list may be on its way');
+  r.late(FIRST_MS);
+  assert.deepEqual(r.sent.map((a) => [a.on, a.does]), [['H6', 'yes']], 'before: it never went out, and after ten seconds he read that home was not reached');
+  r.up(); r.hello('talk', 'holds'); r.act('H4', 'undo'); r.list(THINGS);
+  assert.deepEqual(r.sent.map((a) => a.on), ['H6', 'H4'], 'and behind her list at once');
 });
 
 test('what he throws away is gone at once, and goes out until she has heard it; a thing that she no longer holds takes no touch', () => {

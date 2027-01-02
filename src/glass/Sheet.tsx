@@ -1,6 +1,6 @@
 // The one sheet: it rises from below over a page and can be left from wherever a thumb lies. It follows a finger down at its head, at its foot and at her small
 // light over it, and closes past 120 px or on a flick; a pull in its middle closes it as long as what it holds stands at its top. A swipe from the left edge,
-// the way back that every iPhone has, closes it too.
+// the way back that every iPhone has, closes it too. The small grip at its head says so, as on every sheet of an iPhone.
 // It is solid, like the bar: an iPhone's frosted glass is Apple's, and behind it there is only page colour.
 import { useCallback, useEffect } from 'react';
 import type { ReactNode } from 'react';
@@ -12,6 +12,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { page, sheet } from '../look/measures.ts';
 import type { Edge } from './edge.ts';
 import { useFoot, useGlass } from './here.ts';
+import { thin } from './light/paint.ts';
 import { Scroll } from './Scroll.tsx';
 import { useLook } from './look.tsx';
 import { appear, run } from './move.ts';
@@ -34,11 +35,11 @@ export function Sheet({ children, head, foot, from = sheet.from, bare, stands, u
   const room = useFoot();                                                  // what stands at its foot stands over the bar while a talk goes on over it
   return (
     <Animated.View testID={testID} pointerEvents={under ? 'none' : 'auto'} accessibilityViewIsModal={!under} accessibilityElementsHidden={!!under} importantForAccessibility={under ? 'no-hide-descendants' : 'auto'} onAccessibilityEscape={close} style={[styles.sheet, { top: from, borderTopLeftRadius: r, borderTopRightRadius: r, backgroundColor: ground, borderTopWidth: from ? 1 : 0, borderTopColor: edge }, l.d.shadow[l.mode] ? ({ boxShadow: l.d.shadow[l.mode] } as ViewStyle) : null, slides]}>
-      <GestureDetector gesture={drag()}><Animated.View style={[styles.head, { paddingTop: sheet.pad }, fades]}>{head ?? <View style={{ height: 8 }} />}</Animated.View></GestureDetector>
+      <GestureDetector gesture={drag()}><Animated.View style={[styles.head, { paddingTop: sheet.pad }, fades]}>{from ? <View pointerEvents="none" style={[styles.grip, { backgroundColor: thin(l.c.ink, 0.2) }]} /> : null}{head ?? <View style={{ height: 8 }} />}</Animated.View></GestureDetector>
       <Scroll ground={ground} follow={follow} turn={turn} onPast={onPast ?? pulled} inner={{ paddingHorizontal: sheet.side, paddingBottom: foot ? sheet.pad : room }}><Animated.View style={fades}>{children}</Animated.View></Scroll>
       {foot ? <GestureDetector gesture={drag()}><Animated.View style={[styles.head, { paddingTop: 12, paddingBottom: room, transitionProperty: 'paddingBottom', transitionDuration: page.comesMs }, fades]}>{foot}</Animated.View></GestureDetector> : null}
       <GestureDetector gesture={swipe}><View accessible={false} style={styles.edge} /></GestureDetector>
     </Animated.View>
   );
 }
-const styles = StyleSheet.create({ sheet: { position: 'absolute', left: 0, right: 0, bottom: 0, overflow: 'hidden' }, head: { paddingHorizontal: sheet.side }, edge: { position: 'absolute', left: 0, top: 0, bottom: 0, width: sheet.side - 4 } });
+const styles = StyleSheet.create({ sheet: { position: 'absolute', left: 0, right: 0, bottom: 0, overflow: 'hidden' }, head: { paddingHorizontal: sheet.side }, grip: { position: 'absolute', alignSelf: 'center', top: sheet.grip[2], width: sheet.grip[0], height: sheet.grip[1], borderRadius: sheet.grip[1] / 2 }, edge: { position: 'absolute', left: 0, top: 0, bottom: 0, width: sheet.side - 4 } });

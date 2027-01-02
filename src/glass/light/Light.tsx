@@ -16,6 +16,7 @@ import { THEMES, THEME_IDS } from '../../look/themes.ts';
 import type { Colors, Mode } from '../../look/themes.ts';
 import { STEP_MS } from '../loud.ts';
 import type { HerVoice as Voice } from '../loud.ts';
+import { Around } from './Around.tsx';
 import { cssOf, over, softDisc, thin, washed } from './paint.ts';
 
 export type LightState = 'rest' | 'listening' | 'thinking' | 'speaking' | 'away';
@@ -195,9 +196,11 @@ function Lit({ p, mode, m, x, row, children }: { p: Drawn; mode: Mode; m: Moves;
     const [rest, listening, thinking, speaking, away] = mix.value, sum = rest + listening + thinking + speaking + away || 1, part = (2 * side) / columns;
     const wave = low + (high - low) * (0.5 + 0.5 * Math.cos(2 * Math.PI * (t.value / every - x / columns)));
     const loud = fast.value + (slow.value - fast.value) * part, lit = low + (1 - low) * Math.min(1, Math.max(0, loud * steps - far));       // the far lamps follow later
+    // while she listens it is the other way round: a slow wave comes in from both sides, and his voice lights her from the edge inward
+    const comes = low + (high - low) * (0.5 + 0.5 * Math.cos(2 * Math.PI * (t.value / 1.5 + far / steps))), hears = Math.max(still ? high : comes, low + (1 - low) * Math.min(1, Math.max(0, fast.value * steps - (steps - 1 - far))));
     const passes = still ? high : low + (1 - low) * Math.max(0, 1 - Math.abs(((t.value / band) % 1) * (columns + 1) - 1 - x));
     const way = page ? Math.min(1, 2 * seat.value) : inSeat ? Math.max(0, 2 * seat.value - 1) : seat.value;   // the page's lamps go out in the first half of the way into her seat, the seat's come on in the second: never two grids at once
-    return { opacity: (show * there(page, inSeat, pale, way, away) * ((rest + away) * wave + (listening + speaking) * lit + thinking * passes)) / sum };
+    return { opacity: (show * there(page, inSeat, pale, way, away) * ((rest + away) * wave + listening * hears + speaking * lit + thinking * passes)) / sum };
   });
   return <Animated.View style={[StyleSheet.absoluteFill, style]}>{children}</Animated.View>;
 }
@@ -255,13 +258,14 @@ function Closes({ track, mode, m }: { track: Track; mode: Mode; m: Moves }) {
   return <Animated.View style={[centred({}, track.across), { borderRadius: track.across / 2, borderWidth: track.line, borderColor: track.paint[mode] }, style]} />;
 }
 
-type LightProps = { body: BodyId; mode: Mode; state: SharedValue<number>; his: SharedValue<number>; voice: SharedValue<Voice>; seat: SharedValue<number>; points?: readonly Point[]; still?: boolean };
+type LightProps = { body: BodyId; mode: Mode; state: SharedValue<number>; his: SharedValue<number>; voice: SharedValue<Voice>; seat: SharedValue<number>; points?: readonly Point[]; still?: boolean; ear?: SharedValue<number> };
 const NONE: readonly Point[] = [];
-// state: which of the five (stateIndex); seat: 0 on a page, 1 in the seat of the bar; still: the phone asks for less movement
-export const Light = memo(function Light({ body, mode, state, his, voice, seat, points = NONE, still = false }: LightProps) {
+// state: which of the five (stateIndex); seat: 0 on a page, 1 in the seat of the bar; still: the phone asks for less movement; ear: this is she herself, and not a picture of her: what is round her in a talk is drawn
+// with her (Around.tsx), and she gathers and opens more. It says how open her ear is, 0 to 1
+export const Light = memo(function Light({ body, mode, state, his, voice, seat, points = NONE, still = false, ear }: LightProps) {
   const b: Body = BODIES[body], h = b.holds, theme = THEME_IDS.find((id) => DRESS[id].body === body)!, c = THEMES[theme].color[mode];
   const turns = useMemo(() => [...new Set(b.parts.flatMap((p) => (p.kind === 'arc' ? [p.turns ?? 24] : [])))], [b]);      // arcs that turn alike are one
-  const m = useMoves(turns, state, his, voice, seat, still, points.length > 0), { t, turned, slow, mix } = m, calm = b.calm === true;
+  const m = useMoves(turns, state, his, voice, seat, still, points.length > 0), { t, turned, slow, mix } = m, calm = b.calm === true, herself = ear !== undefined, round = useMemo(() => (ear ? { ...m, ear } : null), [ear, m.still, m.t, m.fast, m.slow, m.mix, m.seat]);
   // her pale colours are only there while they are needed
   const [pale, setPale] = useState(false);
   useAnimatedReaction(() => state.value === 4 || mix.value[4] > 0, (now, before) => { if (now !== before) scheduleOnRN(setPale, now); }, []);
@@ -272,7 +276,8 @@ export const Light = memo(function Light({ body, mode, state, his, voice, seat, 
   const whole = useAnimatedStyle(() => {
     const [rest, listening, thinking, speaking, away] = mix.value, sum = rest + listening + thinking + speaking + away || 1;
     const breath = 1 + light.breath * (1 - Math.cos((2 * Math.PI * t.value) / light.breathS)) / 2;
-    const scale = (rest * breath + listening * (0.92 + 0.05 * slow.value) + thinking * 0.86 + speaking * (calm ? breath : 1 + 0.18 * slow.value) + away) / sum;
+    const page = herself ? 1 - Math.min(1, Math.max(0, seat.value)) : 0;
+    const scale = (rest * breath + listening * (0.92 + (light.gathers - 0.92) * page + 0.05 * slow.value) + thinking * 0.86 + speaking * ((calm ? breath : 1 + 0.18 * slow.value) + (light.opens - 1) * page) + away) / sum;
     return {
       opacity: (rest + listening + speaking + thinking * 0.8 + away * 0.55) / sum,
       transform: [{ translateY: still ? 0 : light.lean * listening * (1 - seat.value) }, { scale }],
@@ -281,7 +286,9 @@ export const Light = memo(function Light({ body, mode, state, his, voice, seat, 
   const turn = useAnimatedStyle(() => ({ transform: [{ rotate: `${turned.value}deg` }] }));
   const held = useAnimatedStyle(() => ({ opacity: 1 - seat.value }));
   return (
-    <Animated.View pointerEvents="none" style={[{ width: light.stage, height: light.stage }, whole]}>
+    <View pointerEvents="none" style={{ width: light.stage, height: light.stage }}>
+    {round ? <Around id={theme} mode={mode} m={round} /> : null}
+    <Animated.View style={[StyleSheet.absoluteFill, whole]}>
       <Animated.View style={[StyleSheet.absoluteFill, b.upright ? null : turn]}>
         {parts.map((p: Drawn) => { const Draw = DRAW[p.kind ?? 'disc']; return <Draw key={`${body} ${p.id}${p.pale ? ' pale' : ''}`} p={p} mode={mode} m={m} i={turns.indexOf(p.turns ?? 24)} />; })}
       </Animated.View>
@@ -291,6 +298,7 @@ export const Light = memo(function Light({ body, mode, state, his, voice, seat, 
         {points.map((p) => <Held key={`${body} ${p.id}`} point={p} h={h} mode={mode} m={m} c={c} tints={DRESS[theme].points[mode]} />)}
       </Animated.View>
     </Animated.View>
+    </View>
   );
 });
 export const stateIndex = (s: LightState) => STATES.indexOf(s);

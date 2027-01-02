@@ -9,7 +9,7 @@ import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-na
 import Svg, { Path } from 'react-native-svg';
 import { scheduleOnRN } from 'react-native-worklets';
 import { bar, gives, page, talked } from '../../look/measures.ts';
-import { GIVES, HOME, WORDS } from '../../look/words.ts';
+import { GIVES, HOME, SEE, WORDS } from '../../look/words.ts';
 import type { Given } from '../../phone/port.ts';
 import { lost } from '../her.ts';
 import { useGlass, useHer } from '../here.ts';
@@ -17,7 +17,7 @@ import { Press, T, useLook } from '../look.tsx';
 import { appear, spins } from '../move.ts';
 import { Tile } from './Tile.tsx';
 
-const FROM = ['photo', 'camera', 'file'] as const, TILE_HIGH = gives.tile[1] + gives.tileGap, NONE: readonly Given[] = [];
+const FROM = [['camera', SEE.camera], ['photo', SEE.photos], ['file', SEE.file]] as const, TILE_HIGH = gives.tile[1] + gives.tileGap, NONE: readonly Given[] = [];
 const SWIPED = Platform.OS === 'web' ? ({ touchAction: 'none' } as object as TextStyle) : null;   // a browser would keep a finger on the field for itself
 const returns = (send: () => void) => Platform.OS === 'web' ? (e: TextInputKeyPressEvent) => { if (e.nativeEvent.key === 'Enter') { e.preventDefault(); send(); } } : undefined;   // a browser's field of several lines knows no Return that sends
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
@@ -37,7 +37,7 @@ export function WritingLine({ onLines }: { onLines: (n: number) => void }) {
   // with something for her the line stays until she has all of it and his words have followed: what did not get there is still in it
   const goesUp = useRef(now.giving);
   useEffect(() => { const over = goesUp.current && !now.giving; goesUp.current = now.giving; if (over && now.open && !now.given.length && !now.draft) write(false); }, [now, write]);
-  const take = (from: (typeof FROM)[number]) => { const own = keeps; setMenu(false); setKeeps(false); setComes(true); void pick?.(from).then((it) => { setComes(false); if (it) her.give(own && !('not' in it) ? { ...it, private: true } : it); field.current?.focus(); }); };
+  const take = (from: (typeof FROM)[number][0]) => { const own = keeps; setMenu(false); setKeeps(false); setComes(true); void pick?.(from).then((it) => { setComes(false); if (it) her.give(own && !('not' in it) ? { ...it, private: true } : it); field.current?.focus(); }); };
 
   const down = useMemo(() => Gesture.Pan().enabled(rows <= bar.fieldLines && !on).activeOffsetY([-10_000, gives.close]).onStart(() => { scheduleOnRN(write, false); }), [rows, on, write]);
   // his voice note lasts as long as his finger lies on the sign; far to the left, letting go throws it away
@@ -52,7 +52,7 @@ export function WritingLine({ onLines }: { onLines: (n: number) => void }) {
     <GestureDetector gesture={down}><View style={styles.all}>
       {menu ? (
         <Animated.View testID="gives" style={[styles.menu, { backgroundColor: l.ground, borderRadius: l.shape.block, borderColor: l.d.rim[l.mode], boxShadow: l.d.shadow[l.mode] ?? undefined }, appear(page.comesMs)]}>
-          {FROM.map((from) => <Press key={from} testID={`give-${from}`} label={GIVES[from]} onPress={() => take(from)} style={styles.from}><T as="body" allowFontScaling={false}>{GIVES[from]}</T></Press>)}
+          {FROM.map(([from, words]) => <Press key={from} testID={`give-${from}`} label={words} onPress={() => take(from)} style={styles.from}><T as="body" allowFontScaling={false}>{words}</T></Press>)}
           <Press testID="give-private" label={GIVES.private} value={keeps ? GIVES.on : GIVES.off} onPress={() => setKeeps(!keeps)} style={[styles.from, styles.keeps, { borderColor: c.line }]}>
             <T as="body" allowFontScaling={false} colour={keeps ? 'ink' : 'sub'}>{GIVES.private}</T>
             <View style={[styles.switch, { backgroundColor: keeps ? c.accent : c.soft, alignItems: keeps ? 'flex-end' : 'flex-start' }]}><View style={[styles.knob, { backgroundColor: keeps ? c.onAccent : c.sub }]} /></View>

@@ -1,8 +1,8 @@
-// Make: a talk begins with what should exist. Under it stands what her hands are on and what waits for his yes, then the pages she made, each as the picture of itself, two beside each other, and then what else she did.
+// Make: he says or writes what should exist. Under it stands what her hands are on and what waits for his yes, then the pages she made, each as the picture of itself, two beside each other, and then what else she did.
 import { StyleSheet, View } from 'react-native';
 import type { ThingOf } from '../../contract/things.ts';
 import { gives, list, page, work } from '../../look/measures.ts';
-import { FIRST_LINES, HOLDS, WORK } from '../../look/words.ts';
+import { FIRST_LINES, HOLDS } from '../../look/words.ts';
 import { useGlass, useHer } from '../here.ts';
 import { Dim } from '../kinds/Foot.tsx';
 import { Press, T, useLook } from '../look.tsx';
@@ -11,13 +11,15 @@ import { Words } from '../Words.tsx';
 import { List } from './List.tsx';
 import { Page } from './Page.tsx';
 import { Alive, Filled, Job } from './Row.tsx';
+import { Ideas, Ways } from './Starts.tsx';
 import { madeOf, whenOf } from './work.ts';
 
 export function Make() {
-  const { talk, size } = useGlass(), { now } = useHer(), [first, second] = FIRST_LINES.make, { alive, pages, rest } = madeOf(now.holds.things), half = Math.floor((size.width - 2 * page.side - work.apart) / 2);
+  const { size } = useGlass(), { now } = useHer(), [first, second] = FIRST_LINES.make, { alive, pages, rest } = madeOf(now.holds.things), half = Math.floor((size.width - 2 * page.side - work.apart) / 2);
   return (
-    <Page id="make" first={first} second={second} onFirst={() => talk()} onSecond={() => talk()}>
-      <Filled id="make" some={alive.length + pages.length + rest.length > 0} none={WORK.none.make}>
+    <Page id="make" first={first} second={second}>
+      <Ways id="make" />
+      <Filled some={alive.length + pages.length + rest.length > 0} none={<Ideas id="make" />}>
         {alive.length ? <List first>{alive.map((x) => <Job key={x.id} thing={x} />)}</List> : null}
         {pages.length ? <View style={[styles.pages, alive.length ? styles.follows : null]}>{pages.map((x) => <Made key={x.id} thing={x} wide={half} />)}</View> : null}
         {rest.length ? <List first={!alive.length && !pages.length}>{rest.map((x) => <Job key={x.id} thing={x} />)}</List> : null}

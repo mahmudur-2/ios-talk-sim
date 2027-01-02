@@ -15,7 +15,7 @@ const LOST = 'I don’t know the way home yet.';
 
 // Home, while nothing is said
 export const HOME = {
-  nothing: 'Nothing waits on you.',
+  nothing: 'Nothing waits on you.', next: 'Next',                           // next: read aloud before the hour of her next reminder
   news: 'I have something to tell you.',
   away: 'I can’t reach home right now.',
   awayKeeps: 'Say it anyway. I’ll keep it and take it home.',               // only where the phone truly keeps it
@@ -31,7 +31,7 @@ export const HOME = {
 export const FIRST_LINES = {
   think: ['[Say all of it]. I won’t cut in.', 'Or ask me to [explain something], or to [test an idea].'],
   see: ['Show me.', 'Or [a file].'],
-  make: ['[What should exist?]', null],
+  make: ['What should exist?', 'Tell me, and I make it on your PC.'],
   teach: ['Teach me something.', 'Give me [a link], [a program at home], or say what I should keep.'],
 } as const;
 
@@ -63,14 +63,23 @@ export const TEACH = {
     { says: 'What I make and change on your PC, I can’t show you here yet.', until: 'holds' },
     { says: 'I can’t bring you news on a locked phone yet. A door at home opens that.', until: 'push' },
     { says: 'I can’t ring you yet. Until then I tell you a reminder at your next word.', until: 'reminders' },
-    { says: 'I can’t take a long talk yet. It opens when nothing you say can get lost on the way home.', until: 'think' },
+    { says: 'I can’t just listen yet while you think aloud. I answer when you pause.', until: 'think' },
   ]],
 } as const;
 
-// Make and Think, filled with what is really there (glass/places/work.ts). hard: how Think begins for as long as she cannot take a long talk; none: nothing is there yet
+// How he begins in Think and Make. say, write: the two ways to tell her; ideas: his own words, for as long as nothing lies there yet. One that ends with … is a beginning, and he writes the rest; any other goes to her as it stands
+export const STARTS = {
+  say: 'Say it', write: 'Write it', label: 'Or begin with',
+  ideas: {
+    think: ['What should I do first today?', 'What waits on me?', 'What did I decide this week?', 'Look this up for me: …'],
+    make: ['Make me a page that shows …', 'Write a letter to …', 'Build me a small tool that …', 'Find the file on my PC with …'],
+  },
+} as const;
+
+// Make and Think, filled with what is really there (glass/places/work.ts). hard: how Think begins for as long as she cannot take a long talk; under: the quiet line there, by what can come to stand in it
 export const WORK = {
-  hard: '[Ask me something hard.]', now: 'Now', ahead: 'Ahead', found: 'Found out', tomorrow: 'Tomorrow', alarm: 'as an alarm',
-  none: { make: 'What I make for you stands here.', found: 'What I find out for you stands here.', ahead: 'What I remind you of stands here.', both: 'What I find out for you stands here, and what I remind you of.' },
+  hard: 'Ask me something hard.', now: 'Now', ahead: 'Ahead', found: 'Found out', tomorrow: 'Tomorrow', alarm: 'as an alarm',
+  under: { found: 'I look it up, think it through, and it stands here.', ahead: 'What I remind you of stands here.' },
 } as const;
 
 // Think and Teach, once her side opens them
@@ -136,7 +145,7 @@ export const TALKED = {
   week: { Sun: 'Sunday', Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday', Sat: 'Saturday' },
 } as const;
 export const GIVES = {
-  plus: 'Give her something', photo: 'Photo', camera: 'Camera', file: 'File', out: 'Take it out',
+  plus: 'Give her something', photo: 'Photo', out: 'Take it out',
   private: 'Keep it private', on: 'On', off: 'Off', goes: 'On its way',
   note: 'Hold to say a voice note', cancel: 'Let go to cancel',
   has: 'I have it.',                                                       // what came without a word of his, and not before she has it

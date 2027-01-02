@@ -49,6 +49,12 @@ export const light = {
   lean: 8,
   meltMs: 360,                                         // a point that he kept or let go
   least: 0.6,                                          // where the words on Home need the room, her stage gives way down to this
+  // In a talk, on a page (light/Around.tsx), in the language of her card: she gathers while she listens, and opens while she speaks. ear: rings that come in to her: where one begins, at which part
+  // of that it has gone into her, ms for its way, its line, how soft it is, how visible it is in silence and at his loudest. out: light that goes out of her to both sides of the screen: a soft disc (how
+  // wide, how soft) on each side, drawn so much larger, so much wider than high, so far apart; from: its size before a word; how visible between two words and at her loudest; strong: its colour
+  gathers: 0.8, opens: 1.05,
+  ear: { rings: 2, across: 326, to: 0.48, ms: 3000, line: 1.5, soft: 11, star: 4, stands: 0.74, shows: [0.36, 1] as const },
+  out: { disc: [100, 35] as const, grows: 2, wide: 1.5, apart: 62, from: 0.84, shows: [0.45, 1] as const, strong: 0.5 },
 } as const;
 
 // The one point that travels. bow, most: its way bows by this part of its length, and never by more px; copy: what falls onto a place; gathersMs: his
@@ -65,7 +71,7 @@ export const page = {
   earlier: 170, written: 150, pull: 56, fade: 24, first: 16, below: 34, awayMs: 4000, unsureMs: 1000,
 } as const;
 export const press = { button: 46, wide: 52, pad: 22, tight: 10, slop: 12, gap: 10 } as const;      // tight: beside another one, each half the width
-export const sheet = { from: 146, side: 24, pad: 26, foot: 40, head: 72, letGo: 120, flick: 900, late: 60 } as const;
+export const sheet = { from: 146, side: 24, pad: 26, foot: 40, head: 72, letGo: 120, flick: 900, late: 60, grip: [36, 5, 9] as const } as const;      // grip: wide, high, so far under its upper edge
 
 // Her card on the lock screen: the model draws it from here, and so will the phone. at, text: px from the card's left edge; asleep, gathered,
 // open: her body as a part of its box; ring: how far outside her edge one begins, and how visible; every: at most one change in so many ms
@@ -80,6 +86,7 @@ export const card = {
 // The places and what lies behind her name
 // pad: a line's room above and below; head: before the next heading; words: so high over the bar a place clears for what they say, and fades above it
 export const list = { pad: 13, shelf: 15, head: 30, words: 210, fades: 120, right: 44 } as const;
+export const name = { sign: 11, gap: 5, line: 1.4, drop: 1 } as const;                            // beside her name on Home: the small sign that it opens
 export const names = { top: 8, line: 32, rise: 6, apart: 40, back: 30, rest: 22, stays: 500 } as const;   // apart, back: ms from line to line, as they come and as they leave; stays: ms before they fold
 export const looks = { face: 34, apart: 44, fills: 0.88, ring: 1.5, off: 3, under: 10, words: 18, dot: 6, dotGap: 8, foot: 124 } as const;   // the row of her eight looks. apart: from middle to middle; fills: how much of its circle a body fills
 // foldsMs: a sheet that fell is gone after this
@@ -93,6 +100,7 @@ export const think = { point: 6, pointGap: 12, says: 4, block: 18, why: 8, capti
 // Make and Think, filled. apart, rows: between two pictures, beside and under each other; tall: no picture is taller, for a width of 1; under, when: its name, and the hour; few: a change
 // of no more letters than this stands there as its words; point: before what is alive, out in the margin; breathMs: so it breathes while she is on it
 export const work = { apart: 14, rows: 26, tall: 1.25, under: 10, when: 2, few: 44, says: 3, point: 8, pointGap: 9, breathMs: 2400 } as const;
+export const starts = { pad: 15, sign: 20, line: 1.5 } as const;                                   // Think and Make while nothing lies there: a beginning in his own words, and the sign at its end
 export const taught = { rules: 22, says: 6, next: 20, runs: 22, from: 8, picture: 236 } as const;   // the sheet of an ability, a connection, a limit
 export const minds = { apart: 14, caption: 290, under: 2, hand: 14, as: 6, wakes: 0.6, breathMs: 2400, sleeps: 0.4, wakingMs: 1500 } as const;   // the names she can take. hand: a line under them that has a handle stands so far off, or it takes the touches on the words over it; wakingMs: they stay so long when one is waking
 export const chapters = { top: 34, apart: 26, state: 4, lines: 14, sunk: 0.45, goneMs: 140 } as const;   // the page about her: her three sentences, and the lines of the one that is open
@@ -124,9 +132,10 @@ export const itself = { back: 44, gap: 12, pulls: 0.35, rises: 24 } as const;
 export const change = { under: 6, between: 14, apart: 12, mark: 0.22, high: 360 } as const;
 export const receipt = { block: 20, line: 6, who: 20, handle: 14, when: 76, step: 8 } as const;
 
+// first, next: how high the camera stands over the whole width, and the two other ways under it
 // See. sight: a picture with her light on its spot (dims: the rest of the picture keeps this much; off: the ring stands so far outside the part; point: her light on its way; restMs: before she
 // looks whether the sheet stands, and then after each askMs); shows: the place and what follows from a sight (column: a kept step; fact: a date or a sum). large: what he shows her stands no higher than
 // this part of the screen; dims: it is no clearer than this until she has it; small: the ways once more, small beside her first line (the sign, the gap); file: a file stands there as a block (its edges);
 // lastsMs: so long it lies before her at home after she had it, and so long it stands there for him
 export const sight = { high: 300, dims: 0.62, off: 6, corners: 8, line: 2, band: 14, glow: 0.22, point: 8, opensMs: 320, restMs: 180, askMs: 50, tries: 40 } as const;
-export const shows = { row: 18, tile: [104, 138] as const, gap: 12, sign: 28, line: 1.7, caption: 8, under: 16, factGap: 10, fact: { fontSize: 22, lineHeight: 28 }, step: 12, column: 107, pairs: 18, means: 2, large: 0.33, dims: 0.6, small: [22, 8] as const, file: [18, 22] as const, lastsMs: 10 * 60_000 } as const;
+export const shows = { row: 18, tile: [104, 138] as const, first: 196, next: 132, gap: 12, sign: 28, line: 1.7, caption: 8, under: 16, factGap: 10, fact: { fontSize: 22, lineHeight: 28 }, step: 12, column: 107, pairs: 18, means: 2, large: 0.33, dims: 0.6, small: [22, 8] as const, file: [18, 22] as const, lastsMs: 10 * 60_000 } as const;

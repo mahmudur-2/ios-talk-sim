@@ -130,6 +130,7 @@ export function makeStub({ clientId, clientSecret, step = false, needs = false, 
   const listening = () => (holder?.listening ? holder : null);
   const hello = (): NeedFromHer => ({ type: 'hello', abilities: [...(names ? need.abilities : ['talk']), ...(brainOn ? ['brain'] : []), ...(heldOn ? ['holds'] : []), ...(ahead ? ['reminders'] : [])] });
   const holds = (): NeedFromHer => ({ type: 'holds', things: [...held.things()] });
+  const greets = (say: (j: NeedFromHer) => void) => { say(hello()); if (heldOn) say(holds()); };   // what she holds comes right behind her hello, each time: a phone that has the one waits for the other
   const routes: Record<string, (q: URLSearchParams) => Reply | Promise<Reply>> = {
     '/counts': () => [200, { ...c, turns, ...(asks.size ? { asks: { yes: need.yes, noes: need.noes } } : {}), ...(chose.length ? { brain: chose } : {}), ...(held.acts().length ? { holds: held.acts() } : {}), ...(rings.length ? { rings } : {}), ...(needs ? { needs: need } : need.tosses.length ? { tosses: need.tosses } : {}) }],
     '/go': () => { const next = waits.shift(); if (!next) return no('no turn waits'); next.run(); return [200, { turn: turns.length, step: next.name }]; },
@@ -157,19 +158,20 @@ export function makeStub({ clientId, clientSecret, step = false, needs = false, 
     '/drop': () => { const n = open.size; if (!n) return no('no line is open'); for (const s of open.keys()) s.destroy(); return [200, { dropped: n }]; },
     '/refuse': (q) => { const v = flag(q.get('on')); if (v === null) return no('on: 1 or 0'); refuse = v; return [200, { refuse }]; },
     '/busy': (q) => { const v = flag(q.get('on')); if (v === null) return no('on: 1 or 0'); busyOn = v; return [200, { busy: busyOn }]; },
-    '/brain': (q) => { const v = flag(q.get('on')); if (v === null) return no('on: 1 or 0'); brainOn = v; for (const say of tell.values()) say(hello()); return [200, { brain: v }]; },
+    '/brain': (q) => { const v = flag(q.get('on')); if (v === null) return no('on: 1 or 0'); brainOn = v; for (const say of tell.values()) greets(say); return [200, { brain: v }]; },
     '/remind': (q) => {
       const s = Number(q.get('in')), says = q.get('says') ?? 'Time for the made-up thing.';
       if (!(s > 0)) return no('in: seconds');
       ahead = [{ id: `r${++made}`, at: Date.now() + s * 1000, title: 'Her', body: says, ...(q.get('loud') === '1' && { loud: true as const }) }];
-      for (const say of tell.values()) { say(hello()); say({ type: 'reminders', all: ahead }); }
+      for (const say of tell.values()) { greets(say); say({ type: 'reminders', all: ahead }); }
       return [200, { id: ahead[0].id, at: ahead[0].at }];
     },
     '/holds': (q) => {
       const v = flag(q.get('on')), why = q.get('no');
       if (v === null && !why) return no('on: 1 or 0, or no=<why>');
       if (why) held.no(why);
-      if (v !== null) { heldOn = v; for (const say of tell.values()) { say(hello()); if (v) say(holds()); } }
+      if (q.get('none') === '1') held.none();                                // she can hold things, and holds nothing yet
+      if (v !== null) { heldOn = v; for (const say of tell.values()) greets(say); }
       return [200, { holds: heldOn }];
     },
     '/hold-done': (q) => { const v = flag(q.get('on')); if (v === null) return no('on: 1 or 0'); holdDone = v; return [200, { holdDone }]; },
@@ -210,7 +212,7 @@ export function makeStub({ clientId, clientSecret, step = false, needs = false, 
   };
   routes['/hello'] = (q) => {
     need.abilities = (q.get('list') ?? '').split(',').filter(Boolean); names = true;
-    for (const say of tell.values()) say(hello());
+    for (const say of tell.values()) greets(say);
     return [200, { abilities: need.abilities, lines: tell.size }];
   };
   if (needs) {

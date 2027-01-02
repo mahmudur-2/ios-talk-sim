@@ -251,6 +251,18 @@ jobs:
           . "$RUNNER_TEMP/flow.sh"
           flow f21 f21
 
+      # F23 is new: how Think and Make begin while nothing lies there, and See with its large camera. Its pictures are for eyes too
+      - name: F23, how he begins in Think and Make, a try that does not count yet
+        if: ${{ !cancelled() && env.DOOR == 'kept' && matrix.part == 4 }}
+        continue-on-error: true
+        timeout-minutes: 8
+        env:
+          MAESTRO_DRIVER_STARTUP_TIMEOUT: 120000
+          MAESTRO_CLI_NO_ANALYTICS: 1
+        run: |
+          . "$RUNNER_TEMP/flow.sh"
+          flow f23 f23
+
       # F16 is new, and where its slide begins is worked out and not measured: a try of its own, and a flow like the others once it was green here
       - name: F16, her made things, a try that does not count yet
         if: ${{ !cancelled() && env.DOOR == 'kept' && matrix.part == 2 }}

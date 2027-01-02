@@ -28,7 +28,7 @@ import { Names } from './behind/Names.tsx';
 import { useBorn } from './born.ts';
 import { Flights, useFly } from './Fly.tsx';
 import type { HerPlace } from './Fly.tsx';
-import { lost } from './her.ts';
+import { lost, shutIn } from './her.ts';
 import type { Her, Now } from './her.ts';
 import { GlassHere, HerHere } from './here.ts';
 import type { Glass as Whole, HerSpot, Over } from './here.ts';
@@ -91,11 +91,11 @@ function Screen({ her, phone, at: first = 'home', over: lies = null, writing: wr
   const listens = now.open && now.state === 'listening', asking = now.ask !== null && !writing, [asksHigh, setAsksHigh] = useState(0);      // asking: a card waits for his yes, and everything makes room for it
 
   // her light: her state, his loudness and hers
-  const state = useSharedValue(0), his = useSharedValue(0), voice = useSharedValue<HerVoice>(null), dim = useSharedValue(1);
+  const state = useSharedValue(0), his = useSharedValue(0), voice = useSharedValue<HerVoice>(null), dim = useSharedValue(1), ear = useSharedValue(1);      // ear: how open it is; while it is shut nothing comes in to her
   useEffect(() => her.hear({ his: (n) => { his.value = n; }, hers: (v) => { voice.value = v; } }), [her, his, voice]);
   const shows: LightState = now.away ? 'away' : now.state === 'idle' ? 'rest' : now.state;
   useEffect(() => { state.value = stateIndex(shows); }, [shows, state]);
-  useEffect(() => { dim.value = withTiming(paged && !now.open ? 0 : now.open && now.ear === 'shut' ? 0.55 : 1, { duration: 200 }); }, [now.open, now.ear, paged, dim]);
+  useEffect(() => { const shut = now.open && now.ear === 'shut'; dim.value = withTiming(paged && !now.open ? 0 : shut ? 0.55 : 1, { duration: 200 }); ear.value = withTiming(shut ? 0 : 1, { duration: 200 }); }, [now.open, now.ear, paged, dim, ear]);
 
   // where she is: on the page at one of three spots, or in her seat (seat 1), in a place and, while a talk is open, under a page of hers (rides); corner: while he writes in a place the pill is a field, and she waits at the top right
   // on a short phone, or over a sentence that needs the room, she is smaller, before anything lies on anything; her upper edge stays where it is
@@ -207,13 +207,13 @@ function Screen({ her, phone, at: first = 'home', over: lies = null, writing: wr
           </View>
         </View></GestureDetector>
         <Ask on={asking} foot={pill + bar.height + page.gap + endsHigh} onHigh={setAsksHigh} />
-        <Bar width={width} safe={safe} look={look} at={at} closed={closedTo(now.can)} signals={signals} answers={answers} still={still} aside={over !== null && !FOLDS.includes(over) && !rides} fades={at !== 'home' || over !== null}
+        <Bar width={width} safe={safe} look={look} at={at} closed={shutIn(now)} signals={signals} answers={answers} still={still} aside={over !== null && !FOLDS.includes(over) && !rides} fades={at !== 'home' || over !== null}
           talk={talks ? { ear: now.ear } : null} ends={ends} seat={does} called={does === 'turn' ? called : WORDS.seat[does]} seated={rides} says={says} field={writing ? { lines, node: <WritingLine onLines={setLines} /> } : null} lift={writing && keys ? keys + bar.overKeys - pill : 0}
           seatX={seatX} seatScale={seatScale} wet={wet} covered={covered}
           onPlace={(to) => { phone.tick('tap'); go(to); }} onHome={() => go('home')} onSeat={() => { phone.tick('tap'); if (does === 'turn') her.touch(); else if (does === 'home') go('home'); else if (does === 'write') write(true); else setNames(does === 'names'); }}
           onHold={() => { if (now.open) setNames(false); else talk(); }} onEar={() => her.ear?.(now.ear === 'shut')} onPen={() => { if (rides) setOver(null); write(true); }} onEnd={her.end} />
         <Animated.View pointerEvents="none" style={[{ position: 'absolute', left: width / 2 - light.stage / 2, top: -light.stage / 2 }, travels]}>
-          <Light body={d.body} mode={mode} state={state} his={his} voice={voice} seat={form} points={points} still={still} />
+          <Light body={d.body} mode={mode} state={state} his={his} voice={voice} seat={form} points={points} still={still} ear={ear} />
         </Animated.View>
         <Flights all={flights} her={herPlace} />
         {children}

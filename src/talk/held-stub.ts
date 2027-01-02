@@ -58,7 +58,7 @@ export function makeHeldStub(first: readonly Made[] = THINGS) {
     return x;
   };
   return {
-    things: () => list, acts: () => acts, no: (says: string) => { why = says; },
+    things: () => list, acts: () => acts, no: (says: string) => { why = says; }, none: () => { list = []; },
     // the same touch with the same number counts once, and an id that is no more here changes nothing: the answer is the list all the same
     act(a: { n: number; on: string; does: string }) {
       const key = `${a.n} ${a.on} ${a.does}`;

@@ -46,14 +46,14 @@ export function Alive({ thing: x }: { thing: Thing }) {
   return <Animated.View style={still ? null : breathes(work.breathMs)}><Bullet tint={x.tint} size={work.point} /></Animated.View>;
 }
 
-// some: something is there. Does it come while he is in the place already, it comes in one fade; until then one quiet line says what will stand here, a little after the page: her list follows her first line, and
+// some: something is there. Does it come while he is in the place already, it comes in one fade; until then his beginnings stand here (Starts.tsx), a little after the page: her list follows her first line, and
 // what is gone again in a blink is never seen
-export function Filled({ id, some, none, children }: { id: string; some: boolean; none: string; children: ReactNode }) {
+export function Filled({ some, none, children }: { some: boolean; none: ReactNode; children: ReactNode }) {
   const [was] = useState(some);
-  return some ? <Animated.View style={was ? null : appear(page.comesMs)}>{children}</Animated.View> : <Animated.View style={appear(page.comesMs, page.comesMs)}><Words testID={`${id}-none`} as="quiet" text={none} max={page.place} left still /></Animated.View>;
+  return <View style={styles.filled}>{some ? <Animated.View style={was ? null : appear(page.comesMs)}>{children}</Animated.View> : <Animated.View style={appear(page.comesMs, page.comesMs)}>{none}</Animated.View>}</View>;
 }
 const styles = StyleSheet.create({
-  row: { paddingVertical: list.pad }, says: { marginTop: work.says },
+  filled: { marginTop: page.below }, row: { paddingVertical: list.pad }, says: { marginTop: work.says },
   point: { position: 'absolute', left: -(work.point + work.pointGap), top: list.pad, width: work.point, justifyContent: 'center', alignItems: 'center' },
   signal: { width: work.point, height: work.point, borderRadius: work.point / 2 },
 });

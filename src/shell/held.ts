@@ -20,7 +20,7 @@ import type { Clock } from '../talk/talk-line.ts';
 import { addressOk } from './shell.ts';
 import type { Door } from './shell.ts';
 
-export const MOST = 30, ANSWER_MS = 10_000, AGAIN_MS = 4_000, FILE_MS = 15_000, LATER_MS = 4 * 60 * 60_000;       // ANSWER_MS: her door gives her 8 s. LATER_MS: so long Home is quiet about what he put off
+export const MOST = 30, ANSWER_MS = 10_000, AGAIN_MS = 4_000, FIRST_MS = 1_500, FILE_MS = 15_000, LATER_MS = 4 * 60 * 60_000;       // ANSWER_MS: her door gives her 8 s. LATER_MS: so long Home is quiet about what he put off
 
 // ---- her list, read
 const obj = (v: unknown) => (typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
@@ -125,7 +125,8 @@ export function makeHeld(o: { door: () => Door | null; send: (j: NeedToHer) => b
     const { on, does, n } = s.a;
     s.off?.();
     s.heard = false;
-    if (!first && o.send({ type: 'act', n, on, does })) s.out = true;       // the line is closed, or its first list has not come: it goes out behind that one
+    if (first) { s.off = clock(FIRST_MS, () => { first = false; goes(s); }); return; }   // her hello is here and her list is not yet: it goes out behind that one, at once; where none comes it has waited long enough
+    if (o.send({ type: 'act', n, on, does })) s.out = true;                // the line is closed: it goes out behind the first list of the next one
     s.off = clock(ANSWER_MS, () => {
       if (does === 'gone' && !s.heard) return goes(s);                     // he has thrown it away, and it stays away until she says otherwise
       over(on);

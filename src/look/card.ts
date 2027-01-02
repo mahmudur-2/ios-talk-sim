@@ -47,7 +47,7 @@ function layerOf(p: Part): Layer | null {
   };
 }
 export const looksOf = () => Object.fromEntries(THEME_IDS.map((id) => {
-  const w = WEARS[id], b: Body = BODIES[DRESS[id].body], of = (small: boolean) => b.parts.filter((p) => (small ? !p.page : !p.seat)).flatMap((p) => layerOf(p) ?? []);
+  const w = WEARS[id], b: Body = BODIES[DRESS[id].body], of = (small: boolean) => b.parts.filter((p) => (small ? !p.page && !p.bar : !p.seat)).flatMap((p) => layerOf(p) ?? []);
   const lamp = (across: number, soft: number, paint: string, more: Partial<Part>) => layerOf({ id: '', across, soft, paint: { dark: paint, light: paint }, show: { dark: 1, light: 1 }, ...more })!;      // her panel of lamps in the black pill: one lamp
   return [id, {
     ground: [rgba(w.ground[0]), rgba(w.ground[1])], corner: w.ground[2] === 1, ...(w.edge ? { edge: rgba(w.edge) } : {}), ...(typeof w.out === 'string' ? { tone: rgba(w.out) } : w.out ? { out: [rgba(w.out[0]), rgba(w.out[1])], strong: w.out[2] } : {}), ring: w.ring, ringColour: rgba(w.ringColour),

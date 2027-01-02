@@ -12,6 +12,7 @@ import { FIRST_LINES, GIVES, SEE } from '../../../look/words.ts';
 import type { Given, NotGiven } from '../../../phone/port.ts';
 import type { Now } from '../../her.ts';
 import { useGlass, useHer } from '../../here.ts';
+import { thin } from '../../light/paint.ts';
 import { Press, T, useLook } from '../../look.tsx';
 import { appear, spins } from '../../move.ts';
 import { Picture } from '../../Picture.tsx';
@@ -43,21 +44,35 @@ export function See() {
 const never = () => () => {};
 function Ways({ from, comes, shown }: { from: (way: From) => void; comes: From | null; shown: Shows }) {
   const { phone: { shots }, size } = useGlass(), shot = useSyncExternalStore(shots?.watch ?? never, () => (shots ? shots.now() : 'no'));
-  const wide = Math.min(shows.tile[0], Math.floor((size.width - 2 * page.side - 2 * shows.gap) / 3)), newest = shot && shot !== 'no' ? shot : null;
+  const all = size.width - 2 * page.side, wide = Math.min(shows.tile[0], Math.floor((all - 2 * shows.gap) / 3)), half = Math.floor((all - shows.gap) / 2), newest = shot && shot !== 'no' ? shot : null;
+  // as long as his phone has no screenshot of its own to offer, the camera is the first thing here, and large: one touch, and she sees what he sees
+  if (!shots) return (
+    <View style={{ gap: shows.gap }}>
+      {WAYS.slice(0, 1).map(([id, way, words]) => <Way key={id} id={id} wide={all} high={shows.first} words={words} comes={comes === way} onPress={() => from(way)} />)}
+      <View style={{ flexDirection: 'row', gap: shows.gap }}>{WAYS.slice(1).map(([id, way, words]) => <Way key={id} id={id} wide={half} high={shows.next} words={words} comes={comes === way} onPress={() => from(way)} />)}</View>
+    </View>
+  );
   return (
     <>
       <View style={{ flexDirection: 'row', gap: shows.gap }}>
-        {shots ? <Way id="shot" wide={wide} words={shot === 'no' ? SEE.shots : SEE.newest} when={newest?.when} looks={newest?.looks} onPress={() => { if (newest) void shown({ id: newest.id, name: SEE.newest, looks: newest.looks }); else if (shot === 'no') from('photo'); else void shots.ask(); }} /> : null}
-        {WAYS.map(([id, way, words]) => (shots && id === 'file' ? null : <Way key={id} id={id} wide={wide} words={words} comes={comes === way} onPress={() => from(way)} />))}
+        <Way id="shot" wide={wide} words={shot === 'no' ? SEE.shots : SEE.newest} when={newest?.when} looks={newest?.looks} onPress={() => { if (newest) void shown({ id: newest.id, name: SEE.newest, looks: newest.looks }); else if (shot === 'no') from('photo'); else void shots.ask(); }} />
+        {WAYS.map(([id, way, words]) => (id === 'file' ? null : <Way key={id} id={id} wide={wide} words={words} comes={comes === way} onPress={() => from(way)} />))}
       </View>
-      {shots ? <View style={{ marginTop: shows.row }}><Words as="quiet" text={FIRST_LINES.see[1]} max={page.place} left still onHandle={() => from('file')} testID="see-file" /></View> : null}
+      <View style={{ marginTop: shows.row }}><Words as="quiet" text={FIRST_LINES.see[1]} max={page.place} left still onHandle={() => from('file')} testID="see-file" /></View>
     </>
   );
 }
 
-// one way in: the picture itself, or a sign on a soft ground, and what it is under it
-function Way({ id, wide, words, when, looks, comes, onPress }: { id: 'shot' | (typeof WAYS)[number][0]; wide: number; words: string; when?: string; looks?: string; comes?: boolean; onPress: () => void }) {
-  const { c, shape } = useLook(), high = Math.round((wide * shows.tile[1]) / shows.tile[0]);
+// one way in: the picture itself, or a sign on a soft ground, and what it is under it. high: it is a field of its own; then its word stands in it, and the look's own light falls on it from above
+function Way({ id, wide, high: own, words, when, looks, comes, onPress }: { id: 'shot' | (typeof WAYS)[number][0]; wide: number; high?: number; words: string; when?: string; looks?: string; comes?: boolean; onPress: () => void }) {
+  const { c, shape } = useLook(), high = own ?? Math.round((wide * shows.tile[1]) / shows.tile[0]), sign = { size: shows.sign, colour: c.ink };
+  if (own) return (
+    <Press testID={`see-${id}`} label={words} onPress={onPress} style={{ width: wide, height: high, borderRadius: shape.block, overflow: 'hidden', backgroundColor: c.soft, alignItems: 'center', justifyContent: 'center', gap: shows.caption }}>
+      <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundImage: `radial-gradient(120% 110% at 50% 0%, ${thin(c.light, 0.2)}, ${thin(c.light, 0.05)} 55%, ${thin(c.light, 0)} 100%)` } as ViewStyle]} />
+      {comes ? <Turns {...sign} /> : <Sign id={id} {...sign} />}
+      <T as="caption" colour="ink" allowFontScaling={false}>{words}</T>
+    </Press>
+  );
   return (
     <Press testID={`see-${id}`} label={when ? `${words}, ${when}` : words} onPress={onPress} style={{ width: wide }}>
       {looks ? <Picture name={looks} width={wide} height={high} corners={shape.block} />
