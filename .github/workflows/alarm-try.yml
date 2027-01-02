@@ -1,0 +1,95 @@
+name: alarm-try
+
+# Does the iPhone's own alarm (modules/push/ios/Alarms.swift) ring on a locked phone with the app closed, and do an alarm and a notice play a sound file of ours?
+# A small app of its own around the app's own file (modules/push/try), so that an answer takes minutes. Started by hand only. It judges what the walk sees; the pictures of the locked phone and
+# what the phone wrote down about its sound are for the eye. No Apple account, no secret of any kind.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: alarm-try
+  cancel-in-progress: true
+
+jobs:
+  try:
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      ID: com.example.alarmtry
+      MAESTRO_CLI_NO_ANALYTICS: 1
+      MAESTRO_DRIVER_STARTUP_TIMEOUT: 240000
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Build the small app, for the oldest iOS that the real one takes
+        run: |
+          app="$RUNNER_TEMP/Try.app"; mkdir -p "$app"
+          xcrun -sdk iphonesimulator swiftc -O -swift-version 5 -target arm64-apple-ios16.4-simulator -parse-as-library modules/push/ios/Alarms.swift modules/push/try/Try.swift -o "$app/Try"
+          plist="$app/Info.plist"; /usr/bin/plutil -create xml1 "$plist"
+          for x in "CFBundleIdentifier $ID" "CFBundleExecutable Try" "CFBundleName Try" "CFBundlePackageType APPL" "CFBundleVersion 1" "CFBundleShortVersionString 1.0" "MinimumOSVersion 16.4"; do
+            /usr/bin/plutil -insert "${x%% *}" -string "${x#* }" "$plist"; done
+          /usr/bin/plutil -insert NSAlarmKitUsageDescription -string "It rings when you ask to be woken." "$plist"
+          /usr/bin/plutil -insert UILaunchScreen -dictionary "$plist"
+          /usr/bin/plutil -insert LSRequiresIPhoneOS -bool YES "$plist"
+          /usr/bin/plutil -insert UIDeviceFamily -json '[1]' "$plist"
+          # two made-up tones: a short one, and one that is quiet at its end, for an alarm plays its sound again and again
+          node -e '
+            const fs = require("fs"), rate = 24000, tone = (hz, s) => Array.from({ length: rate * s }, (_, i) => Math.round(9000 * Math.sin(2 * Math.PI * hz * i / rate)));
+            const wav = (to, pcm) => { const b = Buffer.alloc(44 + pcm.length * 2); b.write("RIFF"); b.writeUInt32LE(36 + pcm.length * 2, 4); b.write("WAVEfmt ", 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(rate, 24); b.writeUInt32LE(rate * 2, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write("data", 36); b.writeUInt32LE(pcm.length * 2, 40); pcm.forEach((v, i) => b.writeInt16LE(v, 44 + i * 2)); fs.writeFileSync(to, b); };
+            wav(process.argv[1] + "/her-1.wav", tone(660, 1)); wav(process.argv[1] + "/her-loud.wav", [...tone(880, 1), ...new Array(rate * 2).fill(0)]);' "$app"
+          codesign --force --sign - "$app"; ls -la "$app"
+
+      - name: Start an iPhone simulator
+        run: |
+          udid=$(xcrun simctl list devices available --json | node -e '
+            const all = JSON.parse(require("fs").readFileSync(0, "utf8")).devices, n = (k) => (k.match(/iOS-([\d-]+)$/) || [, "0"])[1].split("-").reduce((a, x) => a * 100 + Number(x), 0);
+            const phones = Object.keys(all).filter((k) => /iOS-/.test(k)).sort((a, b) => n(b) - n(a)).flatMap((k) => all[k].filter((d) => /^iPhone/.test(d.name)).map((d) => ({ ...d, k })));
+            const pick = phones.find((d) => /Pro$/.test(d.name)) || phones[0]; console.error(pick.name, pick.k); console.log(pick.udid);')
+          echo "PHONE=$udid" >> "$GITHUB_ENV"
+          xcrun simctl boot "$udid"; xcrun simctl bootstatus "$udid" -b | tail -1
+          xcrun simctl spawn "$udid" launchctl disable system/com.apple.apsd || true
+          xcrun simctl spawn "$udid" launchctl bootout system/com.apple.apsd || true
+          xcrun simctl install booted "$RUNNER_TEMP/Try.app"
+
+      - name: Install Maestro
+        env:
+          MAESTRO_VERSION: 2.12.1
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl -fsSL --retry 5 --retry-delay 10 --retry-all-errors -o "$RUNNER_TEMP/maestro.zip" "https://github.com/mobile-dev-inc/maestro/releases/download/cli-${MAESTRO_VERSION}/maestro.zip" \
+            || gh release download "cli-${MAESTRO_VERSION}" -R mobile-dev-inc/maestro -p maestro.zip -O "$RUNNER_TEMP/maestro.zip"
+          unzip -q "$RUNNER_TEMP/maestro.zip" -d "$HOME/.maestro-dist"
+          echo "$(dirname "$(find "$HOME/.maestro-dist" -type f -path '*/bin/maestro' | head -1)")" >> "$GITHUB_PATH"
+
+      - name: An alarm on the locked phone, with the app closed
+        run: |
+          mkdir -p "$RUNNER_TEMP/seen"
+          maestro --device "$PHONE" test --test-output-dir "$RUNNER_TEMP/seen/set" modules/push/try/set.yml || { xcrun simctl io booted screenshot "$RUNNER_TEMP/seen/set-red.png"; exit 1; }
+          xcrun simctl terminate booted "$ID" || true
+          date +%T; for i in $(seq 1 16); do sleep 3; xcrun simctl io booted screenshot "$RUNNER_TEMP/seen/alarm-$(printf %02d $i)-$(date +%H%M%S).png" 2>/dev/null; done; date +%T
+
+      - name: What the phone wrote down about the alarm and its sound
+        if: always()
+        run: xcrun simctl spawn booted log show --last 4m --style compact --predicate 'eventMessage CONTAINS[c] "her-loud" OR (eventMessage CONTAINS[c] "alert" AND eventMessage CONTAINS[c] "tone") OR (process == "mobiletimerd") OR eventMessage CONTAINS "com.example.alarmtry" AND eventMessage CONTAINS[c] "alarm"' 2>/dev/null | cut -c1-420 | grep -iE "her-loud|tone|sound|fire|alert|error" | tail -60
+
+      - name: A notice with our own sound on the locked phone
+        if: always()
+        run: |
+          maestro --device "$PHONE" test --test-output-dir "$RUNNER_TEMP/seen/notice" modules/push/try/notice.yml || xcrun simctl io booted screenshot "$RUNNER_TEMP/seen/notice-red.png"
+          for i in 1 2 3 4; do sleep 9; xcrun simctl io booted screenshot "$RUNNER_TEMP/seen/notice-$i.png" 2>/dev/null; done
+          xcrun simctl spawn booted log show --last 2m --style compact --predicate 'eventMessage CONTAINS[c] "her-1" OR (eventMessage CONTAINS[c] "tone" AND process == "SpringBoard")' 2>/dev/null | cut -c1-420 | tail -40
+
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: alarm-seen
+          path: ${{ runner.temp }}/seen
+          retention-days: 3

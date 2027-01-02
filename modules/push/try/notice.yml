@@ -1,0 +1,14 @@
+# The same small app: a notice with a sound of our own rings in 30 seconds on the locked phone.
+appId: com.example.alarmtry
+---
+- pressKey: Home
+- pressKey: Home
+- launchApp
+- tapOn: "Notice in 30"
+- tapOn:
+    text: "Allow"
+    optional: true
+- extendedWaitUntil:
+    visible: "notice set"
+    timeout: 20000
+- pressKey: Lock
