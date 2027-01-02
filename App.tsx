@@ -55,7 +55,7 @@ const her = makeHer({
   keeps: { door: keychain(SecureStore), ...kept }, connect, sound: shareSound(makePhoneSound(PhoneSound)).port('talk'), outside: makePhoneOutside(PhoneOutside),
   ...(PhonePush?.later ? { ringer: PhonePush } : {}), ...(PhoneCard ? { card: { native: PhoneCard, look: () => looks.read().id } } : {}),
   ...(hark ? { hark } : {}),
-  mute: true, opens: OPENS.filter((a) => (a !== 'named' || !!hark) && (a !== 'push' || mayRing(PhonePush)) && (a !== 'reminders' || !!PhonePush?.later) && (a !== 'toss' || !!PhoneMedia?.pick)), front: AppState.currentState === 'active',   // where iOS does not let this build ring it stays closed: nothing asks him, and Teach goes on saying that she cannot yet. The same with See on a phone that has no picker
+  mute: true, opens: OPENS.filter((a) => (a !== 'push' || mayRing(PhonePush)) && (a !== 'reminders' || !!PhonePush?.later) && (a !== 'toss' || !!PhoneMedia?.pick)), front: AppState.currentState === 'active',   // where iOS does not let this build ring it stays closed: nothing asks him, and Teach goes on saying that she cannot yet. The same with See on a phone that has no picker
 });
 rings(her, { port: makePhonePush(PhonePush), store: pushKeychain(SecureStore) });
 const renews = makeRenew(PhoneRenew, { door: her.theDoor, talks: () => her.now().open });

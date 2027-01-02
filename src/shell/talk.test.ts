@@ -63,9 +63,9 @@ function rig(o: { pressed?: boolean; front?: boolean; restore?: (text: string) =
     sockets.push(s);
     return s;
   };
-  let pressed = o.pressed ?? false, press: (() => void) | null = null;
+  let pressed = o.pressed ?? false, press: Parameters<Outside['listen']>[0] | null = null;
   const outside: Outside = { take: () => { const p = pressed; pressed = false; return p; }, listen: (f) => { press = f; return () => { press = null; }; } };
-  const m = makeTalk({ door: DOOR, connect, sound: snd.sound, outside, show: (v) => views.push(v), clock, now: o.now, front: o.front, onRestoreText: o.restore, onThread: (th) => o.thread?.(th.items.map((i) => i.text)) });
+  const m = makeTalk({ door: DOOR, name: 'Mira', connect, sound: snd.sound, outside, show: (v) => views.push(v), clock, now: o.now, front: o.front, onRestoreText: o.restore, onThread: (th) => o.thread?.(th.items.map((i) => i.text)) });
   const last = () => { const s = sockets.at(-1); assert.ok(s, 'no line'); return s; };
   const up = () => { last().up = true; last().onopen?.(); };
   if (!o.down) up();
@@ -86,7 +86,7 @@ function rig(o: { pressed?: boolean; front?: boolean; restore?: (text: string) =
     frames: (n: number) => { for (let i = 0; i < n; i++) snd.emit({ type: 'frame', pcm: new ArrayBuffer(640) }); },
     ended: (p: Piece) => snd.emit({ type: 'ended', turn: p.turn, id: p.id, seq: p.seq }),
     listen: () => her({ type: 'state', state: 'listening' }),
-    press: () => { assert.ok(press, 'no listener for a press'); press(); },
+    press: (...by: Parameters<typeof press & {}>) => { assert.ok(press, 'no listener for a press'); press(...by); },
     drop: () => { const s = last(); s.closed = true; s.onerror?.(); s.onclose?.(); },
   };
 }
@@ -1499,4 +1499,44 @@ test('F1 cold-start against step-mode door stub (makeTalkGate + shareSound + mak
   assert.equal(counts.turns[0].cue, true);
   assert.equal(counts.turns[0].stopped, false);
   assert.equal(counts.turns[1].ended, 'empty');
+});
+
+// The phone heard her name by itself (sound/hark.ts), or he pressed the button that leaves the phone locked (outside/port.ts)
+const HELLO = { type: 'hello', abilities: ['talk', 'history', 'named'] }, asks = (r: Rig) => r.sent().filter((j) => (j as { type: string }).type === 'history').length;
+const start = (r: Rig) => r.sent().filter((j) => j.type === 'start').at(-1) as { named?: boolean; locked?: boolean } | undefined;
+
+test('called by her name behind a locked screen: the talk opens there, its start says so, and his thread is asked for only when the phone is unlocked', async () => {
+  const r = rig({ front: false }); r.her(HELLO);
+  assert.equal(asks(r), 1);
+  r.m.called({ locked: true }); await flush(); await flush();
+  assert.deepEqual([r.snd.did.includes('open'), start(r)?.named, start(r)?.locked], [true, true, true]);
+  r.drop(); r.tick(600); r.up(); r.her(HELLO);
+  assert.equal(asks(r), 1, 'the line came back: nothing of his thread comes onto a locked phone');
+  r.m.unlocked();
+  assert.equal(asks(r), 2);
+  r.listen(); r.her({ type: 'heard', text: 'Hey Meera, what is next?' }); r.her({ type: 'state', state: 'thinking' }); r.her({ type: 'done' }); r.her({ type: 'state', state: 'idle' }); r.tick(600);
+  assert.deepEqual([start(r)?.named, start(r)?.locked], [true, false], 'from then on it is his own talk');
+});
+
+test('what the phone took for her name has to be there in the words that her own ear wrote down; else it is over before she says a word', async () => {
+  const r = rig({ front: false }); r.her(HELLO);
+  r.m.called({ locked: true }); await flush(); await flush(); r.listen();
+  r.her({ type: 'heard', text: 'So I told him about it.' });
+  assert.deepEqual([r.view().state, r.view().note, r.snd.did.at(-1)], ['idle', '', 'close']);
+  const ok = rig({ front: false }); ok.her(HELLO);
+  ok.m.called({ locked: false }); await flush(); await flush(); ok.listen();
+  ok.her({ type: 'heard', text: 'Hey Mira, what is next?' });
+  assert.equal(ok.snd.did.includes('close'), false);
+  ok.her({ type: 'done' }); ok.her({ type: 'state', state: 'idle' }); ok.tick(600); ok.listen(); ok.her({ type: 'heard', text: 'And after that?' });
+  assert.equal(ok.snd.did.includes('close'), false, 'only the first words of a talk are asked for it');
+});
+
+test('the press that leaves the phone locked: she listens, nobody asks for her name, and the next press ends the talk', async () => {
+  const r = rig({ front: false }); r.her(HELLO);
+  r.press({ locked: true, sure: true }); await flush(); await flush(); r.listen();
+  assert.deepEqual([start(r)?.named, start(r)?.locked], [true, true]);
+  r.her({ type: 'heard', text: 'what time is it' });
+  assert.equal(r.snd.did.includes('close'), false);
+  r.press({ locked: true, sure: true });
+  assert.deepEqual([r.view().state, r.snd.did.at(-1)], ['idle', 'close']);
 });

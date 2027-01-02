@@ -73,7 +73,7 @@ test('giving her address: what is wrong is said, the keychain that fails is said
 });
 
 // the phone's piece as it is (modules/outside): one mark, set by a press and there until it is taken, and a word to the app that runs
-const presses = () => { let mark = false, on = () => {}; return { press: () => { mark = true; on(); }, outside: makePhoneOutside({ take: () => { const was = mark; mark = false; return was; }, addListener: (_, f) => { on = f; return { remove() {} }; } }) }; };
+const presses = () => { let mark = false, on = () => {}; return { press: () => { mark = true; on(); }, outside: makePhoneOutside({ take: () => { const was = mark; mark = false; return was; }, addListener: (name, f) => { if (name === 'press') on = f as () => void; return { remove() {} }; } }) }; };
 
 test('a press from outside that finds no way to her is forgotten: her ear does not open by it when he gives her door. With a way to her it acts as before, at a start too', async () => {
   for (const door of [null, 'locked'] as const) for (const when of ['it starts the app', 'the app runs', 'the phone puts her door away']) {
