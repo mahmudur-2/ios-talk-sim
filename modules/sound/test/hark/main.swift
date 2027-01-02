@@ -1,4 +1,4 @@
-// The offline test of the ear that waits for a call (modules/sound/ios/Hark.swift), on a Mac: the app's own code, with no microphone and no session. The call is made up here: two words out of a sample
+// The offline test of the ear that waits for a call (modules/sound/ios/Hark.swift), inside a simulator (.github/workflows/hark-try.yml): the app's own code, with no microphone and no session. The call is made up here: two words out of a sample
 // sound that the makers of the model give with it. So this file knows nothing of her name.
 //   swiftc -F <folder with SherpaOnnxC.framework> -framework SherpaOnnxC modules/sound/ios/Hark.swift modules/sound/test/hark/main.swift -o hark-offline
 //   ./hark-offline <folder with hark-a-*, hark-b-*> <a sound with the call> <second in which the call ends> <a sound without it>
