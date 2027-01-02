@@ -57,13 +57,16 @@ function receiptOf(v: unknown): Receipt | undefined {
   return { did: texts(o.did), touched: texts(o.touched), lies, proof: texts(o.proof), who, steps, ...maybe('back', one(o.back, BACK)), ...(o.keep === true ? { keep: true as const } : {}) };
 }
 
+// her side names a thing with the first words of what he said, cut after a whole word. Where his words go on, the name says so
+const goesOn = (title: string, his: string) => (his.toLowerCase().startsWith(`${title.toLowerCase()} `) && !/[.!?…]$/.test(title) ? `${title} …` : title);
+
 // null: without these it is no thing
 function thingOf(v: unknown): Thing | null {
   const x = obj(v), id = typeof x?.id === 'string' && ID.test(x.id) ? x.id : '', title = text(x?.title), line = text(x?.line), stands = one(x?.stands, STANDS);
   if (!x || !id || !title || !line || !stands) return null;
   const came = obj(x.came), asks = askOf(x.asks), b = obj(x.body) ?? {}, kind = one(x.kind, ['answer', 'change', 'made'] as const), body = kind && READ[kind](id, b), proof = obj(x.proof), says = text(proof?.says), result = obj(x.result), became = text(result?.says), opens = obj(x.open), what = one(opens?.what, ['page', 'file'] as const), file = named(id, opens?.file);
   return {
-    id, stands: asks && stands === 'ready' ? 'yes' : stands, title, line,            // her side says that it is ready; on the glass what waits for his yes has a word of its own, and with it her signal
+    id, stands: asks && stands === 'ready' ? 'yes' : stands, title: goesOn(title, text(came?.words) ?? ''), line,            // her side says that it is ready; on the glass what waits for his yes has a word of its own, and with it her signal
     lives: one(x.lives, ['think', 'see', 'make', 'teach'] as const) ?? null, tint: five(x.tint) ?? 1, ...maybe('string', five(x.string)), ...maybe('project', text(x.project)),
     came: { how: one(came?.how, ['said', 'wrote', 'shared', 'showed'] as const) ?? 'said', when: text(came?.when) ?? '', words: text(came?.words) ?? '' },
     ...maybe('at', num(x.at) ? x.at : undefined), ...maybe('picture', named(id, x.picture)), ...maybe('open', file && what && { file, what }), ...maybe('called', text(x.called)), ...maybe('shelf', text(x.shelf)), ...(x.older === true ? { older: true as const } : {}),

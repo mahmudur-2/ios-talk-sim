@@ -19,6 +19,7 @@ import { Picture } from '../Picture.tsx';
 import { Scroll } from '../Scroll.tsx';
 import { Words } from '../Words.tsx';
 import { Dim } from '../kinds/Foot.tsx';
+import { same } from '../places/work.ts';
 import { Bullet } from './Bullet.tsx';
 import { kept } from './days.ts';
 import { layersOf } from './layers.ts';
@@ -76,7 +77,7 @@ export function Holds() {
 
 // a thing that waits for him, that is in her hands, or that waits its turn
 function Line({ thing: x, calm, top }: { thing: Thing; calm: () => boolean; top: boolean }) {
-  const { open } = useGlass(), { c } = useLook(), high = HANDS.older.line * useGrown(), step = x.stands === 'now' ? x.steps?.[0] : undefined;
+  const { open } = useGlass(), { c } = useLook(), high = HANDS.older.line * useGrown(), last = x.stands === 'now' ? x.steps?.[0] : undefined, step = last && !same(last, x.line) ? last : undefined;
   return (
     <Dim on={x.touch === 'sent'}><Press testID={`line-${x.id}`} label={x.line} onPress={() => { if (calm()) open(x.id); }} style={[styles.line, top ? { borderTopWidth: 1, borderColor: c.line } : null]}>
       <View style={[styles.point, { height: high }]}><Bullet tint={x.tint} size={holds.point} /></View>
@@ -104,7 +105,7 @@ function Done({ thing: x, calm }: { thing: Thing; calm: () => boolean }) {
       {x.picture ? <Picture name={x.picture} width={holds.picture} height={holds.picture} whole={x.kind === 'made' ? Math.round(holds.picture * x.body.sight.high) : undefined} /> : null}
       <View style={styles.rest}>
         <Even as="more" text={x.line} beside={x.picture ? holds.picture + holds.pictureGap : 0} />
-        {x.result ? (
+        {x.result && !same(x.result.says, x.line) ? (
           <View style={styles.result}>
             <View style={styles.check}>{x.stands === 'failed' || x.touch === 'not' ? <View style={{ width: holds.bar[0], height: holds.bar[1], borderRadius: 1, backgroundColor: c.bad }} /> : <Svg width={holds.check} height={holds.check} viewBox="0 0 12 12"><Path d="M2 6.4L4.8 9.1L10 3.2" stroke={c.ok} strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" fill="none" /></Svg>}</View>
             <T as="caption" style={styles.rest}>{x.result.says}</T>

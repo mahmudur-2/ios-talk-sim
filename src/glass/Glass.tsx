@@ -18,7 +18,7 @@ import { WORDS } from '../look/words.ts';
 import { pressTransform } from '../look/motion.ts';
 import type { Phone } from '../phone/port.ts';
 import { Ask } from './Ask.tsx';
-import { carried, FOLDS, goesBack, isThing, seatDoes, SHEETS } from './back.ts';
+import { carried, FOLDS, goesBack, seatDoes, SHEETS } from './back.ts';
 import { Bar } from './bar/Bar.tsx';
 import type { BarLook } from './bar/Bar.tsx';
 import { pillBottomOffset, slotCentres } from './bar/geometry.ts';

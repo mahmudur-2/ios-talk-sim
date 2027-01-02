@@ -15,7 +15,6 @@ import { Sheet } from '../Sheet.tsx';
 import { Chapters, useChapters } from './Chapters.tsx';
 import { Door } from './Door.tsx';
 import { Looks } from './Looks.tsx';
-import { Named } from './Named.tsx';
 
 export function About() {
   const { c } = useLook(), { her, now } = useHer(), glass = useGlass(), answers = now.home === 'open', waits = !!now.draft.trim(), about = now.holds.about ?? [], by = useChapters(), foot = useFoot();
@@ -34,7 +33,7 @@ export function About() {
           </Press>
         </Animated.View>
       }>
-        <Animated.View style={steps}><Chapters all={about} by={by} high={glass.size.height - page.earlier - looks.foot - (foot - sheet.foot)}><Looks /><Named /></Chapters></Animated.View>
+        <Animated.View style={steps}><Chapters all={about} by={by} high={glass.size.height - page.earlier - looks.foot - (foot - sheet.foot)}><Looks /></Chapters></Animated.View>
       </Sheet>
       {laid ? <GlassHere.Provider value={above}><Door /></GlassHere.Provider> : null}
     </>

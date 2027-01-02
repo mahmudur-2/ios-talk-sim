@@ -111,16 +111,6 @@ export const ABOUT = {
   waitsNone: 'Nothing waits on this phone.', waitsOne: 'One thing waits on this phone.', kept: 'Kept.',
 } as const;
 
-// The phone hears her name by itself (sound/hark.ts). off, on: the line with his switch on the page about her; under: what it means, or why it does not hear now; home: the sign for as long as it hears
-export const NAMED = {
-  off: (name: string) => `Say “Hey ${name}” and I listen. [Turn that on]`, on: (name: string) => `I hear you say “Hey ${name}”. [Turn that off]`,
-  offUnder: 'Also while your phone is locked. Only the phone listens for it; nothing leaves it before you call me. The orange dot stays on.',
-  onUnder: 'Also while your phone is locked. I rest in a call, and under 30 % battery.',
-  rests: { talk: null, begins: null, battery: 'I rest: the battery is under 30 %.', away: 'I rest: something else has the microphone.', touch: 'The iPhone did not give me the microphone back yet.', microphone: 'This app may not use the microphone. That is in the iPhone’s Settings.' },
-  home: (name: string) => `hears “Hey ${name}”`,
-  lost: (name: string) => `I can’t hear “Hey ${name}” any more: the iPhone kept the microphone. Open me once, and I hear it again.`,
-} as const;
-
 // The notes of the talk (shell/talk.ts, N1 to N19), as she says them in this app. The talk keeps its own words, because the window on the
 // PC reads them there; a note that has no sentence here is a red test.
 export const NOTES = {

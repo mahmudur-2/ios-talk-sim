@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { thingsOf } from '../../shell/held.ts';
 import { DRAWING, THINGS } from '../../talk/held-stub.ts';
-import { drawnOf, hourOf, madeOf, thoughtOf, underOf, whenOf, wordsOf } from './work.ts';
+import { drawnOf, hourOf, madeOf, same, thoughtOf, underOf, whenOf, wordsOf } from './work.ts';
 
 const ids = (xs: readonly { id: string }[]) => xs.map((x) => x.id).join(' '), all = thingsOf(THINGS);
 const make = (id: string, more: object) => ({ ...THINGS.find((x) => x.id === 'H2')!, id, ...more });
@@ -51,6 +51,7 @@ test('under a name stands one sentence: the last step, the words that changed, w
   assert.equal(wordsOf(thingsOf([long])[0]), null, 'more than a few words: her sentence says it');
   assert.equal(one(long), 'The front page said 9 AM in two places, it says 10 AM now.');
   assert.equal(one(make('H8', { kind: 'plain', body: { text: '' }, title: 'The sign for the window', line: 'The sign for the window.' })), '');
+  assert.deepEqual([same('Counting the points.', 'counting the points …'), same('Counting the points.', 'Reading the shop.')], [true, false], 'the list on Home asks the same');
   const page = all.find((x) => x.id === 'H4')!;
   assert.deepEqual([whenOf(page), whenOf({ ...page, answers: [{ id: 'back', words: 'Put it back' }], result: { says: 'It’s off your desktop.' } })], ['6:03 AM', 'It’s off your desktop.']);
 });

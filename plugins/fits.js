@@ -5,8 +5,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 
-// vendor: what a plugin fetched, by the sum that stands in the plugin itself
-const under = (dir) => fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.name !== 'vendor').flatMap((e) => (e.isDirectory() ? under(path.join(dir, e.name)) : [path.join(dir, e.name)]));
+const under = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? under(path.join(dir, e.name)) : [path.join(dir, e.name)]));
 
 module.exports = (root) => {
   const at = (...p) => path.join(root, ...p), own = fs.readdirSync(at('modules')).flatMap((m) => [at('modules', m, 'expo-module.config.json'), ...under(at('modules', m, 'ios'))]);

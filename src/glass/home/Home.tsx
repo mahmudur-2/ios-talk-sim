@@ -5,7 +5,7 @@ import { StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
 import { name, page, press, sheet, talked } from '../../look/measures.ts';
-import { HOME, MIND, NAMED, WORDS } from '../../look/words.ts';
+import { HOME, MIND, WORDS } from '../../look/words.ts';
 import { Looks } from '../behind/Looks.tsx';
 import { handlesOf } from '../handles.ts';
 import { useHour } from '../hour.ts';
@@ -43,7 +43,6 @@ export function Home() {
         <Press testID="name" label={WORDS.name} value={homeIs(now)} onPress={() => lay(now.holds.minds?.length ? 'names' : 'about')} style={styles.nameTouch}><View style={styles.opens}><T as="name" numberOfLines={1}>{her.name}{wakes ? ` · ${wakes.name} ${MIND.wakes}` : mind ? <> × <T as="name" colour="ink">{mind.name}</T></> : null}</T>
           <View style={styles.sign}><Svg width={name.sign} height={name.sign} viewBox="0 0 12 12"><Path d="M2.5 4.4L6 7.9L9.5 4.4" stroke={c.sub} strokeWidth={name.line} strokeLinecap="round" strokeLinejoin="round" fill="none" /></Svg></View></View></Press>
       </Animated.View>
-      {now.hark?.on && !now.hark.rests && !g.caption ? <Animated.View pointerEvents="none" style={[styles.middle, { top: size.top + 34, opacity: aside || busy ? 0 : 1 }, fades(page.quickMs)]}><T as="caption" testID="hears">{NAMED.home(her.name)}</T></Animated.View> : null}
       {g.caption ? <Animated.View key={g.caption} pointerEvents="none" style={[styles.middle, { top: size.top + 34 }, appear(300)]}><T as="caption">{g.caption}</T></Animated.View> : null}
       <Animated.View pointerEvents={quiet ? 'none' : 'box-none'} accessibilityElementsHidden={quiet} importantForAccessibility={quiet ? 'no-hide-descendants' : 'auto'} style={[styles.middle, { top: 0, transform: [{ translateY: top }], opacity: quiet ? 0 : 1, transitionProperty: ['opacity', 'transform'], transitionDuration: [talked.hidesMs, still ? 0 : 420] } as ViewStyle]}>
         {shows ? (

@@ -73,7 +73,7 @@ test('giving her address: what is wrong is said, the keychain that fails is said
 });
 
 // the phone's piece as it is (modules/outside): one mark, set by a press and there until it is taken, and a word to the app that runs
-const presses = () => { let mark = false, on = () => {}; return { press: () => { mark = true; on(); }, outside: makePhoneOutside({ take: () => { const was = mark; mark = false; return was; }, addListener: (name, f) => { if (name === 'press') on = f as () => void; return { remove() {} }; } }) }; };
+const presses = () => { let mark = false, on = () => {}; return { press: () => { mark = true; on(); }, outside: makePhoneOutside({ take: () => { const was = mark; mark = false; return was; }, addListener: (_, f) => { on = f; return { remove() {} }; } }) }; };
 
 test('a press from outside that finds no way to her is forgotten: her ear does not open by it when he gives her door. With a way to her it acts as before, at a start too', async () => {
   for (const door of [null, 'locked'] as const) for (const when of ['it starts the app', 'the app runs', 'the phone puts her door away']) {
@@ -117,14 +117,14 @@ test('whatever her side names, this build opens only what stands on its own list
   for (const [named, closed] of [[['holds'], ['see']], [['reminders'], ['see', 'make']], [['talk', 'history', 'toss'], ['think', 'make']]] as const) assert.deepEqual(closedTo(named), closed, `${named}: what fills a place opens it`);
   r.say({ type: 'hello', abilities: ['history'] });
   assert.deepEqual(r.her.now().can, ['history'], 'the list opens nothing that she does not name');
-  assert.deepEqual([...OPENS], ['talk', 'history', 'toss', 'push', 'reminders', 'brain', 'holds', 'named'], 'named: the phone may hear her name by itself; toss: the place See, and the plus in his writing line; brain: who thinks for her, under her name; push and reminders: his locked phone rings, and what is ahead stands in Think; holds: what her hands made');
+  assert.deepEqual([...OPENS], ['talk', 'history', 'toss', 'push', 'reminders', 'brain', 'holds'], 'toss: the place See, and the plus in his writing line; brain: who thinks for her, under her name; push and reminders: his locked phone rings, and what is ahead stands in Think; holds: what her hands made');
   const app = fs.readFileSync('App.tsx', 'utf8');
   assert.match(app, /makeHer\(\{[\s\S]*\bopens: OPENS\b[\s\S]*\}\);/, 'and the app gives its list');
   assert.match(app, /\bopens: OPENS\.filter\(\(a\) => \(a !== 'push' \|\| mayRing\(PhonePush\)\) && \(a !== 'reminders' \|\| !!PhonePush\?\.later\) && \(a !== 'toss' \|\| !!PhoneMedia\?\.pick\)\)/, 'without her ring, where iOS does not let this build ring; without the phone’s own, in a build that has none; and See stays closed where there is nothing to pick with');
 });
 
 test('nothing says too early that she cannot do it yet: with a way home she has a breath from the start, once, to name what this build can open; without one nothing is waited for', async () => {
-  const none = rig({ door: null }), locked = rig({ door: 'locked' }), sleeps = rig({ kept: { opened: true } }), quick = rig(), built = rig({ opens: OPENS }), all = 'talk think toss make', own = 'talk history toss push reminders brain holds named', unsure = () => [none, locked, sleeps, quick, built].map((r) => r.her.now().unsure.join(' '));
+  const none = rig({ door: null }), locked = rig({ door: 'locked' }), sleeps = rig({ kept: { opened: true } }), quick = rig(), built = rig({ opens: OPENS }), all = 'talk think toss make', own = 'talk history toss push reminders brain holds', unsure = () => [none, locked, sleeps, quick, built].map((r) => r.her.now().unsure.join(' '));
   assert.deepEqual(unsure(), [all, all, all, all, own], 'her door is being read; a name of a place that this build has nothing for is not waited for');
   await wait();
   assert.deepEqual(unsure(), ['', '', all, all, own]);

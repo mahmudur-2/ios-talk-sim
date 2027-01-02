@@ -3,7 +3,6 @@
 import type { ReactNode } from 'react';
 import type { Look } from '../look/store.ts';
 import type { Renews } from '../renew/renew.ts';
-import type { Days } from './hand.ts';
 
 // the three ticks of the design and no others: a press on the bar; his touch begins a talk (given before the microphone opens, which keeps an iPhone's
 // ticks silent), the drop joins her seat, or the slide's knob goes home; his yes is taken
@@ -28,7 +27,6 @@ export type Phone = {
   hears?: true;                                                        // it hears her name without a touch (no build can do it yet)
   glance?: () => Promise<boolean>;                                      // Face ID, after a slide for money, for deleting and for a person: true when it was he. Without it such a yes cannot be given here
   hand?: (text: string, to?: string) => Promise<boolean>;              // Apple's own sheet with her words in it: true when he sent them
-  days?: Days;                                                         // his calendar, when he asks for it (phone/hand.ts)
   page?: (address: string) => void;                                    // a page of the web, in Apple's own sheet
   // a page that she made, as large as its place: it runs, loads nothing and leads nowhere. foot: so much of it lies under what stands at the screen's foot, and can be scrolled out from there; there: it is drawn
   leaf?: (html: string, foot: number, there: () => void) => ReactNode;

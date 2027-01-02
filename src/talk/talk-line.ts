@@ -17,8 +17,6 @@
 //   question that her server answers at once; no answer in 8 s: the line is dead, as above. While he talks (her listening): 3 s, and the same 8 s for the answer (on a slow way up the question waits behind his own sound). The same question when the app comes back
 //   to the front, where a closed line also opens at once instead of after its wait (wake). None of this counts while the line has no wire and is being brought back (steady.ts, `away`): how long that
 //   may take is said there, and a line that is back has its whole time again.
-// - a line for a talk on a phone that nobody has unlocked says so while it opens (`locked`, the header ae-locked): her side then sends nothing of his on it until `unlocked`. Each such talk
-//   gets a line of its own (anew).
 // - every wait runs on the clock given in the options (a test moves it); the phone's own clock when none is given.
 import { MAX_FRAME, PAUSE_MS, PROTOCOL, parseLine } from './lines.ts';
 import type { Cut, FromHer, Out, Mode, ToHer, Voice, Where, Word } from './lines.ts';
@@ -36,7 +34,6 @@ export const HIS_QUIET_MS = 3_000;                        // the same while he t
 const ALIVE: NeedToHer = { type: 'history', before: '', limit: 1 };
 export const OPEN_MS = 15_000;                            // an opening line that says nothing for this long: try again
 export const DEAD_MS = 5_000;                             // T11 a: a start with no line of hers for 5 s: the line is dead
-export const LOCKED = 'ae-locked';
 
 // the clock: runs f after ms; the function given back cancels it
 export type Clock = (ms: number, f: () => void) => () => void;
@@ -61,13 +58,13 @@ export type TalkEvent =
   | Exclude<FromHer, { type: 'audio' }>
   | NeedFromHer
   | EarLine                                                        // his cut-in: her numbers for it, and what her ear says of a sound of his
-  | { type: 'open'; locked?: true }                               // locked: it was asked for as the line of a locked phone
+  | { type: 'open' }
   | { type: 'closed'; opened: boolean; retryMs: number | null; refused?: true }   // retryMs null: closed by the app, no new open; refused: her gate said no to the token
   | ({ type: 'sound' } & Piece)
   | { type: 'too-big' };                                          // a line over MAX_FRAME was not sent
 
-export type StartOptions = { mode: Mode; timeZone: string; out: Out; ear: string; rate?: number; tap?: boolean; cutIn?: boolean; named?: { locked: boolean } };   // rate: of his sound frames; tap: he ends the turn himself (a typed turn); cutIn: he cut her off, and this is his turn. named: the phone heard her name and began this talk by itself; locked: nobody has unlocked the phone since, so others can hear
-export type TalkLineOptions = { address: string; clientId: string; clientSecret: string; connect: Connect; on: (e: TalkEvent) => void; clock?: Clock; away?: () => boolean; locked?: () => boolean };
+export type StartOptions = { mode: Mode; timeZone: string; out: Out; ear: string; rate?: number; tap?: boolean; cutIn?: boolean };   // rate: of his sound frames; tap: he ends the turn himself (a typed turn); cutIn: he cut her off, and this is his turn
+export type TalkLineOptions = { address: string; clientId: string; clientSecret: string; connect: Connect; on: (e: TalkEvent) => void; clock?: Clock; away?: () => boolean };
 
 // https://<host> -> wss://<host>/companion/voice
 export const lineUrl = (address: string) => `${address.replace(/\/$/, '').replace(/^http/, 'ws')}/companion/voice`;
@@ -136,14 +133,13 @@ export function makeTalkLine(o: TalkLineOptions) {
   }
 
   function connect() {
-    const locked = o.locked?.() === true;
     let opened = false, s: LineSocket;
     answers = false;
-    try { s = ws = o.connect(lineUrl(o.address), [PROTOCOL], { 'CF-Access-Client-Id': o.clientId, 'CF-Access-Client-Secret': o.clientSecret, ...(locked ? { [LOCKED]: '1' } : {}) }); }
+    try { s = ws = o.connect(lineUrl(o.address), [PROTOCOL], { 'CF-Access-Client-Id': o.clientId, 'CF-Access-Client-Secret': o.clientSecret }); }
     catch { wanted = false; return o.on({ type: 'closed', opened: false, retryMs: null }); }   // an address that no socket takes: no try can help
     s.binaryType = 'arraybuffer';
     dead?.(); dead = clock(OPEN_MS, cut);                       // a try that hangs is given up
-    s.onopen = () => { opened = open = true; fails = 0; dead?.(); dead = undefined; o.on({ type: 'open', ...(locked ? { locked } : {}) }); };
+    s.onopen = () => { opened = open = true; fails = 0; dead?.(); dead = undefined; o.on({ type: 'open' }); };
     s.onmessage = (e) => { if (ws === s) message(e.data); };   // nothing comes from a line the core has let go
     s.onerror = () => {};                                       // the close that follows says it
     s.onclose = (e) => {
@@ -162,11 +158,9 @@ export function makeTalkLine(o: TalkLineOptions) {
   return {
     open() { wanted = true; if (!ws && retry === undefined) connect(); },
     close() { wanted = false; retry?.(); retry = undefined; ws?.close(); },
-    // a new line for what begins now; the one before is given back at once
-    anew() { wanted = true; fails = 0; cut(); retry?.(); retry = undefined; connect(); },
     // false: the line is not open, or a turn of this line runs (her contract: one turn at a time)
     start(s: StartOptions) {
-      if (live || !put({ type: 'start', mode: s.mode, timeZone: s.timeZone, out: s.out, rate: s.rate, tap: s.tap, ...(s.cutIn ? { voice: true, live: true } : {}), ...(s.named ? { named: true, locked: s.named.locked } : {}) })) return false;
+      if (live || !put({ type: 'start', mode: s.mode, timeZone: s.timeZone, out: s.out, rate: s.rate, tap: s.tap, ...(s.cutIn ? { voice: true, live: true } : {}) })) return false;
       turn++; live = true; final = false; stopped = false; ears = 'wait'; ear = s.ear; said = ''; partial = ''; head = null; forget();
       dead?.(); dead = clock(DEAD_MS, dies);
       return true;

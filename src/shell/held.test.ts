@@ -38,6 +38,12 @@ test('her list, whole: seven things in her order, each in the shape the screens 
   assert.deepEqual([all[4].answers, all[5].result, all[5].receipt?.back, all[0].steps?.length], [[{ id: 'back', words: 'Put it back in' }], { says: 'It’s in.', undo: 'touch' }, 'touch', 2]);
 });
 
+test('a name that her side cut after a whole word says that it goes on; one that is a name of its own stays as it is', () => {
+  assert.equal(thingsOf([made('H7')])[0]!.title, 'Go through the whole shop and tell …');
+  assert.equal(thingsOf([{ ...made('H7'), title: 'Go through the whole shop and tell me what is still not done' }])[0]!.title, 'Go through the whole shop and tell me what is still not done');
+  assert.equal(thingsOf([made('H6')])[0]!.title, 'A typo in the header');
+});
+
 test('a broken thing is left out and never the whole list; a kind nobody knows here, or a body that lacks what its view needs, is shown plainly', () => {
   const base = made('H2'), bad: unknown[] = [null, 7, 'x', [], {}, { ...base, id: '' }, { ...base, id: '../etc' }, { ...base, title: ' ' }, { ...base, line: 3 }, { ...base, stands: 'gone' }];
   assert.deepEqual(thingsOf([...bad, made('H1')]).map((x) => x.id), ['H1']);

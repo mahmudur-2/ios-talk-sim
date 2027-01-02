@@ -34,11 +34,12 @@ export function wordsOf(x: Thing): readonly [before: string, after: string] | nu
   const was = x.body.before.words, is = x.body.after.words;
   return was.length === 1 && is.length === 1 && was[0].length + is[0].length <= work.few ? [was[0], is[0]] : null;
 }
-const bare = (s: string) => s.trim().replace(/[.!?…]+$/, '').toLowerCase(), back = (x: Thing) => !!x.answers?.some((a) => a.id === 'back');
+const bare = (s: string) => s.trim().replace(/[ .!?…]+$/, '').toLowerCase(), back = (x: Thing) => !!x.answers?.some((a) => a.id === 'back');
+export const same = (a: string, b: string) => bare(a) === bare(b);       // one sentence never stands twice, large and small
 // under its name: her last step while she is on it; why it did not work, or that he took it back; the words that changed; else her sentence, where it says more than the name
 export function underOf(x: Thing): string {
   const says = (x.stands === 'now' && x.steps?.[0]) || ((x.stands === 'failed' || back(x)) && x.result?.says) || wordsOf(x)?.join(' → ') || x.line;
-  return bare(says) === bare(x.title) ? '' : says;
+  return same(says, x.title) ? '' : says;
 }
 export const whenOf = (x: Thing): string => (back(x) && x.result?.says) || x.shelf || x.came.when;
 

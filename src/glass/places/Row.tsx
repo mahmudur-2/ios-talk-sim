@@ -31,7 +31,7 @@ export function Row({ says, children, point, testID }: { says: string; children?
 // a touch opens it. Her last step comes in a fade of its own, each time it is another one
 export function Job({ thing: x }: { thing: Thing }) {
   const { open } = useGlass(), under = underOf(x), words = wordsOf(x), waits = x.stands === 'yes', on = x.stands === 'now';
-  const read = [x.title, words ? `${THING.before}: ${words[0]}. ${THING.after}: ${words[1]}` : under, waits ? HOLDS.waits : ''].filter(Boolean).join('. ');
+  const read = [x.title.replace(/ …$/, ''), words ? `${THING.before}: ${words[0]}. ${THING.after}: ${words[1]}` : under, waits ? HOLDS.waits : ''].filter(Boolean).join('. ');
   return (
     <Dim on={x.touch === 'sent'}>
       <Press testID={`work-${x.id}`} label={read} onPress={() => open(x.id)}>

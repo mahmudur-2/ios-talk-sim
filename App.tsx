@@ -6,7 +6,6 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { AppState, Dimensions, Image, Keyboard, Linking } from 'react-native';
 import PhoneCard from './modules/card/index.ts';
-import PhoneHand from './modules/hand/index.ts';
 import { PhoneLook } from './modules/look/index.ts';
 import PhoneMedia from './modules/media/index.ts';
 import PhoneOutside from './modules/outside/index.ts';
@@ -18,10 +17,8 @@ import { Glass } from './src/glass/Glass.tsx';
 import { herName, makeHer } from './src/glass/her.ts';
 import { useLook } from './src/glass/look.tsx';
 import { OPENS } from './src/look/places.ts';
-import { NAMED } from './src/look/words.ts';
 import { makeThemeStore } from './src/look/store.ts';
 import { makePhoneOutside } from './src/outside/phone.ts';
-import { makeHand } from './src/phone/hand.ts';
 import { makeKept } from './src/phone/kept.ts';
 import { makePick, takes } from './src/phone/pick.ts';
 import type { Phone } from './src/phone/port.ts';
@@ -30,7 +27,6 @@ import { rings } from './src/push/rings.ts';
 import { makeRenew } from './src/renew/renew.ts';
 import { keychain, pushKeychain } from './src/shell/keychain.ts';
 import { oldSound } from './src/shell/talk.ts';
-import { makeHark } from './src/sound/hark.ts';
 import { makePhoneSound } from './src/sound/phone.ts';
 import { shareSound } from './src/sound/share.ts';
 import type { Connect, LineSocket } from './src/talk/talk-line.ts';
@@ -48,13 +44,10 @@ try { for (const f of Paths.cache.list()) if (f instanceof File && oldSound(f.na
 // React Native's WebSocket takes the headers as its third argument
 const RNSocket = WebSocket as unknown as new (url: string, protocols: string[], options: { headers: Record<string, string> }) => LineSocket;
 const connect: Connect = (url, protocols, headers) => new RNSocket(url, protocols, { headers });
-const NAME = herName(PhoneLook?.getName());                // the name under the app's icon: this repository is public and does not hold it
-const hark = makeHark(PhoneSound, kept.named, NAMED.lost(NAME));   // the phone's own ear for her name, where the build has one and he lets it
 const her = makeHer({
-  name: NAME,
+  name: herName(PhoneLook?.getName()),                   // the name under the app's icon: this repository is public and does not hold it
   keeps: { door: keychain(SecureStore), ...kept }, connect, sound: shareSound(makePhoneSound(PhoneSound)).port('talk'), outside: makePhoneOutside(PhoneOutside),
   ...(PhonePush?.later ? { ringer: PhonePush } : {}), ...(PhoneCard ? { card: { native: PhoneCard, look: () => looks.read().id } } : {}),
-  ...(hark ? { hark } : {}),
   mute: true, opens: OPENS.filter((a) => (a !== 'push' || mayRing(PhonePush)) && (a !== 'reminders' || !!PhonePush?.later) && (a !== 'toss' || !!PhoneMedia?.pick)), front: AppState.currentState === 'active',   // where iOS does not let this build ring it stays closed: nothing asks him, and Teach goes on saying that she cannot yet. The same with See on a phone that has no picker
 });
 rings(her, { port: makePhonePush(PhonePush), store: pushKeychain(SecureStore) });
@@ -77,7 +70,6 @@ const phone: Phone = {
   picture: (name, width, height) => <Image source={{ uri: name }} style={{ width, height }} />,      // each is its own address: the small picture of what he gives her lies on the phone, and one of hers holds its bytes (Her.file)
   ...(Leaf ? { leaf: (html, foot, there) => <Leaf style={{ flex: 1 }} html={html} insets={[0, foot]} onThere={there} /> } : {}),
   ...(PhoneRenew ? { renews } : {}),
-  ...makeHand(PhoneHand),
   build: process.env.EXPO_PUBLIC_BUILD || 'none',        // the build's short commit id, given by the workflow at build time
 };
 

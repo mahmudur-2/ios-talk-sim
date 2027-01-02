@@ -14,7 +14,7 @@ export type Where = 'home' | PlaceId;
 // this list together with its screens and their tests (App.tsx gives the list to her.ts). toss: the place See, and the plus in his writing line; brain: who thinks
 // for her, under her name; push and reminders: she rings his locked phone (push/rings.ts), or the phone does it by itself (push/later.ts), and what is ahead stands in Think; holds: what her hands
 // made, on Home and in its place (shell/held.ts)
-export const OPENS: readonly string[] = ['talk', 'history', 'toss', 'push', 'reminders', 'brain', 'holds', 'named'];
+export const OPENS: readonly string[] = ['talk', 'history', 'toss', 'push', 'reminders', 'brain', 'holds'];
 // What fills a place opens it as well: what her hands made (holds), what they found out, and what she reminds him of
 const FILLS: { readonly [K in PlaceId]?: readonly string[] } = { think: ['holds', 'reminders'], make: ['holds'] };
 export const opensBy = (id: PlaceId): readonly string[] => [...PLACES.flatMap((p) => (p.id === id && p.ability ? [p.ability] : [])), ...(FILLS[id] ?? [])];
