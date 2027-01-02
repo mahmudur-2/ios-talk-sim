@@ -1,12 +1,13 @@
 // Her reminders ring on his phone by themselves, also while it is locked, without a network, without our PCs and without a key of Apple: when her server says which ones are ahead, the phone sets a
 // notice of its own for each, takes those away that are no longer ahead, and answers which ones it rings, so that she sends no second one for them (push/rings.ts is for those the phone never heard of).
-// In a talk she says it herself at its minute, so its notice is taken away a minute before; after the talk all that are still ahead are set again. The iPhone asks him once whether this app may give
-// notices, and not into a talk: its question would lie over it. Which ones it has shown he need not hear from her again, so the answer names them too, for a day; and by which device of his.
+// Nearly every reminder is born in a talk, and then he hangs up and locks the phone: so it is set at once, also in the middle of a talk. Only what comes due while they talk she says herself: its
+// notice is taken away a minute before, and set again when the talk ends sooner. The iPhone asks him once whether this app may give notices, and its question would lie over the talk: that one waits
+// for the moment the talk ends. Which ones it has shown he need not hear from her again, so the answer names them too, for a day; and by which device of his.
 import type { NeedToHer, Ring } from '../talk/needs.ts';
 import { realClock } from '../talk/talk-line.ts';
 import type { Clock } from '../talk/talk-line.ts';
 
-export type NativeLater = { later(id: string, title: string, body: string, at: number): Promise<boolean>; never(ids: string[]): void; own(): Promise<{ device: string; waiting: string[]; shown: string[] }> };
+export type NativeLater = { later(id: string, title: string, body: string, at: number): Promise<boolean>; never(ids: string[]): void; own(): Promise<{ device: string; may: boolean; waiting: string[]; shown: string[] }> };      // may: he has let this app give notices, so no question comes
 export type Later = { has: (all: readonly Ring[]) => void; none: () => void; talks: (open: boolean) => void };
 const SAYS_MS = 60_000, LONG_MS = 12 * 3_600_000;                            // so long before its minute her own word takes over; no talk lasts longer than that
 
@@ -24,7 +25,10 @@ export function makeLater(native: NativeLater, send: (j: NeedToHer) => void, clo
         const own = await native.own(), gone = own.waiting.filter((id) => !list.some((r) => r.id === id));
         Object.assign(has, { device: own.device, shown: own.shown });
         if (gone.length) native.never(gone);
-        for (const r of list) if (talk ? own.waiting.includes(r.id) : await native.later(r.id, r.title, r.body, r.at)) rings.push(r.id);      // in a talk none is set anew
+        for (const r of list) {
+          const ahead = r.at - now(), hers = talk && ahead > 0 && (ahead <= SAYS_MS || !own.may);
+          if (!hers && await native.later(r.id, r.title, r.body, r.at)) rings.push(r.id);
+        }
       } catch { /* the phone did not take them: she rings him the other way */ }
       if (!next) send({ type: 'reminders', ...has, rings });
     }

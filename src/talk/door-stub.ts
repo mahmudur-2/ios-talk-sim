@@ -28,7 +28,7 @@
 // - GET /companion/app/now and /companion/app/<sum> with the same headers: a newer program of the app's own screens, as app-renew.mjs makes it. GET /app?lays=<name>: the folder of that
 //   name in STUB_APP lies there from now on (none: nothing does). /counts: "programs", how many of its files were fetched; "looks", how often the phone asked what lies there.
 // - GET /remind?in=<seconds>&says=<words>: the one reminder that is ahead of him. Her first line names `reminders` from then on, and the list comes right behind it; the open lines hear both at once.
-//   /counts then also holds "rings": what the phone answered, each as it came. /wait?rings=, shown=: of its last answer; due=: the reminders whose hour is five seconds over.
+//   /counts then also holds "rings": what the phone answered, each as it came. /wait?rings=: how many of those on the list it rings, by its last answer; shown=: how many it has shown him; due=: the reminders whose hour is five seconds over.
 // - GET /counts: {"lines","refused","unanswered","busy","wayBacks","turns":[...]}, for each turn her sentence lines (made), the pieces of sound
 //   it sent (the cue apart), the sentences reported played (her meaning: the ids of its played lines, each counted once), and
 //   whether his stop (or a closed line) ended it; and badPlayed, cue, ended, ear, start, frames, wrongSize, late, afterMark (TurnCount).
@@ -168,7 +168,8 @@ export function makeStub({ clientId, clientSecret, step = false, needs = false, 
       const value = () => {
         if (name === 'turns') return turns.length;
         if (name === 'lines' || name === 'programs' || name === 'looks') return c[name];
-        if (name === 'rings' || name === 'shown') return rings.at(-1)?.[name]?.length ?? 0;
+        if (name === 'rings') return rings.at(-1)?.rings.filter((id) => ahead?.some((r) => r.id === id)).length ?? 0;
+        if (name === 'shown') return rings.at(-1)?.shown?.length ?? 0;
         if (name === 'due') return (ahead ?? []).filter((r) => Date.now() - r.at > 5000).length;
         const x = turns[(t ?? turns.length) - 1];
         return !x ? 0 : name === 'frames' ? x.frames : name === 'played' ? x.played : name === 'framesAfterMark' ? x.afterMark.frames : x.afterMark.played;

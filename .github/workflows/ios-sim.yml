@@ -202,7 +202,7 @@ jobs:
           elif [ "$PART" = 2 ]; then
             for f in f12 f2 f3; do flow "$f" "$f" || red=1; done
           elif [ "$PART" = 3 ]; then
-            for f in f5 f9; do flow "$f" "$f" || red=1; done
+            for f in f5 f9 f18; do flow "$f" "$f" || red=1; done
             flow f7 f7 || red=1
           else
             for f in f13 f14; do flow "$f" "$f" || red=1; done
@@ -337,7 +337,7 @@ jobs:
           if-no-files-found: ignore
 
       # the tool writes them into the folder takeScreenshot of that flow; those of a red flow lie in its own folder, above
-      - name: Keep the pictures that a green flow took of the glass (F11 to F17)
+      - name: Keep the pictures that a green flow took of the glass (F8, F11 to F18)
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:

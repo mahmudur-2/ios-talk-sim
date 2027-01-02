@@ -114,7 +114,7 @@ test('whatever her side names, this build opens only what stands on its own list
   assert.deepEqual([...OPENS], ['talk', 'history', 'toss', 'push', 'reminders', 'brain'], 'toss: the plus in his writing line, and what stands behind it; brain: who thinks for her, under her name; push and reminders: his locked phone rings, and the glass shows nothing of it');
   const app = fs.readFileSync('App.tsx', 'utf8');
   assert.match(app, /makeHer\(\{[\s\S]*\bopens: OPENS\b[\s\S]*\}\);/, 'and the app gives its list');
-  assert.match(app, /\bopens: OPENS\.filter\(\(a\) => a !== 'push' \|\| mayRing\(PhonePush\)\)/, 'without the ring, where iOS does not let this build ring');
+  assert.match(app, /\bopens: OPENS\.filter\(\(a\) => \(a !== 'push' \|\| mayRing\(PhonePush\)\) && \(a !== 'reminders' \|\| !!PhonePush\?\.later\)\)/, 'without her ring, where iOS does not let this build ring; and without the phone’s own, in a build that has none');
 });
 
 test('nothing says too early that she cannot do it yet: with a way home she has a breath from the start, once, to name what this build can open; without one nothing is waited for', async () => {

@@ -1,0 +1,97 @@
+# F18: a picture of each screen as an iPhone draws it, for eyes: Home, a talk, the four places, what stands behind her name in both lights, and her door. It asks only that each one comes.
+# Made-up values only, given by the workflow with -e (STUB).
+appId: com.example.appspike
+---
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/reset"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "before F18: /reset answered 200"
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/hello?list=talk,history,toss"
+- launchApp:
+    stopApp: true
+    clearState: false
+    clearKeychain: false
+- extendedWaitUntil:
+    visible:
+      id: "name"
+      text: 'Home answers\.'
+    timeout: 30000
+- takeScreenshot: 01-home
+
+# a talk: she listens, she speaks
+- tapOn:
+    id: "light"
+    waitToSettleTimeoutMs: 500
+- assertVisible:
+    id: "light"
+    text: "She listens"
+- takeScreenshot: 02-she-listens
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/hear?answer=slow"
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/go"
+- assertVisible:
+    id: "light"
+    text: "She speaks"
+- takeScreenshot: 03-she-speaks
+- tapOn:
+    id: "bar-end"
+    waitToSettleTimeoutMs: 500
+
+# the four places
+- tapOn:
+    id: "bar-think"
+    waitToSettleTimeoutMs: 500
+- takeScreenshot: 04-think
+- tapOn:
+    id: "bar-see"
+    waitToSettleTimeoutMs: 500
+- takeScreenshot: 05-see
+- tapOn:
+    id: "bar-make"
+    waitToSettleTimeoutMs: 500
+- takeScreenshot: 06-make
+- tapOn:
+    id: "bar-teach"
+    waitToSettleTimeoutMs: 500
+- assertVisible:
+    id: "place-teach"
+- takeScreenshot: 07-teach
+- tapOn:
+    id: "bar-seat"
+    waitToSettleTimeoutMs: 500
+
+# what stands behind her name, in both lights, and her door
+- tapOn:
+    id: "name"
+    waitToSettleTimeoutMs: 500
+- assertVisible:
+    id: "about-door"
+- takeScreenshot: 08-about
+- tapOn:
+    id: "mode-light"
+    waitToSettleTimeoutMs: 500
+- takeScreenshot: 09-about-light
+- tapOn:
+    id: "mode-dark"
+    waitToSettleTimeoutMs: 500
+- tapOn:
+    id: "about-door"
+    waitToSettleTimeoutMs: 500
+- assertVisible:
+    id: "settings.address"
+- takeScreenshot: 10-her-door

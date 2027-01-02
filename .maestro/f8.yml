@@ -26,6 +26,7 @@ appId: com.example.appspike
 - assertVisible:
     id: "says"
     text: 'I don’t know the way home yet\. Give me my address\.'
+- takeScreenshot: first-start
 - tapOn:
     id: "name"
     waitToSettleTimeoutMs: 500
@@ -89,6 +90,7 @@ appId: com.example.appspike
     id: "composer.field"
     waitToSettleTimeoutMs: 500
 - inputText: "is the glaze dry"
+- takeScreenshot: he-writes
 - tapOn:
     id: "composer.send"
     waitToSettleTimeoutMs: 500

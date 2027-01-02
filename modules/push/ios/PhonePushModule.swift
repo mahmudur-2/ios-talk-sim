@@ -298,7 +298,7 @@ public class PhonePushModule: Module {
       OwnNotices.turn { all in ids.forEach { all[$0] = nil } }
     }
 
-    // waiting: those that iOS holds and has not given yet. shown: those of the last day whose hour is over, and that iOS has given: none while he lets this app give no notices
+    // may: he has let this app give notices. waiting: those that iOS holds and has not given yet. shown: those of the last day whose hour is over, and that iOS has given: none while he lets this app give no notices
     AsyncFunction("own") { (promise: Promise) in
       let center = UNUserNotificationCenter.current()
       center.getNotificationSettings { his in
@@ -306,7 +306,7 @@ public class PhonePushModule: Module {
         center.getPendingNotificationRequests { all in
           let waiting = Set(all.map { $0.identifier }), now = Date().timeIntervalSince1970 * 1000
           let shown = OwnNotices.all.filter { $0.value <= now && $0.value > now - 86_400_000 && !waiting.contains($0.key) }.keys
-          promise.resolve(["device": OwnNotices.device, "waiting": Array(waiting), "shown": sees ? Array(shown) : []] as [String: Any])
+          promise.resolve(["device": OwnNotices.device, "may": his.authorizationStatus == .authorized, "waiting": Array(waiting), "shown": sees ? Array(shown) : []] as [String: Any])
         }
       }
     }

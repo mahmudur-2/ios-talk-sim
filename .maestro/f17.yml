@@ -1,5 +1,5 @@
-# F17: what he asked her to remind him of rings on his iPhone by itself (src/push/later.ts). Her server says once what is ahead; from then on the phone holds it, and rings it while it is locked
-# and the app is not on. After that the app tells her that he has seen it, so that she does not say it to him a second time.
+# F17: "remind me in a minute", he hangs up and locks the phone, and it rings (src/push/later.ts). Her server says what is ahead the moment she has noted it, in the middle of the talk; the phone
+# holds it from then on and rings it by itself, locked, with the app not on. When he opens the app again it tells her that he has seen it, so she does not say it to him a second time.
 # The tool reads the lock screen or it does not, so what is read there does not count: the picture "locked" is for eyes, and what counts is that iOS itself says that it gave the notice.
 # Made-up words only, given by the workflow with -e (STUB).
 appId: com.example.appspike
@@ -12,20 +12,36 @@ appId: com.example.appspike
 - assertTrue:
     condition: "${output.status == 200}"
     label: "before F17: /reset answered 200"
-- runScript:
-    file: stub.js
-    env:
-      STUB: ${STUB}
-      ROUTE: "/remind?in=70&says=Water%20the%20fern."
-- assertTrue:
-    condition: "${output.status == 200}"
-    label: "F17: one reminder is ahead"
-
-# a. The app hears of it, and the iPhone asks him once whether this app may give notices.
 - launchApp:
     stopApp: true
     clearState: false
     clearKeychain: false
+
+# a. He talks, and she notes it. The iPhone has never asked him about notices: its question does not come into the talk.
+- tapOn:
+    id: "light"
+    waitToSettleTimeoutMs: 500
+- assertVisible:
+    id: "light"
+    text: "She listens"
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/remind?in=85&says=Water%20the%20fern."
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F17 a: one reminder is ahead"
+- assertNotVisible:
+    text: "Allow"
+- assertVisible:
+    id: "light"
+    text: "She listens"
+
+# b. He ends the talk: now it asks, once, and the phone holds the reminder.
+- tapOn:
+    id: "bar-end"
+    waitToSettleTimeoutMs: 500
 - tapOn:
     text: "Allow"
     optional: true
@@ -37,12 +53,9 @@ appId: com.example.appspike
       ROUTE: "/wait?rings=1"
 - assertTrue:
     condition: "${output.status == 200}"
-    label: "F17 a: the phone says that it rings this one"
-- assertVisible:
-    id: "name"
-    text: 'Home answers\.'
+    label: "F17 b: the phone says that it rings this one"
 
-# b. The phone is locked when its minute comes.
+# c. The phone is locked when its minute comes.
 - pressKey: Lock
 - runScript:
     file: stub.js
@@ -56,13 +69,13 @@ appId: com.example.appspike
       ROUTE: "/wait?due=1"
 - assertTrue:
     condition: "${output.status == 200}"
-    label: "F17 b: its minute is over"
+    label: "F17 c: its minute is over"
 - takeScreenshot: locked
 - assertVisible:
     text: '.*Water the fern.*'
     optional: true
 
-# c. He opens the app: it says that he has seen it.
+# d. He opens the app: it says that he has seen it.
 - pressKey: Home   # wake
 - pressKey: Home   # unlock
 - launchApp:
@@ -76,10 +89,31 @@ appId: com.example.appspike
       ROUTE: "/wait?shown=1"
 - assertTrue:
     condition: "${output.status == 200}"
-    label: "F17 c: the phone has shown it, and she hears so"
-- extendedWaitUntil:
-    visible:
-      id: "name"
-      text: 'Home answers\.'
-    timeout: 30000
-- takeScreenshot: after
+    label: "F17 d: the phone has shown it, and she hears so"
+
+# e. The next one, once he has said yes: it is set in the middle of the talk, and the talk goes on.
+- tapOn:
+    id: "light"
+    waitToSettleTimeoutMs: 500
+- assertVisible:
+    id: "light"
+    text: "She listens"
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/remind?in=900&says=Call%20home."
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/wait?rings=1"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F17 e: set at once, in an open talk"
+- assertVisible:
+    id: "light"
+    text: "She listens"
+- tapOn:
+    id: "bar-end"
+    waitToSettleTimeoutMs: 500
