@@ -260,6 +260,16 @@ public class PhoneMediaModule: Module {
       }
     }
 
+    // what he sent here out of another app ("Copy to ..."). address: the copy that iOS made for this app, inside its own folder; once it was read it is gone
+    AsyncFunction("take") { (address: String, most: Int, promise: Promise) in
+      let home = URL(fileURLWithPath: NSHomeDirectory()).resolvingSymlinksInPath().path
+      guard let url = URL(string: address), url.isFileURL, url.resolvingSymlinksInPath().path.hasPrefix(home) else {
+        promise.resolve(Ready.not("unread"))
+        return
+      }
+      DispatchQueue.global(qos: .userInitiated).async { promise.resolve(Ready.file(url, most: most)) }
+    }
+
     AsyncFunction("pickScreenshot") { (screenshotsOnly: Bool, promise: Promise) in
       DispatchQueue.main.async {
         guard self.session == nil else {

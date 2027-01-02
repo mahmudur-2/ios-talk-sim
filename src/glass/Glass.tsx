@@ -82,6 +82,9 @@ function Screen({ her, phone, at: first = 'home', over: lies = null, writing: wr
   const had = useRef(now.draft);
   useEffect(() => { if (now.open && now.ear !== 'shut') setWriting(false); }, [now.open, now.ear]);
   useEffect(() => { if (now.open && !writing && now.draft && !had.current) setWriting(true); had.current = now.draft; }, [now.open, now.draft, writing]);
+  // what he sent here out of another app stands in his line, so the line is there, whatever lay here
+  const gifts = now.given.length, gave = useRef(0);
+  useEffect(() => { if (gifts > gave.current && !writing) { setOver(null); setWriting(true); } gave.current = gifts; }, [gifts, writing]);
   useEffect(() => { if (pages.length < 2) return; const x = setTimeout(() => setPages((ps) => ps.slice(-1)), page.leavesMs + 20); return () => clearTimeout(x); }, [pages]);
   useEffect(() => { if (over !== null) { setLaid(over); setNames(false); return; } const x = setTimeout(() => setLaid(null), 420); return () => clearTimeout(x); }, [over]);   // what lay there folds away before it goes
   useEffect(() => { onStand(over === 'stand'); if (over !== 'stand') put(null); }, [over, onStand]);

@@ -1,0 +1,213 @@
+# F15: the app renews its own screens (modules/renew). Her server has a newer program of them, signed: the phone takes it while it runs and begins with it at the next fresh start,
+# and the page with her door says so. Then a broken one lies there, and then one that shows nothing: each time the app stands again by itself, in the same start, with the one that
+# stood before, and nobody has to do anything for it.
+# The three programs are made on the runner (.maestro/renew.mjs) and signed with a made-up key that only a simulator takes. Made-up values only, given by the workflow with -e (STUB).
+# It is the last flow of its part: the simulator goes on with the newer program after it.
+appId: com.example.appspike
+---
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/reset"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "before F15: /reset answered 200"
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/app?lays=good"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "before F15: a newer program lies there"
+
+# a. The app runs its own program, asks her server a few seconds after the start and takes the newer one; it does not change over while he has it before him.
+- launchApp:
+    stopApp: true
+    clearState: false
+    clearKeychain: false
+- extendedWaitUntil:
+    visible:
+      id: "name"
+      text: 'Home answers\.'
+    timeout: 30000
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/wait?programs=1"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F15 a: the phone has fetched it"
+- tapOn:
+    id: "name"
+    waitToSettleTimeoutMs: 500
+- tapOn:
+    id: "about-door"
+    waitToSettleTimeoutMs: 500
+- extendedWaitUntil:
+    visible:
+      id: "settings.renew-next"
+      text: '.*begins when you open me anew\.'
+    timeout: 10000
+- assertVisible:
+    id: "settings.build"
+    text: "Build ${BUILD}"
+- takeScreenshot: next
+
+# b. A fresh start, and it is the newer one; the page says since when, and what is new.
+- launchApp:
+    stopApp: true
+    clearState: false
+    clearKeychain: false
+- extendedWaitUntil:
+    visible:
+      id: "name"
+      text: 'Home answers\.'
+    timeout: 30000
+- tapOn:
+    id: "name"
+    waitToSettleTimeoutMs: 500
+- tapOn:
+    id: "about-door"
+    waitToSettleTimeoutMs: 500
+- extendedWaitUntil:
+    visible:
+      id: "settings.build"
+      text: 'Build renewed'
+    timeout: 10000
+- extendedWaitUntil:
+    visible:
+      id: "settings.renewed"
+      text: 'Renewed \w+ \d+, .*Pictures open\.'
+    timeout: 10000
+- takeScreenshot: renewed
+
+# c. One that throws in its first line. The start that tries it goes on with the one that stood; twice, and it is thrown out and not fetched again.
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/app?lays=broken"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F15 c: a broken one lies there"
+- launchApp:
+    stopApp: true
+    clearState: false
+    clearKeychain: false
+- extendedWaitUntil:
+    visible:
+      id: "name"
+      text: 'Home answers\.'
+    timeout: 30000
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/wait?programs=2"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F15 c: the phone has fetched it"
+- launchApp:
+    stopApp: true
+    clearState: false
+    clearKeychain: false
+- extendedWaitUntil:
+    visible:
+      id: "name"
+      text: 'Home answers\.'
+    timeout: 45000
+- tapOn:
+    id: "name"
+    waitToSettleTimeoutMs: 500
+- tapOn:
+    id: "about-door"
+    waitToSettleTimeoutMs: 500
+- extendedWaitUntil:
+    visible:
+      id: "settings.build"
+      text: 'Build renewed'
+    timeout: 10000
+- launchApp:
+    stopApp: true
+    clearState: false
+    clearKeychain: false
+- extendedWaitUntil:
+    visible:
+      id: "name"
+      text: 'Home answers\.'
+    timeout: 45000
+- launchApp:
+    stopApp: true
+    clearState: false
+    clearKeychain: false
+- extendedWaitUntil:
+    visible:
+      id: "name"
+      text: 'Home answers\.'
+    timeout: 30000
+- waitForAnimationToEnd:
+    timeout: 9000
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/counts"
+- assertTrue:
+    condition: "${output.status == 200 && output.j.programs == 2}"
+    label: "F15 c: thrown out after two tries, and not fetched again"
+
+# d. One that runs and shows nothing: after fifteen seconds the app goes on with the one that stood.
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/app?lays=blank"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F15 d: an empty one lies there"
+- launchApp:
+    stopApp: true
+    clearState: false
+    clearKeychain: false
+- extendedWaitUntil:
+    visible:
+      id: "name"
+      text: 'Home answers\.'
+    timeout: 30000
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/wait?programs=3"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F15 d: the phone has fetched it"
+- launchApp:
+    stopApp: true
+    clearState: false
+    clearKeychain: false
+- extendedWaitUntil:
+    visible:
+      id: "name"
+      text: 'Home answers\.'
+    timeout: 60000
+- tapOn:
+    id: "name"
+    waitToSettleTimeoutMs: 500
+- tapOn:
+    id: "about-door"
+    waitToSettleTimeoutMs: 500
+- extendedWaitUntil:
+    visible:
+      id: "settings.build"
+      text: 'Build renewed'
+    timeout: 10000
+- extendedWaitUntil:
+    visible:
+      id: "settings.renewed"
+      text: 'Renewed \w+ \d+, .*Pictures open\.'
+    timeout: 10000
+- takeScreenshot: stood

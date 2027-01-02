@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import type { NativeGives, Picked } from '../../modules/media/index.ts';
 import { TOSS_MAX_BYTES } from '../jobs/toss.ts';
 import { GIVES } from '../look/words.ts';
-import { makePick, MOST_BYTES } from './pick.ts';
+import { makePick, MOST_BYTES, takes } from './pick.ts';
 
 const from = (comes: Picked | Error) => { const asked: Parameters<NativeGives['pick']>[] = []; return { asked, pick: makePick({ pick: async (...a) => { asked.push(a); if (comes instanceof Error) throw comes; return comes; } })! }; };
 
@@ -33,4 +33,16 @@ test('the largest file goes through her door with his longest words beside it, a
   const body = JSON.stringify({ kind: 'file', key: 'k'.repeat(40), name: '\u2013'.repeat(200), mime: 'm'.repeat(100), words: '\u2013'.repeat(2000), private: true, body: 'A'.repeat(Math.ceil(MOST_BYTES / 3) * 4) });
   assert.ok(Buffer.byteLength(body) <= TOSS_MAX_BYTES, String(Buffer.byteLength(body)));
   assert.ok(GIVES.not.big.includes(`${Math.floor(MOST_BYTES / 1e6)} MB`), GIVES.not.big);
+});
+
+test('what he sends here out of another app stands in his line, at the start of the app and while it runs; any other address is nobody\u2019s', async () => {
+  const gives: unknown[] = [], asked: unknown[] = []; let each = (_: string) => {};
+  const native = { take: async (...a: unknown[]): Promise<Picked> => { asked.push(a); if (String(a[0]).endsWith('big.mov')) return { canceled: false, why: 'big' }; if (String(a[0]).endsWith('torn.pdf')) throw new Error('made-up'); return { canceled: false, id: 'k9', kind: 'file', base64: 'YQ==', mime: 'application/pdf', name: 'a.pdf' }; } };
+  takes(native, { first: async () => 'file:///made-up/Inbox/a.pdf', each: (f) => { each = f; } }, (it) => gives.push(it));
+  await new Promise((r) => setImmediate(r));
+  for (const a of ['https://made.up/page', 'file:///made-up/Inbox/big.mov', 'file:///made-up/Inbox/torn.pdf']) { each(a); await new Promise((r) => setImmediate(r)); }
+  assert.deepEqual(asked.map((a) => (a as unknown[])[0]), ['file:///made-up/Inbox/a.pdf', 'file:///made-up/Inbox/big.mov', 'file:///made-up/Inbox/torn.pdf']);
+  assert.deepEqual(gives, [{ id: 'k9', name: 'a.pdf', load: { kind: 'file', body: 'YQ==', mime: 'application/pdf', name: 'a.pdf' } }, { not: 'big' }, { not: 'unread' }]);
+  takes(null, { first: async () => 'file:///made-up/Inbox/a.pdf', each: () => {} }, (it) => gives.push(it)); await new Promise((r) => setImmediate(r));
+  assert.equal(gives.length, 3, 'a build without the native part says nothing');
 });

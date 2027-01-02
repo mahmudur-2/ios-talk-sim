@@ -12,13 +12,15 @@ export type PushDevice = { platform: 'ios'; token: string };                    
 export type JobStatus = 'done' | 'failed';                                                        // 15: result of a toss job
 export type HistoryLine = { id: string; who: 'his' | 'her'; text: string; at: number; model?: string };
 export type Why = 'changed' | 'used' | 'late' | 'unknown';
+export type Ring = { id: string; at: number; title: string; body: string };                       // a reminder that is still ahead. at: its hour, in ms; title, body: what may stand on a locked phone
 
 // phone -> her
 export type NeedToHer =
   | { type: 'yes'; id: string; action: string; target: string; how: 'slide' | 'faceid' }   // 10: action and target as the card showed them
   | { type: 'no'; id: string }
   | { type: 'history'; before?: string; limit: number }                                    // 12
-  | { type: 'dropped'; id: string };                                                       // 13: the phone has dropped what the wipe named
+  | { type: 'dropped'; id: string }                                                        // 13: the phone has dropped what the wipe named
+  | { type: 'reminders'; rings: string[] };                                                // these his phone rings by itself (push/later.ts)
 
 // her -> phone
 export type NeedFromHer =
@@ -28,7 +30,8 @@ export type NeedFromHer =
   | { type: 'late'; id: string; text: string }                                             // her answer that comes after its turn has ended
   | { type: 'history'; lines: HistoryLine[]; more: boolean }                               // 12: oldest first
   | { type: 'wipe'; id: string; lines: string[] | 'all' }                                  // 13
-  | { type: 'job'; id: string; key?: string; status: JobStatus; lineId?: string; summary: string; at?: number };   // 15: job result back to the phone
+  | { type: 'job'; id: string; key?: string; status: JobStatus; lineId?: string; summary: string; at?: number }    // 15: job result back to the phone
+  | { type: 'reminders'; all: Ring[] };                                                    // all that are still ahead, the next one first; always the whole list
 
 const WHYS: readonly Why[] = ['changed', 'used', 'late', 'unknown'];
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -65,6 +68,11 @@ export function parseNeed(data: string): NeedFromHer | null {
         return null;
       }
       return { type: 'ask', id: j.id, action: j.action, target: j.target, kind: j.kind, until: j.until };
+    }
+    case 'reminders': {
+      if (!Array.isArray(j.all)) return null;
+      const all = j.all.flatMap((r: unknown): Ring[] => (isObj(r) && isNonEmpty(r.id) && isFiniteNum(r.at) && typeof r.title === 'string' && isNonEmpty(r.body) ? [{ id: r.id, at: r.at, title: r.title, body: r.body }] : []));
+      return { type: 'reminders', all: all.slice(0, 30) };                                   // an iPhone keeps 64 notices of an app and drops the rest
     }
     case 'record': {
       if (!isNonEmpty(j.id) || typeof j.held !== 'boolean') return null;

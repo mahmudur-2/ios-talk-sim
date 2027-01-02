@@ -10,6 +10,8 @@ import { makeApproval } from '../jobs/approval.ts';
 import type { Ask } from '../jobs/approval.ts';
 import { makeGive } from '../jobs/give.ts';
 import type { Give, Went } from '../jobs/give.ts';
+import { makeLater } from '../push/later.ts';
+import type { NativeLater } from '../push/later.ts';
 import type { Outside } from '../outside/port.ts';
 import type { Given, NotGiven } from '../phone/port.ts';
 import { makeTalkGate } from '../shell/boot.ts';
@@ -101,7 +103,7 @@ const like = (a: unknown, b: unknown): boolean => Object.is(a, b) || (!!a && !!b
 export const same = (a: Now, b: Now): boolean => (Object.keys(b) as (keyof Now)[]).every((k) => (k === 'can' || k === 'earlier' || k === 'unsure' ? like(a[k], b[k]) : Object.is(a[k], b[k])));
 
 // opens: what this build can open; what her side names is cut down to it (look/places.ts OPENS). Not given: all of it, as in the mockup
-export function makeHer(o: { name: string; opens?: readonly string[]; keeps: Keeps; connect: Connect; sound: Sound; outside: Outside; side?: Side; mute?: boolean; front?: boolean; fetch?: BrainFetch; give?: Give; awayMs?: number; takesAnyway?: boolean }): Her {
+export function makeHer(o: { name: string; opens?: readonly string[]; keeps: Keeps; connect: Connect; sound: Sound; outside: Outside; side?: Side; mute?: boolean; front?: boolean; fetch?: BrainFetch; give?: Give; ringer?: NativeLater; awayMs?: number; takesAnyway?: boolean }): Her {
   let since = o.keeps.since?.read() ?? 0;                                  // when he first had her on this phone (0: this build does not keep it)
   if (o.keeps.since && !since) { since = Date.now(); o.keeps.since.write(since); }
   const seen = new Set<(n: Now) => void>(), ears = new Set<Hear>(), gate = makeTalkGate();
@@ -125,6 +127,7 @@ export function makeHer(o: { name: string; opens?: readonly string[]; keeps: Kee
     earlier: { lines: thread.items, more: thread.more, loading: thread.loadingHistory }, draft, given, giving: way !== null, gave: went(), fresh: Date.now() - since < FRESH_MS, holds: holds(), wayBack: wayBackOf(thread.wayBack),
   };
   const yes = makeApproval({ send: (j) => talk?.sendNeed(j) ?? false, onChange: () => tell() });
+  const later = o.ringer ? makeLater(o.ringer, (j) => { talk?.sendNeed(j); }) : null;       // her reminders that this phone rings by itself
   // Every piece of her sound and every step of her line comes through here, several a second while she speaks. The screens are told only when something they show has changed: else the whole glass
   // is drawn anew for nothing, and her light stutters in just that moment
   let told: Now | null = null;
@@ -135,6 +138,7 @@ export function makeHer(o: { name: string; opens?: readonly string[]; keeps: Kee
     if (talk?.thinksOn()) owe(true);
     last = null;
     const n = now();
+    if (n.open !== told?.open) later?.talks(n.open);
     if (told && same(told, n)) { last = told; return; }
     told = n;
     seen.forEach((f) => f(n));
@@ -174,7 +178,7 @@ export function makeHer(o: { name: string; opens?: readonly string[]; keeps: Kee
       show: (v) => { view = v; tell(); },
       onHeard: spoken,                                                     // he has said a word to her: she has told him
       onThread: (t) => { const hello = t.abilities !== thread.abilities; thread = t; tell(); if (hello && can().includes(BRAIN)) void brain.look(); },
-      onNeed: (e) => { yes.receive(e); if (e.type === 'late') { late = late && !stood ? `${late}\n${e.text}` : e.text; stood = false; owe(true); tell(); } },
+      onNeed: (e) => { yes.receive(e); if (e.type === 'reminders') later?.has(e.all); if (e.type === 'late') { late = late && !stood ? `${late}\n${e.text}` : e.text; stood = false; owe(true); tell(); } },
       onRestoreText: (text) => { says(draft.trim() ? `${text}\n${draft}` : text); tell(); },          // before what he has begun to write since: neither is lost
     });
     gate.attach(talk);

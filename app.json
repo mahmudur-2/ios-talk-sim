@@ -11,8 +11,11 @@
       "bundleIdentifier": "com.example.appspike",
       "infoPlist": {
         "UIBackgroundModes": ["audio"],
+        "CFBundleDocumentTypes": [{ "CFBundleTypeName": "Something for her", "CFBundleTypeRole": "Viewer", "LSHandlerRank": "Alternate", "LSItemContentTypes": ["public.content"] }],
+        "LSSupportsOpeningDocumentsInPlace": false,
         "NSMicrophoneUsageDescription": "The microphone carries your voice to your own server while a talk is open.",
         "NSCameraUsageDescription": "The camera takes a picture that you hand over to your own server.",
+        "NSPhotoLibraryAddUsageDescription": "A picture that was made for you goes into your photos when you save it.",
         "CADisableMinimumFrameDurationOnPhone": true
       }
     },
@@ -21,7 +24,8 @@
       "./plugins/with-sound.js",
       "./plugins/with-talk-intent.js",
       ["./plugins/with-first-frame.js", { "light": "#06070a", "dark": "#06070a" }],
-      ["expo-font", { "fonts": ["./assets/letters"] }]
+      ["expo-font", { "fonts": ["./assets/letters"] }],
+      "./plugins/with-renew.js"
     ]
   }
 }

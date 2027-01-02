@@ -5,6 +5,7 @@ import { TextInput, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { door, page, press, slide } from '../../look/measures.ts';
 import { ABOUT } from '../../look/words.ts';
+import type { Renews } from '../../renew/renew.ts';
 import { DOOR_WORDS } from '../her.ts';
 import { useGlass, useHer } from '../here.ts';
 import { Button, T, useLook } from '../look.tsx';
@@ -43,6 +44,7 @@ export function Door() {
       {now.door === 'none' ? <View style={{ marginTop: door.wayBack }}><Words testID="door-why" as="quiet" text={ABOUT.why} max={size.words} left still /></View> : null}
       {now.door === 'kept' ? <WayBack /> : null}
       <T as="caption" testID="settings.build" style={{ marginTop: page.below }}>{ABOUT.build} {phone.build}</T>
+      {phone.renews ? <Renewed of={phone.renews} /> : null}
     </Sheet>
   );
 }
@@ -63,6 +65,21 @@ function WayBack() {
           {!done && (is === 'none' || is === 'refused' || is === 'away') ? <View style={{ marginTop: page.gap }}><Words testID="wayback.status" as="quiet" text={FAILED[is]} max={size.words} left still /></View> : null}
         </Animated.View>
       ) : null}
+    </View>
+  );
+}
+
+// the app's own screens: since when he has these and what is new in them, whether newer ones wait for the next start, and the word that turns all of it off
+function Renewed({ of }: { of: Renews }) {
+  const { size } = useGlass(), [is, setIs] = useState(of.facts);
+  useEffect(() => of.watch(() => setIs(of.facts())), [of]);
+  if (!is) return null;
+  const when = is.since ? ` ${new Date(is.since).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}` : '';
+  return (
+    <View>
+      {is.id ? <T as="caption" testID="settings.renewed">{`${ABOUT.renewed}${when}. ${is.says ?? ''}`}</T> : null}
+      {is.on && is.next ? <T as="caption" testID="settings.renew-next">{ABOUT.renewNext}</T> : null}
+      <View style={{ marginTop: page.quiet }}><Words testID="settings.renews" as="quiet" text={is.on ? ABOUT.renewsOn : ABOUT.renewsOff} max={size.words} left still onHandle={() => of.turn(!is.on)} /></View>
     </View>
   );
 }

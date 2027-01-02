@@ -4,6 +4,8 @@
 // - PhonePushModule exposes mayRing(), enable(), disable(), currentToken(), takeOpened() and events ("token", "error", "notice").
 // - Nothing prompts the user or contacts APNs until JavaScript explicitly calls enable() (src/push/rings.ts: her server can ring, and this build may).
 // - Nothing is sent over the network from here; the raw token goes only to JavaScript, which sends it only to her door.
+// - later(), never() and waiting() are notices that this phone gives by itself at an hour: for them no key of Apple, no server and no net is needed. iOS asks him at the first one.
+//   They ring also while the app is open; a tap on one opens the app and does nothing else.
 import ExpoModulesCore
 import Foundation
 import UIKit
@@ -81,6 +83,23 @@ enum PushBridge {
   }
 }
 
+// the notices that this phone gives by itself: each with its hour, in ms, also for a day after it rang
+enum OwnNotices {
+  private static let key = "phone-push-own"
+  private static let lock = NSLock()
+
+  static var all: [String: Double] { UserDefaults.standard.dictionary(forKey: key) as? [String: Double] ?? [:] }
+
+  static func turn(_ change: (inout [String: Double]) -> Void) {
+    lock.withLock {
+      let yesterday = (Date().timeIntervalSince1970 - 86_400) * 1000
+      var now = all.filter { $0.value > yesterday }
+      change(&now)
+      UserDefaults.standard.set(now, forKey: key)
+    }
+  }
+}
+
 public final class PhonePushSubscriber: ExpoAppDelegateSubscriber, UNUserNotificationCenterDelegate {
   static weak var shared: PhonePushSubscriber?
 
@@ -89,7 +108,7 @@ public final class PhonePushSubscriber: ExpoAppDelegateSubscriber, UNUserNotific
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
   ) -> Bool {
     Self.shared = self
-    if PushBridge.isEnabled() {
+    if PushBridge.isEnabled() || !OwnNotices.all.isEmpty {
       UNUserNotificationCenter.current().delegate = self
     }
     return true
@@ -117,6 +136,10 @@ public final class PhonePushSubscriber: ExpoAppDelegateSubscriber, UNUserNotific
     willPresent notification: UNNotification,
     withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
   ) {
+    guard notification.request.trigger is UNPushNotificationTrigger else {
+      completionHandler([.banner, .list, .sound])
+      return
+    }
     guard PushBridge.isEnabled() else {
       completionHandler([])
       return
@@ -136,7 +159,7 @@ public final class PhonePushSubscriber: ExpoAppDelegateSubscriber, UNUserNotific
     didReceive response: UNNotificationResponse,
     withCompletionHandler completionHandler: @escaping () -> Void
   ) {
-    guard PushBridge.isEnabled() else {
+    guard PushBridge.isEnabled(), response.notification.request.trigger is UNPushNotificationTrigger else {
       completionHandler()
       return
     }
@@ -222,12 +245,51 @@ public class PhonePushModule: Module {
       PushBridge.clearAll()
       DispatchQueue.main.async {
         self.stopObserving()
-        if let subscriber = PhonePushSubscriber.shared,
+        if let subscriber = PhonePushSubscriber.shared, OwnNotices.all.isEmpty,
            (UNUserNotificationCenter.current().delegate as AnyObject?) === subscriber {
           UNUserNotificationCenter.current().delegate = nil
         }
         UIApplication.shared.unregisterForRemoteNotifications()
       }
+    }
+
+    // at: the hour, in ms. true: it rings here, or has rung at that hour. false: this phone never had it in time, or he does not let this app give notices. Under the same id a new one takes the
+    // place of the old one
+    AsyncFunction("later") { (id: String, title: String, body: String, at: Double, promise: Promise) in
+      let center = UNUserNotificationCenter.current(), ahead = at / 1000 - Date().timeIntervalSince1970
+      guard ahead > 0 else {
+        promise.resolve(OwnNotices.all[id] == at)
+        return
+      }
+      center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
+        guard granted else {
+          promise.resolve(false)
+          return
+        }
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.sound = .default
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(ahead, 1), repeats: false)
+        center.add(UNNotificationRequest(identifier: id, content: content, trigger: trigger)) { error in
+          if error == nil { OwnNotices.turn { $0[id] = at } }
+          DispatchQueue.main.async {
+            if let subscriber = PhonePushSubscriber.shared { center.delegate = subscriber }
+            promise.resolve(error == nil)
+          }
+        }
+      }
+    }
+
+    Function("never") { (ids: [String]) in
+      let center = UNUserNotificationCenter.current()
+      center.removePendingNotificationRequests(withIdentifiers: ids)
+      center.removeDeliveredNotifications(withIdentifiers: ids)
+      OwnNotices.turn { all in ids.forEach { all[$0] = nil } }
+    }
+
+    AsyncFunction("waiting") { (promise: Promise) in
+      UNUserNotificationCenter.current().getPendingNotificationRequests { all in promise.resolve(all.map { $0.identifier }) }
     }
 
     Function("currentToken") { () -> String? in

@@ -1,4 +1,4 @@
-// The native piece of what he picks for her (ios/PhoneMediaModule.swift): a photo, the camera, a file, for src/phone/pick.ts; and the older picker of screenshots alone, for src/jobs/media.ts.
+// The native piece of what he picks for her (ios/PhoneMediaModule.swift): a photo, the camera, a file, or what he sent here out of another app, for src/phone/pick.ts; and the older picker of screenshots alone, for src/jobs/media.ts.
 import { requireOptionalNativeModule } from 'expo';
 
 export type NativePickResult =
@@ -18,6 +18,7 @@ export type Picked =
 
 export type NativeGives = {
   pick(from: 'photo' | 'camera' | 'file', mostBytes: number): Promise<Picked>;
+  take(address: string, mostBytes: number): Promise<Picked>;             // what he sent here out of another app
 };
 
 export default requireOptionalNativeModule<NativeMedia & NativeGives>('PhoneMedia');

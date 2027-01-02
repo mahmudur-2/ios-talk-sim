@@ -80,6 +80,12 @@ jobs:
           swiftc -O modules/media/ios/Picture.swift modules/media/test/main.swift -o "$RUNNER_TEMP/picture-offline"
           "$RUNNER_TEMP/picture-offline"
 
+      - name: The offline test of an app that renews its own screens, with a made-up key, a made-up server and no phone
+        run: |
+          # modules/renew/ios/Versions.swift is the app's own choice: what is taken, when it changes over, and the way back.
+          swiftc -O modules/renew/ios/Versions.swift modules/renew/test/main.swift -o "$RUNNER_TEMP/renew-offline"
+          "$RUNNER_TEMP/renew-offline"
+
       - name: Make the native iOS project
         run: npx expo prebuild --platform ios
 
@@ -97,6 +103,10 @@ jobs:
           app=$(find build/Build/Products/Release-iphonesimulator -maxdepth 1 -type d -name '*.app' -print -quit)
           [ -n "$app" ] || { echo "no .app in the build output"; exit 1; }
           echo "APP_PATH=$app" >> "$GITHUB_ENV"
+
+      - name: Three newer programs of the app's screens for F15, signed with a made-up key
+        if: matrix.part == 3
+        run: node .maestro/renew.mjs "$RUNNER_TEMP/app"
 
       - name: Boot an iPhone simulator and install the app
         run: |
@@ -151,7 +161,7 @@ jobs:
           MAESTRO_CLI_NO_ANALYTICS: 1
         run: |
           # The simulator shares the runner's 127.0.0.1. The stub runs in the background, in step mode, while Maestro runs.
-          npm run stub -- "$STUB_PORT" "$STUB_ID" "$STUB_SECRET" step > "$RUNNER_TEMP/stub.log" 2>&1 &
+          STUB_APP="$RUNNER_TEMP/app" npm run stub -- "$STUB_PORT" "$STUB_ID" "$STUB_SECRET" step > "$RUNNER_TEMP/stub.log" 2>&1 &
           # Maestro (and so the app) starts only once the stub answers: 60 s at most, else the step fails with the stub's log.
           s=0
           until curl -fsS "http://127.0.0.1:$STUB_PORT/counts" 2>/dev/null; do
@@ -214,6 +224,16 @@ jobs:
           echo "sound-files: $n"
           [ "$n" = 0 ]
 
+      # F15 leaves the simulator with a newer program than the one that was built here, so it comes after all else of its part
+      - name: F15, the app renews its own screens, and finds the way back by itself from one that is broken
+        if: ${{ !cancelled() && env.DOOR == 'kept' && matrix.part == 3 }}
+        env:
+          MAESTRO_DRIVER_STARTUP_TIMEOUT: 600000
+          MAESTRO_CLI_NO_ANALYTICS: 1
+        run: |
+          . "$RUNNER_TEMP/flow.sh"
+          flow f15 f15
+
       - name: On failure, print what the app shows and its log
         if: failure()
         timeout-minutes: 10
@@ -273,7 +293,7 @@ jobs:
           if-no-files-found: ignore
 
       # the tool writes them into the folder takeScreenshot of that flow; those of a red flow lie in its own folder, above
-      - name: Keep the pictures that a green flow took of the glass (F11, F12, F13, F14)
+      - name: Keep the pictures that a green flow took of the glass (F11, F12, F13, F14, F15)
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:

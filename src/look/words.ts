@@ -53,6 +53,7 @@ export const TEACH = {
     { says: 'You write, and I write back.', by: 'talk' },
     { says: 'You give me a picture or a file, and I look at it.', by: 'toss' },
     { says: 'I keep our earlier talk.', by: 'history' },
+    { says: 'I ring you when a reminder is due, also on your locked phone.', by: 'reminders' },
     { says: 'I look things up and tell you where I found them.', by: 'look_up' },
     { says: 'I calculate. I don’t guess.', by: 'calculate' },
     { says: 'I say what waits on you.', by: 'what_waits' },
@@ -63,7 +64,7 @@ export const TEACH = {
     { says: 'I can’t look at a picture or a file yet. A road for them at home opens that.', until: 'toss' },
     { says: 'I can’t make or change things yet. Hands at home open that.', until: 'make' },
     { says: 'I can’t bring you news on a locked phone yet. A door at home opens that.', until: 'push' },
-    { says: 'I can’t ring you yet. Until then I tell you a reminder at your next word.', until: 'ring' },
+    { says: 'I can’t ring you yet. Until then I tell you a reminder at your next word.', until: 'reminders' },
     { says: 'I can’t take a long talk yet. It opens when nothing you say can get lost on the way home.', until: 'think' },
   ]],
 } as const;
@@ -92,6 +93,8 @@ export const ABOUT = {
   wayBackNone: 'I’m going back already, or there is no version before this one.', wayBackRefused: 'My door refused that.', wayBackAway: 'I can’t reach home to ask for that.',
   phoneSettings: 'Open the iPhone’s Settings',
   build: 'Build',
+  renewed: 'Renewed', renewNext: 'Something newer is here. It begins when you open me anew.',                    // the app's own screens (src/renew/renew.ts)
+  renewsOn: 'I renew my screens by myself. [Turn that off]', renewsOff: 'My screens stay as you installed them. [Renew them again]',
   waitsNone: 'Nothing waits on this phone.', waitsOne: 'One thing waits on this phone.', kept: 'Kept.',
 } as const;
 

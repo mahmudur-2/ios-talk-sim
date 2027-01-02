@@ -37,8 +37,9 @@ export function Sentence({ line, as = 'older', colour, middle = false, above = 0
             : side ? <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}><View>{words}</View><Press label={line.goes} testID={`${id}-goes`} small onPress={gone.now}><T as="small" colour="accentInk">{line.goes}</T></Press></View> : words}
         </Animated.View>
         {line.captions?.map((x) => <View key={x} style={{ marginTop: sizes.caption }}><Words as="caption" text={x} max={max} left={!middle} still /></View>)}
+        {/* a width of its own, and not a most: an iPhone asks how high a row is before it breaks it, and its second line then lies on what stands under it (seen on Jan 2) */}
         <Fold open={row !== null}>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: middle ? 'center' : 'flex-start', columnGap: sizes.words, rowGap: sizes.rows, paddingTop: sizes.under, paddingBottom: sizes.caption, maxWidth: max }}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: middle ? 'center' : 'flex-start', columnGap: sizes.words, rowGap: sizes.rows, paddingTop: sizes.under, paddingBottom: sizes.caption, width: max }}>
             {row === null ? null : line.choices?.[row]?.map((w) => off.has(w) ? <View key={w} testID={`${id}-off-${w.replaceAll(' ', '-')}`} accessible accessibilityLabel={w} accessibilityState={{ disabled: true }} style={{ opacity: minds.sleeps }}><T as="choice">{w}</T></View> : <Press key={w} label={w} small testID={`${id}-to-${w.replaceAll(' ', '-')}`} onPress={() => choose(row, w)}><T as="choice" colour={w === now[row] ? 'ink' : 'sub'}>{w}</T></Press>)}
           </View>
           {row === null ? null : line.choices?.[row]?.filter((w) => off.get(w)).map((w) => <View key={w} style={{ alignItems: middle ? 'center' : undefined, paddingBottom: sizes.caption }}><Words as="caption" text={`${w} · ${off.get(w)}`} max={max} left={!middle} still /></View>)}

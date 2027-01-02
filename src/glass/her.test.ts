@@ -494,7 +494,7 @@ test('her own words are no sentence of the app: a bracket in them stays a bracke
 });
 
 test('Teach says nothing that is not so: each line of what she can do hangs on an ability she names or a tool in the list of her tools', () => {
-  const NAMED = ['talk', 'history', 'toss'], TOOLS = ['look_up', 'calculate', 'what_waits', 'write_down', 'think_deeper'];
+  const NAMED = ['talk', 'history', 'toss', 'reminders'], TOOLS = ['look_up', 'calculate', 'what_waits', 'write_down', 'think_deeper'];
   for (const l of TEACH.can[1]) assert.ok([...NAMED, ...TOOLS].includes(l.by), l.says);
   assert.deepEqual(TEACH.can[1].flatMap((l) => (TOOLS.includes(l.by) ? [l.by] : [])).sort(), [...TOOLS].sort());
   // before: her first end stood until `see`. She looks at a picture that he gives her since she takes one (`toss`); the place See is more than that
