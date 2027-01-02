@@ -26,7 +26,7 @@
 // - GET and POST /companion/brain with the same headers: who thinks for her, and his choice (brain-stub.ts). GET /brain?on=1: her first line names it from then on, and the
 //   open lines hear so at once. /counts then also holds "brain": what he chose, each as it came.
 // - GET /holds?on=1: her first line names `holds` from then on, and right behind it comes what she holds (held-stub.ts: seven made-up things, one of them a page); the open lines hear both at once. His
-//   touch on a thing (`act`) is answered with the new list; /holds?no=<why>: the next one does nothing, and the thing says why. GET /companion/thing/<id>/look.jpg and /page.html with the same headers:
+//   touch on a thing (`act`) is answered with the new list; /holds?no=<why>: the next one does nothing, and the thing says why. &none=1: she holds nothing; &draws=1: she has drawn something for him. GET /companion/thing/<id>/look.jpg and /page.html with the same headers:
 //   the two files of the one that is a page, for as long as it stands in the list. /counts then also holds "holds": his touches, each as it came.
 // - GET /companion/app/now and /companion/app/<sum> with the same headers: a newer program of the app's own screens, as app-renew.mjs makes it. GET /app?lays=<name>: the folder of that
 //   name in STUB_APP lies there from now on (none: nothing does). /counts: "programs", how many of its files were fetched; "looks", how often the phone asked what lies there.
@@ -171,6 +171,7 @@ export function makeStub({ clientId, clientSecret, step = false, needs = false, 
       if (v === null && !why) return no('on: 1 or 0, or no=<why>');
       if (why) held.no(why);
       if (q.get('none') === '1') held.none();                                // she can hold things, and holds nothing yet
+      if (q.get('draws') === '1') held.draws();                              // and now she has drawn something for him
       if (v !== null) { heldOn = v; for (const say of tell.values()) greets(say); }
       return [200, { holds: heldOn }];
     },

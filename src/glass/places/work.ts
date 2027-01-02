@@ -20,6 +20,12 @@ export function thoughtOf(things: readonly Thing[], reminds: readonly Ring[], no
   return { on: [...stand(mine, 'now'), ...stand(mine, 'waiting')], ahead: reminds.filter((r) => r.at > now), found: stand(mine, 'yes', 'ready', 'done') };
 }
 
+// What she drew for him ("show me"): it lies in Think, as a page of hers. fresh: one that came since the last look, the newest first; at the first look all of it is old
+export function drawnOf(things: readonly Thing[], knew: readonly string[] | null) {
+  const all = things.filter((x) => isMade(x) && x.lives === 'think' && x.stands === 'done').map((x) => x.id);
+  return { all, knows: knew ? [...new Set([...knew, ...all])] : all, fresh: knew ? all.find((id) => !knew.includes(id)) : undefined };
+}
+
 // a change so small that its words say it: what stood there, and what stands there now
 export function wordsOf(x: Thing): readonly [before: string, after: string] | null {
   if (x.kind !== 'change' || !('words' in x.body.before) || !('words' in x.body.after)) return null;

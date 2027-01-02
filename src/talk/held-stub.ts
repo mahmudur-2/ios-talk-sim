@@ -45,7 +45,13 @@ export const THINGS: readonly Made[] = [
   },
 ];
 
-// no(why): his next touch does nothing, and the thing says why
+// what she draws for him in the middle of a talk ("show me"): a page too, and it lies in Think
+export const DRAWING: Made = {
+  id: 'S1', kind: 'made', lives: 'think', stands: 'done', tint: 2, title: 'How a kiln cools', line: 'Fast at first, and then slower with every hour.', came: came('9:12 AM', 'show me how a kiln cools'),
+  picture: 'look.jpg', body: { sight: { picture: 'look.jpg', high: HIGH } }, open: { file: 'page.html', what: 'page' }, result: { says: 'Drawn for you.' },
+};
+
+// no(why): his next touch does nothing, and the thing says why. draws(): one more thing, a drawing
 export function makeHeldStub(first: readonly Made[] = THINGS) {
   let list = first, why: string | null = null;
   const done = new Set<string>(), acts: { n: number; on: string; does: string }[] = [];
@@ -58,7 +64,7 @@ export function makeHeldStub(first: readonly Made[] = THINGS) {
     return x;
   };
   return {
-    things: () => list, acts: () => acts, no: (says: string) => { why = says; }, none: () => { list = []; },
+    things: () => list, acts: () => acts, no: (says: string) => { why = says; }, none: () => { list = []; }, draws: () => { list = [DRAWING, ...list.filter((x) => x.id !== DRAWING.id)]; },
     // the same touch with the same number counts once, and an id that is no more here changes nothing: the answer is the list all the same
     act(a: { n: number; on: string; does: string }) {
       const key = `${a.n} ${a.on} ${a.does}`;

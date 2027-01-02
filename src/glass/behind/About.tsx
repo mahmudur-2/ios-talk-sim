@@ -25,7 +25,7 @@ export function About() {
   const steps = { opacity: door ? 0 : 1, transitionProperty: 'opacity', transitionDuration: door ? page.quickMs : page.comesMs } as const;
   return (
     <>
-      <Sheet from={0} bare under={door} testID="about" turn={by.open} onPast={(edge) => { if (edge !== 'start') return; if (by.open) by.turn(null); else glass.lay(null); }} head={<View style={{ height: page.earlier - sheet.pad }}><Shut onPress={() => glass.lay(null)} /></View>} foot={
+      <Sheet from={0} bare under={door} testID="about" turn={by.open} onPast={(edge) => { if (edge !== 'start') return; if (by.open) by.turn(null); else glass.lay(null); }} head={<View style={{ height: page.earlier - sheet.pad }}>{door ? null : <Shut onPress={() => glass.lay(null)} />}</View>} foot={
         <Animated.View style={[{ alignItems: 'flex-start' }, steps]}>
           <Press testID="about-door" label={ABOUT.door} small onPress={() => { if (now.open) her.end(); glass.lay('about-door'); }} style={{ flexDirection: 'row', alignItems: 'center', gap: looks.dotGap }}>
             <View style={{ width: looks.dot, height: looks.dot, borderRadius: looks.dot / 2, backgroundColor: answers ? c.ok : c.sub }} />

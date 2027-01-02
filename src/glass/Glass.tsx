@@ -9,6 +9,7 @@ import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-g
 import Animated, { useAnimatedReaction, useAnimatedStyle, useDerivedValue, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
+import { NOTHING } from '../contract/things.ts';
 import { BODIES } from '../look/bodies.ts';
 import { bar, light, page, sheet } from '../look/measures.ts';
 import { closedTo, PLACES } from '../look/places.ts';
@@ -49,6 +50,7 @@ import type { HerVoice } from './loud.ts';
 import { comes, leaves, run } from './move.ts';
 import { usePoints } from './points.ts';
 import { Place } from './places/Place.tsx';
+import { drawnOf } from './places/work.ts';
 import { Stand } from './stand/Stand.tsx';
 
 const OVERS = { earlier: Earlier, holds: Holds, answer: Answer, names: Names, about: About, door: Door, 'about-door': About, stand: Stand };
@@ -162,6 +164,15 @@ function Screen({ her, phone, at: first = 'home', over: lies = null, writing: wr
   const talk = useCallback((by?: string) => { setNames(false); setWriting(false); const n = her.now(); if (n.open) return; if (n.door !== 'reading') phone.tick('soft'); if (lost(n)) { waits.current = writing; lay('door'); } else her.touch(by); }, [her, phone, lay, writing]);
   useEffect(() => { if (over === 'door' || !waits.current) return; waits.current = false; if (over === null) setWriting(true); }, [over]);
   const open = useCallback((id: string, as?: 'receipt') => { if (id === 'home' || PLACES.some((x) => x.id === id)) go(id as Where); else setOver(as ? { thing: id, receipt: true } : { thing: id }); }, [go]);
+  // what she draws for him while they talk opens by itself, once, and the talk goes on over it: he asked to see it. Where he writes, or looks at something that is no drawing, it waits in Think, and so does
+  // all that she held before he could ask
+  const knew = useRef<readonly string[] | null>(null);
+  useEffect(() => {
+    if (now.holds.things === NOTHING.things) return;                       // she has not said yet what she holds
+    const { all, knows, fresh } = drawnOf(now.holds.things, knew.current);
+    knew.current = knows;
+    if (fresh && now.open && !writing && now.ask === null && (over === null || (typeof over === 'object' && all.includes(over.thing)))) open(fresh);
+  }, [now.holds]);
   const write = useCallback((on: boolean, words?: string, to?: (words: string) => void) => { setWriting(on); setAsks(words); setGoes(() => to); if (!on) setLines(1); }, []);   // an open talk goes on: his line is its next turn
   const earlier = useCallback(() => { if (Math.abs(pull.value) <= 2 && her.now().earlier.lines.length) lay('earlier'); }, [her, pull, lay]);      // a pull that began on her words is no touch, and before their first talk there is nothing to open
   const glass: Whole = useMemo(() => ({

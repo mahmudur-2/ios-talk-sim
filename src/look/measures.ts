@@ -101,7 +101,7 @@ export const think = { point: 6, pointGap: 12, says: 4, block: 18, why: 8, capti
 // Make and Think, filled. apart, rows: between two pictures, beside and under each other; tall: no picture is taller, for a width of 1; under, when: its name, and the hour; few: a change
 // of no more letters than this stands there as its words; point: before what is alive, out in the margin; breathMs: so it breathes while she is on it
 export const work = { apart: 14, rows: 26, tall: 1.25, under: 10, when: 2, few: 44, says: 3, point: 8, pointGap: 9, breathMs: 2400 } as const;
-export const starts = { pad: 15, sign: 20, line: 1.5 } as const;                                   // Think and Make while nothing lies there: a beginning in his own words, and the sign at its end
+export const starts = { pad: 15, sign: 20, line: 1.5, againMs: 800 } as const;                     // Think and Make while nothing lies there: a beginning in his own words, and the sign at its end. againMs: a second touch so soon is the same touch
 export const taught = { rules: 22, says: 6, next: 20, runs: 22, from: 8, picture: 236 } as const;   // the sheet of an ability, a connection, a limit
 export const minds = { apart: 14, caption: 290, under: 2, hand: 14, as: 6, wakes: 0.6, breathMs: 2400, sleeps: 0.4, wakingMs: 1500 } as const;   // the names she can take. hand: a line under them that has a handle stands so far off, or it takes the touches on the words over it; wakingMs: they stay so long when one is waking
 export const chapters = { top: 34, apart: 26, state: 4, lines: 14, sunk: 0.45, goneMs: 140 } as const;   // the page about her: her three sentences, and the lines of the one that is open

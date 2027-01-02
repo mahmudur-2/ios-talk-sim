@@ -1,5 +1,5 @@
 // Home: her name, her light (the root draws it), her sentence, and at most two answers. Nothing else. What a pull opens is the root's too.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ViewStyle } from 'react-native';
 import { StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
@@ -20,7 +20,8 @@ import { homeIs, homeSays } from './says.ts';
 const fades = (ms: number) => ({ transitionProperty: 'opacity', transitionDuration: ms }) as const;
 
 export function Home() {
-  const { her, now, exchange } = useHer(), g = useGlass(), { size, lay, writing, need } = g, { still, c } = useLook(), at = useHour(now.reminds.map((r) => r.at)), said = homeSays(now, at), talks = says(exchange);
+  const { her, now, exchange } = useHer(), g = useGlass(), { size, lay, writing, need } = g, { still, c } = useLook(), at = useHour(now.reminds.map((r) => r.at)), talks = says(exchange);
+  const said = useMemo(() => homeSays(now, at), [now, at]);                // the same one until something is new: a new one at every drawing would draw Home again without end
   const aside = writing || now.ask !== null;                               // her light is small and stands where her name does
   const busy = now.open || !g.landed || talks, quiet = busy || !said, round = useRef(0), was = useRef(quiet);
   if (was.current && !quiet) round.current += 1;                           // when her sentence comes back it arrives anew

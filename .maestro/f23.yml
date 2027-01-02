@@ -1,5 +1,5 @@
 # F23: how he begins in the places while nothing lies there yet. Think has ready questions: one goes to her at a touch, and her answer comes. Make has beginnings: one opens his line with its words in it.
-# See stands with its large camera. In a talk her light is pictured while she listens and while she speaks, large on Home. Its pictures stay with the run.
+# See stands with its large camera. In a talk she draws something for him (/holds?draws=1), and it opens by itself over the talk. Its pictures stay with the run.
 # Made-up values only, given by the workflow with -e (STUB).
 appId: com.example.appspike
 ---
@@ -83,3 +83,33 @@ appId: com.example.appspike
       id: "see-camera"
     timeout: 8000
 - takeScreenshot: see
+
+# d. In a talk she draws something for him: it opens by itself, and the talk goes on over it, with its End in reach.
+- tapOn:
+    id: "bar-seat"
+    waitToSettleTimeoutMs: 500
+- tapOn:
+    id: "light"
+    waitToSettleTimeoutMs: 500
+- assertVisible:
+    id: "light"
+    text: "She listens"
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/holds?on=1&draws=1"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F23 d: she has drawn something"
+- extendedWaitUntil:
+    visible:
+      id: "title"
+      text: 'How a kiln cools'
+    timeout: 8000
+- assertVisible:
+    id: "bar-end"
+- takeScreenshot: she-drew
+- tapOn:
+    id: "bar-end"
+    waitToSettleTimeoutMs: 500

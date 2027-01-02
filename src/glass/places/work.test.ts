@@ -4,8 +4,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { thingsOf } from '../../shell/held.ts';
-import { THINGS } from '../../talk/held-stub.ts';
-import { hourOf, madeOf, thoughtOf, underOf, whenOf, wordsOf } from './work.ts';
+import { DRAWING, THINGS } from '../../talk/held-stub.ts';
+import { drawnOf, hourOf, madeOf, thoughtOf, underOf, whenOf, wordsOf } from './work.ts';
 
 const ids = (xs: readonly { id: string }[]) => xs.map((x) => x.id).join(' '), all = thingsOf(THINGS);
 const make = (id: string, more: object) => ({ ...THINGS.find((x) => x.id === 'H2')!, id, ...more });
@@ -23,6 +23,16 @@ test('Think: what she is on, what is ahead, what she found out. An hour that has
   const { on, ahead, found } = thoughtOf(all, [ring('P1', now - 60_000), ring('P2', now), ring('P3', now + 1)], now);
   assert.deepEqual([ids(on), ids(ahead), ids(found)], ['H7', 'P3', 'H1']);
   assert.deepEqual(thoughtOf([], [], now), { on: [], ahead: [], found: [] });
+});
+
+test('what she draws is new once: not what she held at the first look, not a page that lives in Make, and not while she is still at it', () => {
+  const look = (things: readonly unknown[], knew: readonly string[] | null) => drawnOf(thingsOf(things), knew), first = look([DRAWING, ...THINGS], null);
+  assert.deepEqual([first.fresh, first.knows], [undefined, ['S1']], 'she held it before he could ask');
+  const none = look(THINGS, null), now = look([DRAWING, ...THINGS], none.knows);
+  assert.deepEqual([none.knows, now.fresh, now.all], [[], 'S1', ['S1']]);
+  assert.equal(look([DRAWING, ...THINGS], now.knows).fresh, undefined, 'her next list has it too');
+  assert.equal(look([{ ...DRAWING, stands: 'now' }, ...THINGS], none.knows).fresh, undefined);
+  assert.equal(look([{ ...DRAWING, id: 'S2' }, DRAWING], now.knows).fresh, 'S2');
 });
 
 test('under a name stands one sentence: the last step, the words that changed, why it did not work, that he took it back, or hers; never the name again', () => {
