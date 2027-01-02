@@ -269,6 +269,34 @@ test('an answer that comes while a talk is open stays until he has had it before
   assert.equal(r.kept.owes, true, 'nobody sees a screen that is not in front');
 });
 
+// in a talk over the loudspeaker no spoken yes counts for a change that deletes: this card is his only one
+test('a change of hers waits for his yes: a card in or out of a talk; his slide goes back letter for letter, his no with the id; her record of it, or his yes by voice, takes it away', async () => {
+  const r = rig(), target = 'recipes: careful, it deletes old-menu.txt \u2013 \u201ctwo lists\u201d', ask = (id: string) => r.say({ type: 'ask', id, action: 'Put this change in', target, kind: 'file', until: Date.now() + 60_000 });
+  const sent = () => r.socks.at(-1)!.sent.filter((j) => j.type === 'yes' || j.type === 'no');
+  await wait(); r.up();
+  ask('j1'); assert.deepEqual([r.her.now().ask?.stands, r.her.now().open], ['asks', false]);
+  r.her.answers(false); assert.deepEqual([r.her.now().ask, sent()], [null, [{ type: 'no', id: 'j1' }]]);
+  r.her.touch(); await wait(); r.say({ type: 'state', state: 'listening' });
+  ask('j2'); r.her.answers(true);
+  assert.deepEqual([r.her.now().ask?.stands, sent().at(-1), r.her.now().open, r.her.now().state], ['sent', { type: 'yes', id: 'j2', action: 'Put this change in', target, how: 'slide' }, true, 'listening'], 'and the talk goes on under it');
+  r.say({ type: 'record', id: 'j2', held: true }); assert.equal(r.her.now().ask?.stands, 'held');
+  ask('j3'); r.say({ type: 'record', id: 'j3', held: true }); assert.equal(r.her.now().ask?.stands, 'held', 'she put it in by his voice');
+  ask('j4'); r.drop(); r.her.answers(true); assert.equal(r.her.now().ask?.stands, 'away', 'no line: nothing says that it went out');
+  assert.equal(await r.her.keepDoor({ ...DOOR, address: 'https://other.example' }), 'kept'); assert.equal(r.her.now().ask, null, 'another home knows nothing of it');
+});
+
+test('while she speaks the screens are told of what has changed, and of nothing else: twenty pieces of her sound draw nothing anew', async () => {
+  const r = rig(); await wait(); r.up();
+  r.her.touch(); await wait();
+  for (const j of [{ type: 'state', state: 'listening' }, { type: 'heard', text: 'which tent' }, { type: 'state', state: 'thinking' }, { type: 'sentence', id: 1, text: 'The lighter one.', filler: false }, { type: 'state', state: 'speaking' }]) r.say(j);
+  const piece = (seq: number) => { r.say({ type: 'audio', id: 1, seq, sampleRate: 24_000 }); r.socks.at(-1)?.onmessage?.({ data: new ArrayBuffer(480) }); };
+  piece(1); const before = r.seen.length, shown = r.her.now();
+  for (let i = 2; i <= 21; i++) piece(i);
+  assert.equal(r.seen.length, before); assert.equal(r.her.now(), shown, 'and it is the very same picture');
+  r.say({ type: 'sentence', id: 2, text: 'It is dry.', filler: false });
+  assert.equal(r.seen.length, before + 2, 'her words, and the thread'); assert.deepEqual(r.seen.at(-1)!.her, ['The lighter one.', 'It is dry.']);
+});
+
 test('his written line stands on the glass before she has it: what waits to be told is told only once she has heard him, and not by a line that came back', async () => {
   const r = rig({ kept: { owes: true } }), at = () => { const n = r.her.now(); return [n.his, n.draft, n.news]; };
   await wait(); r.up();

@@ -7,9 +7,7 @@ One line each: what he meets, where, and when it goes. A new fault stops a build
 - On an iPhone of 375 x 667 points (the SE) the touch area of her light covers her name: a touch on the name begins a talk. From 375 x 812 on it is right. Waits for build two.
 - In a talk her ear takes any voice in the room for his, the television too, and she answers it. His way out today: shut her ear, or take the pen, which shuts it until his line has gone. When it goes is not decided.
 - With the pen in a talk he meets a limit at 500 characters, about 90 words: "That's too long to send while we talk. End the talk, then send it." Without a talk there is none. When it goes is not decided.
-- With a wrong address or home asleep the first line he sends is answered: "The line to home is closed. Your words are still here: send them again in a moment." Every further one looks dead for as long as that sentence stands. The next version says it anew each time.
-- The page behind her name and her door show no sign of how to leave them. They follow a pull from anywhere; the small bar at the top and the swipe from the left edge come in the next version.
-- A press on "Talk" from outside (the Action button, Siri, Spotlight) that comes while the app is not in front is kept until it is, however long that takes, and her ear opens then. In the next version such a press counts for five seconds.
+- The page behind her name and her door show no sign of how to leave them. They follow a pull from anywhere, and a swipe from the left edge.
 - When she cannot reach home, a touch on her light still opens a talk, for 30 seconds at the most. Nothing he says leaves the phone. The square ends it.
 
 ## Not proven by any check of this repository
@@ -18,7 +16,9 @@ What only a real iPhone can show:
 
 - The ticks. An iPhone keeps them silent while its microphone is open, so the one that begins a talk goes out before the sound opens; nobody has felt it yet. The soft one, as the knob of his slide goes home, is asked for in the code, and no test asks for it.
 - That the words in the note about the microphone open the iPhone's Settings. The walk `home microphone` touches them, and a test reads what the app then asks of the iPhone; no check sees the Settings open.
-- The touches as the iPhone gives them (the slide, a hold on the bar), and how her light runs there.
+- The touches as the iPhone gives them (the slide, a hold on the bar, the swipe from the left edge), and how her light runs there.
+- Her voice as the phone's sound moves: earbuds out of the ear in the middle of her answer, the loudspeaker, a call that rings. The order of Apple's notices is played in the tests by a made-up phone (goes-on.test.ts), and the Swift is compiled for a real one.
+- A talk from Wi-Fi to the cell. The tests tear a real line in the middle of her answer and of his words (her side, steady-voice.test.mjs); no check has done it with a phone in a car.
 - The pull in the middle of a sheet. In a browser the page follows the finger itself; on an iPhone the list goes past its top by the phone's own scrolling. F10 tries it on the cloud's simulator and does not count.
 
 What only her real server can show (the checks speak with a stand-in):

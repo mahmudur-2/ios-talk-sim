@@ -8,6 +8,9 @@
 //   that rings), the native player loses the pieces that wait (`dropped` with moved). Here they are kept, with those given meanwhile, and once the
 //   sound stands again (roads.ts: calm) they are all given once more, in order. She begins a little before the word she was in: at the quietest spot
 //   NEAR_MS to BACK_MS before the place, for the last of it may have gone into an earbud that was out already. The talk sees none of this.
+// - A piece that comes too late leaves a hole in the middle of her sentence, and that sounds broken. On a good line there is none: her pieces come faster than she
+//   speaks, and she begins with the first of them. Where one was heard, she waits a moment from then on each time she begins after a silence, until so much more of
+//   her lies here or so much time is over (HOLES).
 // - The roads of his microphone (roads.ts): which one a talk opens on, and when it moves to another.
 // The app gives the native module (modules/sound/index.ts); the tests give a fake one.
 import type { Out } from '../talk/lines.ts';
@@ -21,6 +24,7 @@ import type { Sound, SoundEvent } from './port.ts';
 export const FRAME_BYTES = 640;   // 20 ms of his sound: 16 kHz, 16 bit, mono
 export const NEAR_MS = 250, BACK_MS = 1_200;
 export const STUCK_MS = 2_000;    // her voice waits this long and no word came from the sound: a new engine is asked for
+export const HOLES = { from: 10, more: 40, most: 240, clean: 8 };   // a silence of more than `from` ms is a hole; she waits for its length and `more`, `most` at most; after `clean` answers without one for half of that
 const LIFE = 1_000_000;           // each time the pieces are given again their turn numbers go up by this on the native side, so that a late word about the first time is known as one
 
 type Key = { turn: number; id: number; seq: number };
@@ -65,12 +69,17 @@ export function makePhoneSound(native: Native, clock: Clock = realClock, now: ()
   let headAt = 0, pausedAt: number | null = null, life = 0;   // headAt: when the first of them began to sound; pausedAt: since when she is silent for him
   // the sound is between two engines, and she was `broke` ms into the first waiting piece (null: the sound stands); stuck: the limit for it
   let broke: number | null = null, stuck: (() => void) | undefined;
+  // until: when the last of her sound that was given on is over; before: the piece before this one; late: what she waits for when she begins; good: her answers since the last hole; held: she waits, with these
+  let until = 0, before: Piece | null = null, late = 0, good = 0, held: Piece[] | null = null, holds: (() => void) | undefined;
   const tell = (e: SoundEvent) => on?.(e);
   const time = () => pausedAt ?? now();
+  const lets = () => { const all = held ?? []; held = null; holds?.(); holds = undefined; if (all.length && waiting[0] === all[0]) headAt = time(); return all; };
+  const begins = () => lets().forEach((p) => hand(p));
 
   // the sound changes its way: her pieces wait here from now on
   const breaks = () => {
     if (broke !== null) return;
+    lets(); before = null; until = 0;
     broke = waiting.length ? Math.max(0, Math.min(lengthMs(waiting[0]), time() - headAt)) : 0;
     const from = time();
     past = past.filter((x) => from - x.at < BACK_MS);
@@ -79,6 +88,7 @@ export function makePhoneSound(native: Native, clock: Clock = realClock, now: ()
   const look = () => { stuck = clock(STUCK_MS, () => { stuck = undefined; if (broke === null) return; roads.again(); look(); }); };
   const stands = () => { broke = null; stuck?.(); stuck = undefined; };
   const hand = (p: Piece, pcm = new Uint8Array(p.pcm)) => {
+    until = Math.max(until, time()) + (500 * pcm.byteLength) / p.sampleRate;
     try { native.play(p.turn + LIFE * life, p.id, p.seq, p.sampleRate, pcm); }
     catch (e) { drop(waiting.indexOf(p), e instanceof Error ? e.message : String(e)); }
   };
@@ -97,7 +107,7 @@ export function makePhoneSound(native: Native, clock: Clock = realClock, now: ()
   const find = (k: Key) => (Math.floor(k.turn / LIFE) === life ? waiting.findIndex((p) => p.turn === k.turn % LIFE && p.id === k.id && p.seq === k.seq) : -1);
   const leaves = (i: number) => { const [p] = waiting.splice(i, 1); if (i === 0) { headAt = time(); if (broke !== null) broke = 0; } return p; };
   const drop = (i: number, why: string) => { if (i < 0) return; const { turn, id, seq } = leaves(i); tell({ type: 'dropped', turn, id, seq, why }); };
-  const reset = () => { micOn = false; rest = new Uint8Array(0); waiting = []; past = []; pausedAt = null; stands(); };
+  const reset = () => { micOn = false; rest = new Uint8Array(0); lets(); before = null; until = 0; waiting = []; past = []; pausedAt = null; stands(); };
 
   native.addListener('frame', ({ pcm }) => {
     if (!micOn) return;
@@ -138,14 +148,21 @@ export function makePhoneSound(native: Native, clock: Clock = realClock, now: ()
       native.mic(m);
     },
     play(p: Piece) {
+      const goes = before?.turn === p.turn && before.id === p.id, silent = time() - until;   // goes: her sentence goes on
+      if (before && before.turn !== p.turn && ++good >= HOLES.clean) { good = 0; late = late > HOLES.more ? late / 2 : 0; }
+      if (goes && !held && broke === null && pausedAt === null && silent > HOLES.from) { late = Math.min(HOLES.most, late + silent + HOLES.more); good = 0; }
+      before = p;
       if (!waiting.length) headAt = time();
       waiting.push(p);
-      if (broke === null) hand(p);
+      if (broke !== null) return;
+      if (held) { held.push(p); if (held.reduce((ms, x) => ms + lengthMs(x), 0) >= lengthMs(held[0]!) + late) begins(); return; }
+      if (goes || !late || silent <= 0 || p.id < 1) return hand(p);
+      held = [p]; holds = clock(late, begins);
     },
-    halt() { waiting = []; past = []; pausedAt = null; if (broke !== null) broke = 0; native.halt(); },
+    halt() { lets(); before = null; until = 0; waiting = []; past = []; pausedAt = null; if (broke !== null) broke = 0; native.halt(); },
     volume(v) { native.volume(v); },
     pause() { pausedAt ??= now(); native.pause(); },
-    resume() { if (pausedAt !== null) headAt += now() - pausedAt; pausedAt = null; native.resume(); },
+    resume() { if (pausedAt !== null) { headAt += now() - pausedAt; until += now() - pausedAt; } pausedAt = null; native.resume(); },
     wake() { roads.away(false); },
     awake(on) { native.awake?.(on); },
     listen(fn) {

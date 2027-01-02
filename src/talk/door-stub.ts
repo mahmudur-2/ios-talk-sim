@@ -27,7 +27,7 @@
 //   Her done and error carry made, sent (the sentences whose sound went out whole) and played.
 // - With `needs` (off by default; nothing above changes without it) it also speaks the lines that her contract does not have yet
 //   (needs.ts; docs/NEEDS-FROM-SERVER-new.md 9 to 13): her list of live abilities first on each line (GET /abilities?list=a,b sets
-//   it); her ask for a yes (GET /ask?action=&target=&kind=&ms=) and her record of his yes or no; the toss (POST /companion/toss,
+//   it); the toss (POST /companion/toss,
 //   the token headers, a retry with the same key is not a second toss); her thread's history of made-up lines; the wipe's word
 //   (GET /wipe?lines=l1,l2 or lines=all), sent to each open line and kept until the phone says dropped, so a phone that was not
 //   connected gets it right after her list when it next connects. /counts then also holds "needs".
@@ -111,7 +111,7 @@ export function makeStub({ clientId, clientSecret, step = false, needs = false, 
   const flag = (v: string | null) => (v === '1' ? true : v === '0' ? false : null);
   const listening = () => (holder?.listening ? holder : null);
   const routes: Record<string, (q: URLSearchParams) => Reply | Promise<Reply>> = {
-    '/counts': () => [200, { ...c, turns, ...(needs ? { needs: need } : {}) }],
+    '/counts': () => [200, { ...c, turns, ...(asks.size ? { asks: { yes: need.yes, noes: need.noes } } : {}), ...(needs ? { needs: need } : {}) }],
     '/go': () => { const next = waits.shift(); if (!next) return no('no turn waits'); next.run(); return [200, { turn: turns.length, step: next.name }]; },
     '/reset': () => {
       holder = null; waits = []; deaf = 0; refuse = busyOn = holdDone = marked = false;
@@ -156,17 +156,18 @@ export function makeStub({ clientId, clientSecret, step = false, needs = false, 
       });
     },
   };
+  // her ask for his yes and her record of it: her server speaks them since Dec 29 (GET /ask?action=&target=&kind=&ms=)
+  routes['/ask'] = (q) => {
+    const action = q.get('action'), target = q.get('target'), ms = q.has('ms') ? Number(q.get('ms')) : ASK_MS;
+    if (!action || !target || !Number.isFinite(ms)) return no('action=, target=, and ms=<n> or none');
+    if (!tell.size) return no('no line is open');
+    const id = `a${++made}`, until = Date.now() + ms;
+    asks.set(id, { action, target, until, over: false });
+    for (const say of tell.values()) say({ type: 'ask', id, action, target, kind: q.get('kind') ?? 'made-up', until });
+    return [200, { id }];
+  };
   if (needs) {
     routes['/abilities'] = (q) => { need.abilities = (q.get('list') ?? '').split(',').filter(Boolean); return [200, { abilities: need.abilities }]; };
-    routes['/ask'] = (q) => {
-      const action = q.get('action'), target = q.get('target'), ms = q.has('ms') ? Number(q.get('ms')) : ASK_MS;
-      if (!action || !target || !Number.isFinite(ms)) return no('action=, target=, and ms=<n> or none');
-      if (!tell.size) return no('no line is open');
-      const id = `a${++made}`, until = Date.now() + ms;
-      asks.set(id, { action, target, until, over: false });
-      for (const say of tell.values()) say({ type: 'ask', id, action, target, kind: q.get('kind') ?? 'made-up', until });
-      return [200, { id }];
-    };
     routes['/wipe'] = (q) => {
       const l = q.get('lines');
       if (!l) return no('lines=l1,l2 or lines=all');
@@ -284,10 +285,11 @@ export function makeStub({ clientId, clientSecret, step = false, needs = false, 
     let turn: Turn | null = null, last: Turn | null = null, cued = false, buf = Buffer.alloc(0);   // last: the turn that ended; a late played or frame still counts for it
     open.set(socket, () => { frame(8, Buffer.from([1000 >> 8, 1000 & 255])); socket.end(); });
     socket.on('error', () => {});
+    socket.on('end', () => { socket.end(); });              // the app was killed: Node keeps its half of such a socket open, and the turn of a dead app held her for good (her real server closes it)
     socket.on('close', () => { clearInterval(ping); open.delete(socket); tell.delete(socket); turn?.stop(true); });
     const say = (j: NeedFromHer) => frame(1, Buffer.from(JSON.stringify(j)));
+    tell.set(socket, say);
     if (needs) {                                           // her list first; then each wipe word the phone has not dropped yet
-      tell.set(socket, say);
       say({ type: 'hello', abilities: need.abilities });
       for (const w of need.wipes) if (!w.dropped) say({ type: 'wipe', id: w.id, lines: w.lines });
     }
@@ -312,7 +314,7 @@ export function makeStub({ clientId, clientSecret, step = false, needs = false, 
     function message(data: string) {
       let j: ToHer | NeedToHer | null = null;
       try { j = JSON.parse(data); } catch { return; }
-      if (needs && j && ['yes', 'no', 'history', 'dropped'].includes(j.type)) return answerNeed(j as NeedToHer);
+      if (j && (['yes', 'no'].includes(j.type) || (needs && ['history', 'dropped'].includes(j.type)))) return answerNeed(j as NeedToHer);
       if (j?.type === 'heard') turn?.text(j);
       else if (j?.type === 'end') (turn ?? last)?.end();
       else if (j?.type === 'stop') (turn ?? last)?.stop(!Number.isInteger(j.played));

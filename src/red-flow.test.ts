@@ -48,7 +48,7 @@ test('a red flow says its red step, the parts on the glass with the chosen one, 
 
 test('every flow of the cloud runs with a folder of its own, and a red one is kept and read before the next one starts the app anew', () => {
   const yml = fs.readFileSync(path.join(root, '.github', 'workflows', 'ios-sim.yml'), 'utf8').replaceAll('\r\n', '\n'), ran = [...yml.matchAll(/^ +(?:for f in ([\w ]+); do |if |)flow (?:"\$f"|(\w+)) /gm)].flatMap((m) => (m[1] ?? m[2]).split(' '));
-  assert.deepEqual(ran, ['f8', 'f4', 'f11', 'f1', 'f2', 'f3', 'f5', 'f9', 'f6', 'f7', 'f10']);   // before: F4 as the fifth. It holds the touches on her bar and her seat, and a run has not much time to lose before it says how they went
+  assert.deepEqual(ran, ['f8', 'f4', 'f11', 'f12', 'f1', 'f2', 'f3', 'f5', 'f9', 'f6', 'f7', 'f10']);   // before: F4 as the fifth. It holds the touches on her bar and her seat, and a run has not much time to lose before it says how they went
   assert.deepEqual([...ran].sort(), fs.readdirSync(path.join(root, '.maestro')).filter((f) => f.endsWith('.yml')).map((f) => f.slice(0, -4)).sort());
   assert.match(yml, /maestro test [\s\S]{0,300}--debug-output "\$RUNNER_TEMP\/flows\/\$2"[^\n]+ && return 0\n[^\n]+red-flows[^\n]+\n +node \.maestro\/red\.mjs "\$RUNNER_TEMP\/red-flows\/\$2" "\$exe"/);
   assert.match(yml, /path: \$\{\{ runner\.temp \}\}\/red-flows\n/);

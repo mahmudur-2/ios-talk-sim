@@ -1,0 +1,115 @@
+# F12: a change of hers that waits for his yes, in an open talk: the card over the bar, his slide, and "Not now". Over the loudspeaker no spoken yes counts for a change
+# that deletes something, so this card is his only way there. End stays under it the whole time. Its pictures stay with the run.
+# Made-up values only, given by the workflow with -e (STUB, STUB_ID, STUB_SECRET).
+# ask is the card, ask.slide its track, whose knob lies at the left end, ask.no the words under it.
+appId: com.example.appspike
+---
+# before each flow: /reset, and a new start of the app (data and Keychain kept)
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/reset"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "before F12: /reset answered 200"
+- launchApp:
+    stopApp: true
+    clearState: false
+    clearKeychain: false
+
+# a. She listens, and the card comes: her words, letter for letter, and End is still there.
+- tapOn:
+    id: "light"
+    waitToSettleTimeoutMs: 500
+- assertVisible:
+    id: "light"
+    text: "She listens"
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/ask?action=Put%20this%20change%20in&target=recipes%3A%20careful%2C%20two%20files%20there%20have%20new%20names.%20It%20deletes%20old-menu.txt.%20I%20joined%20the%20two%20soup%20lists%20into%20one.&kind=file"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F12 a: /ask answered 200"
+- extendedWaitUntil:
+    visible:
+      id: "ask.action"
+      text: "Put this change in"
+    timeout: 5000
+- assertVisible:
+    id: "ask.target"
+    text: 'recipes: careful, two files there have new names\. It deletes old-menu\.txt\. I joined the two soup lists into one\.'
+- assertVisible:
+    id: "ask.slide"
+    text: "Slide to say yes"
+- assertVisible:
+    id: "bar-end"
+- takeScreenshot: ask-in-a-talk
+
+# b. Let go in the middle of its track, nothing goes out; slid to its end it goes out once, and the card leaves by itself. The talk goes on. (78 %: the middle of the
+# track on the iPhone 16 that the workflow takes first, 393 x 852.)
+- swipe:
+    start: 16%, 78%
+    end: 50%, 78%
+    waitToSettleTimeoutMs: 500
+- assertVisible:
+    id: "ask.slide"
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/counts"
+- assertTrue:
+    condition: "${output.j.asks.yes.length == 0}"
+    label: "F12 b: let go early, nothing went out"
+- swipe:
+    start: 16%, 78%
+    end: 95%, 78%
+    waitToSettleTimeoutMs: 500
+- extendedWaitUntil:
+    notVisible:
+      id: "ask.slide"
+    timeout: 8000
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/counts"
+- assertTrue:
+    condition: "${output.j.asks.yes.length == 1 && output.j.asks.yes[0].held}"
+    label: "F12 b: his yes came once, and it held"
+- assertVisible:
+    id: "light"
+    text: "She listens"
+
+# c. The talk ends; another one comes with none open. "Not now" takes it away, and her side has his no.
+- tapOn:
+    id: "bar-end"
+    waitToSettleTimeoutMs: 500
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/ask?action=Put%20this%20change%20in&target=recipes%3A%20one%20list.&kind=file"
+- extendedWaitUntil:
+    visible:
+      id: "ask.no"
+    timeout: 5000
+- takeScreenshot: ask-at-home
+- tapOn:
+    id: "ask.no"
+    waitToSettleTimeoutMs: 500
+- extendedWaitUntil:
+    notVisible:
+      id: "ask.no"
+    timeout: 5000
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/counts"
+- assertTrue:
+    condition: "${output.j.asks.noes == 1 && output.j.asks.yes.length == 1}"
+    label: "F12 c: his no came once"

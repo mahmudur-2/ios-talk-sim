@@ -1,121 +1,45 @@
-// Approval card state machine (row 10: ask, yes/no, record).
-// - Preserves exact action and target byte-for-byte from her ask line so the server's yes record verifies them.
-// - Supports slide or faceid approval, decline (no), expiration check, and all record refusal codes.
+// His yes to a thing that may not happen without it: her `ask` on the line (talk/needs.ts), a card on the glass (glass/Ask.tsx), and her `record` of what became of it.
+// - One card at a time, the newest: a new ask takes the place of the one before it. She asks anew for what still waits, so nothing is lost with the old one.
+// - His yes carries the action and the target letter for letter as she sent them; her side takes no other. It goes out once. No record of it after SENT_MS: he may slide
+//   again (a yes that came through all the same is answered with `used`).
+// - It goes by itself: HELD_MS after her record that it is done, also when he said his yes aloud; SAID_MS after one that says why not; and when its time is over.
+// - His no takes it away at once, and her side learns it where the line is open.
 import type { NeedFromHer, NeedToHer, Why } from '../talk/needs.ts';
+import { realClock } from '../talk/talk-line.ts';
+import type { Clock } from '../talk/talk-line.ts';
 
-export type AskCard = Extract<NeedFromHer, { type: 'ask' }>;
+// asks: it waits for him; away: so it does, and his last yes did not get out; sent: his yes is on its way; held: it is done; else: it is not, and why
+export type Ask = { id: string; action: string; target: string; stands: 'asks' | 'away' | 'sent' | 'held' | Why };
+export const SENT_MS = 10_000, HELD_MS = 1_600, SAID_MS = 7_000;
 
-export type ApprovalOutcome = {
-  id: string;
-  held: boolean;
-  why?: Why;
-  declined?: boolean;
-  message: string;
-};
-
-export type ApprovalView = {
-  current: AskCard | null;
-  queued: number;
-  sending: boolean;
-  lastOutcome: ApprovalOutcome | null;
-};
-
-export const FIRST_APPROVAL: ApprovalView = {
-  current: null,
-  queued: 0,
-  sending: false,
-  lastOutcome: null,
-};
-
-export function explainRecord(held: boolean, why?: Why): string {
-  if (held) return 'Approved and recorded.';
-  if (why === 'late') return 'Expired before your confirmation arrived.';
-  if (why === 'used') return 'Already answered.';
-  if (why === 'changed') return 'Request details changed; not approved.';
-  return 'Her server no longer has that request.';
-}
-
-export function makeApproval(o: {
-  send: (j: NeedToHer) => boolean;
-  now?: () => number;
-  onChange: (v: ApprovalView) => void;
-}) {
-  const now = o.now ?? Date.now;
-  let queue: AskCard[] = [];
-  let sendingId: string | null = null;
-  let lastOutcome: ApprovalOutcome | null = null;
-
-  const emit = () => {
-    o.onChange({
-      current: queue[0] ?? null,
-      queued: Math.max(0, queue.length - 1),
-      sending: sendingId !== null && queue[0]?.id === sendingId,
-      lastOutcome,
-    });
+export function makeApproval(o: { send: (j: NeedToHer) => boolean; onChange: () => void; clock?: Clock; now?: () => number }) {
+  const clock = o.clock ?? realClock, now = o.now ?? Date.now;
+  let ask: Ask | null = null, until = 0, wait: (() => void) | undefined;
+  const goes = () => { ask = null; wait?.(); wait = undefined; o.onChange(); };
+  // ms: after them, next
+  const stand = (stands: Ask['stands'], ms: number, next: () => void = goes) => {
+    if (!ask) return;
+    ask = { ...ask, stands };
+    wait?.(); wait = clock(ms, () => { wait = undefined; next(); });
+    o.onChange();
   };
-
+  const waits = (stands: 'asks' | 'away') => stand(stands, Math.max(0, until - now()));
   return {
+    now: () => ask,
     receive(e: NeedFromHer) {
       if (e.type === 'ask') {
-        if (!queue.some((a) => a.id === e.id)) {
-          queue = [...queue, { type: 'ask', id: e.id, action: e.action, target: e.target, kind: e.kind, until: e.until }];
-        }
-        emit();
-      } else if (e.type === 'record') {
-        queue = queue.filter((a) => a.id !== e.id);
-        if (sendingId === e.id) sendingId = null;
-        lastOutcome = {
-          id: e.id,
-          held: e.held,
-          ...(e.why ? { why: e.why } : {}),
-          message: explainRecord(e.held, e.why),
-        };
-        emit();
-      }
+        if (e.until <= now() || (e.id === ask?.id && ask.stands === 'sent')) return;
+        ask = { id: e.id, action: e.action, target: e.target, stands: 'asks' }; until = e.until;
+        waits('asks');
+      } else if (e.type === 'record' && e.id === ask?.id) stand(e.held ? 'held' : e.why ?? 'unknown', e.held ? HELD_MS : SAID_MS);
     },
-
-    approve(id: string, how: 'slide' | 'faceid' = 'slide'): boolean {
-      const ask = queue.find((a) => a.id === id);
-      if (!ask || sendingId === id) return false;
-      if (now() > ask.until) {
-        queue = queue.filter((a) => a.id !== id);
-        lastOutcome = { id, held: false, why: 'late', message: explainRecord(false, 'late') };
-        emit();
-        return false;
-      }
-      // Send exact action and target byte-for-byte as shown on the card.
-      const sent = o.send({ type: 'yes', id: ask.id, action: ask.action, target: ask.target, how });
-      if (!sent) return false;
-      sendingId = id;
-      emit();
-      return true;
+    yes() {
+      if (!ask || (ask.stands !== 'asks' && ask.stands !== 'away')) return;
+      if (now() > until) return stand('late', SAID_MS);
+      if (o.send({ type: 'yes', id: ask.id, action: ask.action, target: ask.target, how: 'slide' })) stand('sent', SENT_MS, () => waits('asks')); else waits('away');
     },
-
-    decline(id: string): boolean {
-      const ask = queue.find((a) => a.id === id);
-      if (!ask) return false;
-      const sent = o.send({ type: 'no', id: ask.id });
-      if (!sent) return false;
-      queue = queue.filter((a) => a.id !== id);
-      if (sendingId === id) sendingId = null;
-      lastOutcome = { id, held: false, declined: true, message: 'Declined.' };
-      emit();
-      return true;
-    },
-
-    clearOutcome() {
-      if (!lastOutcome) return;
-      lastOutcome = null;
-      emit();
-    },
-
-    reset() {
-      queue = [];
-      sendingId = null;
-      lastOutcome = null;
-      emit();
-    },
+    no() { if (!ask) return; if (ask.stands === 'asks' || ask.stands === 'away') o.send({ type: 'no', id: ask.id }); goes(); },
+    close() { ask = null; wait?.(); wait = undefined; },
   };
 }
-
-export type ApprovalController = ReturnType<typeof makeApproval>;
+export type Approval = ReturnType<typeof makeApproval>;

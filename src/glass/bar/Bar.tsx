@@ -2,7 +2,12 @@
 // after one another on springs and read as one drop, the drop melts into the circle in the middle and pinches off it. One loop steps every
 // spring by the time that really passed, on the thread that draws, and writes numbers; the pieces only read them. Nothing crosses to the
 // other thread while a finger moves: a place is chosen on release, and the loop sleeps once everything is still.
-// - A tap is the phone's own press; a drag begins after 12 px sideways. Nothing stays held: a drag that loses its end lets go.
+// - A tap is the phone's own press; a drag begins after 12 px sideways.
+// - Where the drop stands is decided on the thread that draws. The app's thread only says what happened there: a finger came or left, he is somewhere else.
+//   What the app reads of these values is what that thread told it last; while it decided by them, a press could start the drop twice, or take it out of a
+//   drag that had just begun. So the app's thread reads none of them (bar.test.ts).
+// - Nothing stays held. Without a finger the drop goes back to where he is, and only there the loop sleeps: a drag or a press that loses its end lets go, a
+//   name that goes away under the finger lets go, a place that does not open gives the drop back, and at rest no neck ties it to her seat.
 // - The drop rests in her seat while he is on Home (the accent stands there, with the pen): a press lets it run out of the seat to the
 //   place, a press on the seat lets it run back. That is all that is new against the given bar, with `wet` (the accent in the seat) and the
 //   shape of a talk (the pill draws together: ear, middle, pen, end).
@@ -20,6 +25,7 @@ import { PLACES } from '../../look/places.ts';
 import type { PlaceId, Where } from '../../look/places.ts';
 import { WORDS } from '../../look/words.ts';
 import { thin } from '../light/paint.ts';
+import { appear } from '../move.ts';
 import { makeFinger } from './finger.ts';
 import type { Acts } from './finger.ts';
 import type { SeatDoes } from '../back.ts';
@@ -30,7 +36,7 @@ import { EarSign, EndSign, Mark, PenSign, PlaceSign } from './signs.tsx';
 const [LEAD, MIDDLE, TAIL] = bar.bubble, R1 = MIDDLE / 2, R2 = TAIL / 2, MID = bar.height / 2, SEAT_R = bar.plus / 2;
 const { substep: SUB, springs: SPRINGS, fillet: FILLET, swell: SWELL, stretchVelocity: STRETCH_V, stretchMax: STRETCH_MAX, stretchSquash: SQUASH, dragSlop: SLOP, plusReach: REACH, plusOverlap: OVERLAP, plusPull: PULL } = bar;
 const KICKS = { join: bar.plusJoinKick, snap: bar.plusSnapKick };
-const DRAG_FAIL_Y = 2 * SLOP, DRAG_STALL_S = 4, RESYNC_MS = 900, QUIET_FRAMES = 12;
+const DRAG_FAIL_Y = 2 * SLOP, STALL_S = 4, ASTRAY_S = 0.9, QUIET_FRAMES = 12;
 const SLOTS = 5, SEAT = 2, TABS = [0, 1, 3, 4];                         // the seat stands in the middle and is an action, never a place
 const slotOf = (at: Where) => (at === 'home' ? -1 : TABS[PLACES.findIndex((p) => p.id === at)]);
 const SEAT_SWELL = (bar.plus / LEAD - 1) / SWELL;                       // the drop at rest in the seat is exactly as large as the seat
@@ -45,6 +51,7 @@ export type BarProps = {
   aside?: boolean; fades?: boolean; still?: boolean;                     // stepped below the edge; a page runs on under it; the phone asks for less movement
   field?: { lines: number; node: ReactNode } | null; lift?: number;      // the pill as a writing line, so many lines high; how far a keyboard lifts it
   talk: null | { ear: 'open' | 'shut' | 'none' };                        // the shape of a talk, or the four names; ear none: this build cannot close it
+  ends?: boolean;                                                        // the four names stand there while a talk goes on: its End stands over them
   seat: SeatDoes; called: string;                                        // what a touch on her seat does, and what it is called. On Home the pen stands in it for `write`, her mark for the others
   seated?: boolean;                                                      // she herself sits there, also while he is on Home: then no accent stands in it
   says?: string;                                                         // what she does now, read aloud with her seat
@@ -83,7 +90,7 @@ function useNeckStyles(neck: SharedValue<Neck | null>, shown: SharedValue<number
   return { holder, inner, top, topInner, bottom, bottomInner };
 }
 
-export function Bar({ width, safe, look, at, closed = [], signals = [], answers, aside = false, fades = false, still = false, field = null, lift = 0, talk, seat, called, seated = false, says, seatX, seatScale, wet, covered, onPlace, onHome, onSeat, onHold, onEar, onPen, onEnd }: BarProps) {
+export function Bar({ width, safe, look, at, closed = [], signals = [], answers, aside = false, fades = false, still = false, field = null, lift = 0, talk, ends = false, seat, called, seated = false, says, seatX, seatScale, wet, covered, onPlace, onHome, onSeat, onHold, onEar, onPen, onEnd }: BarProps) {
   const pillWidth = width - 2 * bar.sideInset, bottom = pillBottomOffset(safe, bar.bottomTuck, bar.bottomMin);
   const centres = useMemo(() => slotCentres(pillWidth, SLOTS), [pillWidth]), plusX = centres[SEAT];
   const tabCentres = useMemo(() => TABS.map((i) => centres[i]), [centres]);
@@ -109,6 +116,8 @@ export function Bar({ width, safe, look, at, closed = [], signals = [], answers,
   // ours. goingHome: the drop is on its way into the seat; leaving: it came out of the seat and is not off yet; coming: he went Home and the
   // drop has not reached the seat yet. The accent in the seat, the pen in it, her mark in it, the shape of a talk
   const goingHome = useSharedValue(0), leaving = useSharedValue(0), coming = useSharedValue(0), wetV = useSharedValue(0), coveredV = useSharedValue(0);
+  // lies: how long a finger has lain on a name or on her seat; astray: how long the drop has stood elsewhere than where he is, with no finger on it
+  const lies = useSharedValue(0), astray = useSharedValue(0);
   const sat = useSharedValue(seated ? 1 : 0), writes = useSharedValue(seat === 'write' ? 1 : 0), pen = useSharedValue(focused < 0 && seat === 'write' ? 1 : 0), penV = useSharedValue(0), mark = useSharedValue(focused < 0 && seat !== 'write' ? 1 : 0), markV = useSharedValue(0);
   const drawn = useSharedValue(talk ? 1 : 0), drawnV = useSharedValue(0), drawnTo = useSharedValue(talk ? 1 : 0);
   const written = useSharedValue(field ? 1 : 0), away = useSharedValue(aside ? 1 : 0), up = useSharedValue(lift), high = useSharedValue(field ? bar.fieldLine * (field.lines - 1) : 0), fade = useSharedValue(fades ? 1 : 0);
@@ -120,6 +129,14 @@ export function Bar({ width, safe, look, at, closed = [], signals = [], answers,
 
   const generationJS = useRef(0), frameRef = useRef<{ setActive: (active: boolean) => void } | null>(null);
   const sleep = useCallback((seen: number) => { if (seen === generationJS.current) frameRef.current?.setActive(false); }, []);
+
+  // no finger has the drop: it goes back to where he is
+  const settle = useCallback(() => {
+    'worklet';
+    mode.value = 0; follow.value = 0; swellTarget.value = 0;
+    chosenIdx.value = restIdx.value; target.value = restX.value;
+    if (restIdx.value >= 0) { goingHome.value = 0; shownTarget.value = 1; } else if (shownTarget.value !== 0) goingHome.value = 1;
+  }, [mode, follow, swellTarget, chosenIdx, restIdx, target, restX, goingHome, shownTarget]);
 
   const step = useCallback((info: { timeSincePreviousFrame: number | null }) => {
     'worklet';
@@ -154,9 +171,14 @@ export function Bar({ width, safe, look, at, closed = [], signals = [], answers,
     neck01.value = neckShape(cap.x, cap.r, x1.value, R1, FILLET.chain);
     neck12.value = neckShape(x1.value, R1, x2.value, R2, FILLET.chain);
 
-    // the joint with the seat
+    // the joint with the seat. At rest it lets go: where the names stand so close that the neck would hold by itself (a phone of 386 px and less), it pinches off then
+    const rests = mode.value === 0 && restIdx.value >= 0 && goingHome.value === 0 && t === restX.value && swell.value < 0.005 && Math.abs(x0.value - t) + Math.abs(x1.value - t) + Math.abs(x2.value - t) < 0.5;
+    if (rests && joined.value === 1) { joined.value = 0; pscaleV.value += bar.plusSnapKick; }
+    // and at home there is no drop to be joined to: it has gone into the seat. Left joined, the seat was pulled to and fro over it for ever, and the loop never slept
+    const none = shownTarget.value === 0 && goingHome.value === 0;
+    if (none) joined.value = 0;
     const px = plusX + pull.value, pr = SEAT_R * pscale.value;
-    const face = facingCircle([leadCap(x0.value, w, h, px), { x: x1.value, r: R1 }, { x: x2.value, r: R2 }], px);
+    const face = none ? null : facingCircle([leadCap(x0.value, w, h, px), { x: x1.value, r: R1 }, { x: x2.value, r: R2 }], px);
     let pullTo = 0, near = shownTarget.value;                             // near: how far the drop has reached the seat, 0 to 1
     if (face === null) {                                                  // the seat is inside the drop's span: its own shape carries it
       neckP.value = null;
@@ -178,12 +200,12 @@ export function Bar({ width, safe, look, at, closed = [], signals = [], answers,
 
     if (mode.value === 1) {                                               // a drag whose end never came lets go
       stall.value += dt;
-      if (stall.value > DRAG_STALL_S) {
-        mode.value = 0; follow.value = 0; swellTarget.value = 0;
-        chosenIdx.value = restIdx.value; target.value = restX.value;
-        if (restIdx.value < 0) goingHome.value = 1; else shownTarget.value = 1;
-      }
+      if (stall.value > STALL_S) settle();
     }
+    lies.value = mode.value === 3 || pscaleTarget.value < 1 ? lies.value + dt : 0;      // and so does a press
+    if (lies.value > STALL_S) { lies.value = 0; pscaleTarget.value = 1; if (mode.value === 3) settle(); }
+    astray.value = mode.value === 0 && (chosenIdx.value !== restIdx.value || target.value !== restX.value) ? astray.value + dt : 0;
+    if (astray.value > ASTRAY_S) { astray.value = 0; settle(); }
 
     // ours: into the seat, and gone there; the accent in the seat; pen or mark; the shape of a talk
     if (goingHome.value === 1) {
@@ -210,7 +232,7 @@ export function Bar({ width, safe, look, at, closed = [], signals = [], answers,
     seatX.value = pull.value + middleX.value * drawn.value; seatScale.value = pscale.value;
 
     const still =
-      mode.value === 0 && !moving && goingHome.value === 0 &&
+      mode.value === 0 && astray.value === 0 && !moving && goingHome.value === 0 &&
       Math.abs(v0.value) + Math.abs(v1.value) + Math.abs(v2.value) < 0.3 &&
       Math.abs(x0.value - t) + Math.abs(x1.value - t) + Math.abs(x2.value - t) < 0.15 &&
       Math.abs(swell.value - swellTarget.value) < 0.001 && Math.abs(shown.value - shownTarget.value) < 0.001 &&
@@ -218,7 +240,7 @@ export function Bar({ width, safe, look, at, closed = [], signals = [], answers,
       Math.abs(wet.value - wetTo) + Math.abs(covered.value - over) + Math.abs(pen.value - penTo) + Math.abs(mark.value - markTo) + Math.abs(drawn.value - drawnTo.value) < 0.001;
     quiet.value = still ? quiet.value + 1 : 0;
     if (quiet.value === QUIET_FRAMES) runOnJS(sleep)(generation.value);
-  }, [plusX, sleep]);
+  }, [plusX, sleep, settle]);
   const frame = useFrameCallback(step, false);
   frameRef.current = frame;
   const wake = useCallback(() => { generationJS.current += 1; generation.value = generationJS.current; quiet.value = 0; frame.setActive(true); }, [frame, quiet, generation]);
@@ -232,25 +254,24 @@ export function Bar({ width, safe, look, at, closed = [], signals = [], answers,
     swell.value = SEAT_SWELL; swellV.value = 0; swellTarget.value = 0; shown.value = 1; shownV.value = 0; joined.value = 1; leaving.value = 1;
   }, [plusX]);
 
-  // the drop follows where he is, however he came there
-  const placed = useRef(false), wasAt = useRef(focused);
-  useEffect(() => {
-    restIdx.value = focused; restX.value = home;
+  // the drop follows where he is, however he came there. A drag brings it there itself, at its end
+  const stands = useCallback((idx: number, x: number, left: boolean) => {
+    'worklet';
+    restIdx.value = idx; restX.value = x;
     if (mode.value === 1) return;
-    if (!placed.current) {
-      placed.current = true;
-      x0.value = x1.value = x2.value = target.value = home;
-      shown.value = shownTarget.value = focused >= 0 ? 1 : 0;
-      chosenIdx.value = focused; chosen.value = Array.from({ length: SLOTS }, (_, i) => (i === focused ? 1 : 0));
-      return;
-    }
-    if (focused < 0) { chosenIdx.value = focused; target.value = home; if (shownTarget.value !== 0) { goingHome.value = 1; if (wasAt.current >= 0) coming.value = 1; } wasAt.current = focused; wake(); return; }
-    wasAt.current = focused;
+    target.value = x; chosenIdx.value = idx;
+    if (idx < 0) { if (shownTarget.value !== 0) { goingHome.value = 1; if (left) coming.value = 1; } return; }
     coming.value = 0;
     fromSeat();
-    target.value = home; chosenIdx.value = focused; shownTarget.value = 1;
+    shownTarget.value = 1;
+  }, [fromSeat, mode, restIdx, restX, target, chosenIdx, shownTarget, goingHome, coming]);
+  const wasAt = useRef<number | null>(null);
+  useEffect(() => {
+    const was = wasAt.current; wasAt.current = focused;
+    if (was === null) return;                                               // it was made there
+    runOnUI(stands)(focused, home, was >= 0);
     wake();
-  }, [home, focused, wake, fromSeat, mode, x0, x1, x2, target, shown, shownTarget, chosenIdx, chosen, restX, restIdx, goingHome, coming]);
+  }, [home, focused, wake, stands]);
   const talking = talk !== null, writing = field !== null, more = field ? bar.fieldLine * (field.lines - 1) : 0;
   useEffect(() => { drawnTo.value = talking && !writing ? 1 : 0; writes.value = seat === 'write' ? 1 : 0; sat.value = seated ? 1 : 0; wake(); }, [talking, writing, seat, seated, wake, drawnTo, writes, sat, middle]);
   // stepping aside, the writing line and the lift are no part of the drop: plain springs of their own
@@ -259,55 +280,39 @@ export function Bar({ width, safe, look, at, closed = [], signals = [], answers,
     written.value = withTiming(writing ? 1 : 0, { duration: 160 }); away.value = to(aside ? 1 : 0); up.value = to(lift); high.value = to(more); fade.value = withTiming(fades ? 1 : 0, { duration: page.comesMs });
   }, [writing, aside, lift, more, fades, still, written, away, up, high, fade]);
 
-  const restore = useCallback(() => {
-    chosenIdx.value = restIdx.value; target.value = restX.value;
-    if (restIdx.value < 0) goingHome.value = 1; else shownTarget.value = 1;
-    wake();
-  }, [chosenIdx, restIdx, restX, target, shownTarget, goingHome, wake]);
-  const resyncTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const resyncSoon = useCallback(() => {
-    if (resyncTimer.current) clearTimeout(resyncTimer.current);
-    resyncTimer.current = setTimeout(() => { resyncTimer.current = null; if (mode.value === 0 && chosenIdx.value !== restIdx.value) restore(); }, RESYNC_MS);
-  }, [mode, chosenIdx, restIdx, restore]);
-  useEffect(() => () => { if (resyncTimer.current) clearTimeout(resyncTimer.current); }, []);
-
   const live = useRef({ centres, onPlace, onHome });
   live.current = { centres, onPlace, onHome };
-  const select = useCallback((slot: number) => { live.current.onPlace(PLACES[TABS.indexOf(slot)].id); resyncSoon(); }, [resyncSoon]);
-
-  const pour = useCallback(() => { live.current.onHome(); resyncSoon(); }, [resyncSoon]);
+  const select = useCallback((slot: number) => live.current.onPlace(PLACES[TABS.indexOf(slot)].id), []), pour = useCallback(() => live.current.onHome(), []);
 
   // a finger on a place: the drop comes under it and swells. The press chooses; one that does not complete settles back
   const pressing = useRef<{ slot: number; chose: boolean } | null>(null), finger = useMemo(makeFinger, []);   // finger: a touch that became a drag chooses nothing (a phone cancels that press itself, a mouse does not), nor does one that was a hold
   const { begins } = finger, drags = useCallback(() => { finger.drags(); pressing.current = null; wake(); }, [finger, wake]);
   useEffect(begins, [talking, begins]);
-  const onTabPressIn = useCallback((slot: number) => {
-    if (mode.value === 1) return;
-    pressing.current = { slot, chose: false };
+  const comes = useCallback((slot: number, x: number) => {
+    'worklet';
+    if (mode.value === 1) return;                                           // the finger that drags has the drop already
     fromSeat();
-    mode.value = 3; target.value = live.current.centres[slot]; chosenIdx.value = slot; swellTarget.value = 1; shownTarget.value = 1;
-    wake();
-  }, [mode, target, chosenIdx, swellTarget, shownTarget, wake, fromSeat]);
-  // its end is asked on the thread that draws, in line behind what its beginning wrote there. Asked here, on an iPhone, `mode` is what that thread told last: when it is late, no finger seems to be down, and
-  // the drop stays swollen and tied to her seat for good
+    mode.value = 3; target.value = x; chosenIdx.value = slot; swellTarget.value = 1; shownTarget.value = 1;
+  }, [fromSeat, mode, target, chosenIdx, swellTarget, shownTarget]);
+  const leaves = useCallback(() => { 'worklet'; if (mode.value === 3) { mode.value = 0; swellTarget.value = 0; } }, [mode, swellTarget]);
+  const chose = useCallback((none: boolean) => { 'worklet'; if (none && mode.value !== 1) settle(); }, [mode, settle]);
+  const onTabPressIn = useCallback((slot: number) => { pressing.current = { slot, chose: false }; runOnUI(comes)(slot, live.current.centres[slot]); wake(); }, [comes, wake]);
   const onTabPressOut = useCallback((slot: number) => {
-    runOnUI(() => { 'worklet'; if (mode.value === 3) { mode.value = 0; swellTarget.value = 0; } })();
-    wake();
-    setTimeout(() => {
-      const held = pressing.current;
-      if (!held || held.slot !== slot) return;
-      pressing.current = null;
-      if (!held.chose && mode.value !== 1) restore();
-    }, 0);
-  }, [mode, swellTarget, wake, restore]);
-  const onTab = useCallback((slot: number) => { if (mode.value === 1) return; if (pressing.current?.slot === slot) pressing.current.chose = true; select(slot); }, [select, mode]);
+    const held = pressing.current;
+    runOnUI(leaves)(); wake();
+    setTimeout(() => { if (held?.slot !== slot || pressing.current !== held) return; pressing.current = null; runOnUI(chose)(!held.chose); wake(); }, 0);
+  }, [leaves, chose, wake]);
+  const onTab = useCallback((slot: number) => { if (pressing.current?.slot === slot) pressing.current.chose = true; select(slot); }, [select]);
   const squeeze = useCallback((on: boolean) => { pscaleTarget.value = on ? bar.plusPressed : 1; wake(); }, [pscaleTarget, wake]);
+  // what he touches may go away under his finger: the four names, when in an open talk a touch on one brings the talk's signs back; her seat, when his line opens. React Native then never says that the
+  // finger left (Pressability.js, reset), and the drop stayed swollen and tied to her seat, and her seat small, until he touched them again
+  const gone = useCallback((seat: boolean) => { 'worklet'; if (mode.value !== 0) settle(); if (seat) pscaleTarget.value = 1; }, [mode, settle, pscaleTarget]);
+  useEffect(() => { if (!talking && !writing) return; pressing.current = null; runOnUI(gone)(writing); wake(); }, [talking, writing, gone, wake]);
 
   const pan = useMemo(() => {
     const first = tabCentres[0], last = tabCentres[tabCentres.length - 1];
     const nearestTab = (x: number) => { 'worklet'; let best = 0; for (let i = 1; i < tabCentres.length; i++) if (Math.abs(tabCentres[i] - x) < Math.abs(tabCentres[best] - x)) best = i; return best; };
     const clampX = (x: number) => { 'worklet'; return Math.min(last, Math.max(first, x)); };
-    const letGo = () => { 'worklet'; mode.value = 0; follow.value = 0; swellTarget.value = 0; };
     return Gesture.Pan()
       .enabled(!talking && !writing)
       .activeOffsetX([-SLOP, SLOP])
@@ -325,8 +330,8 @@ export function Bar({ width, safe, look, at, closed = [], signals = [], answers,
       })
       .onEnd((_e, success) => {
         if (mode.value !== 1) return;
-        letGo();
-        if (!success) { runOnJS(restore)(); return; }
+        if (!success) { settle(); return; }
+        mode.value = 0; follow.value = 0; swellTarget.value = 0;
         if (Math.abs(target.value - plusX) < pillWidth / SLOTS / 2) {      // ours: let go on her seat, the drop is poured back into her
           target.value = plusX; chosenIdx.value = -1; goingHome.value = 1;
           if (restIdx.value >= 0) { coming.value = 1; runOnJS(pour)(); }
@@ -336,8 +341,8 @@ export function Bar({ width, safe, look, at, closed = [], signals = [], answers,
         target.value = tabCentres[n]; chosenIdx.value = TABS[n];
         runOnJS(select)(TABS[n]);
       })
-      .onFinalize(() => { if (mode.value !== 1) return; letGo(); runOnJS(restore)(); });
-  }, [tabCentres, talking, writing, plusX, pillWidth, mode, stall, swellTarget, target, chosenIdx, shownTarget, pscaleTarget, follow, goingHome, coming, restIdx, begins, drags, select, pour, restore, fromSeat]);
+      .onFinalize(() => { if (mode.value === 1) settle(); });
+  }, [tabCentres, talking, writing, plusX, pillWidth, mode, stall, swellTarget, target, chosenIdx, shownTarget, pscaleTarget, follow, goingHome, coming, restIdx, begins, drags, select, pour, settle, fromSeat]);
 
   // the pieces: each only reads what the loop wrote
   const hit = useSharedValue(0), hitAt = useSharedValue(-1), { icons, labels } = useChosenStyles(chosen, hit, hitAt, look.press);
@@ -370,8 +375,8 @@ export function Bar({ width, safe, look, at, closed = [], signals = [], answers,
   const drop = (own: object | null, style: object, inner: object) => <Animated.View style={[styles.clip, own, { backgroundColor: look.bubble }, style]}>{layer(inner, row(true))}</Animated.View>;
   const sign = (k: number, node: ReactNode) => <View key={k} style={{ position: 'absolute', left: place(k) - bar.sign / 2, top: MID - bar.sign / 2 }}>{node}</View>;
   type Act = Acts & { accessibilityRole: 'tab' | 'button'; accessibilityState?: { selected: boolean }; 'aria-valuetext'?: string };
-  const touch = (key: string, x: number, wide: number, label: string, { does, holds, onPressIn, onPressOut, ...act }: Act) => (
-    <Pressable key={key} accessibilityLabel={label} testID={`bar-${key}`} style={[styles.touch, { left: x - wide / 2, width: wide }]} delayLongPress={bar.holdMs} {...AT_ONCE} {...act}
+  const touch = (key: string, x: number, wide: number, label: string, { does, holds, onPressIn, onPressOut, ...act }: Act, over = false) => (
+    <Pressable key={key} accessibilityLabel={label} testID={`bar-${key}`} style={[styles.touch, { left: x - wide / 2, width: wide }, over ? styles.end : null]} delayLongPress={bar.holdMs} {...AT_ONCE} {...act}
       accessibilityActions={holds ? [{ name: 'longpress', label: WORDS.light.rest }] : undefined} onAccessibilityAction={holds} {...finger.on({ does, holds, onPressIn, onPressOut })} />
   );
   const three = parts === 3 ? 1 : 0;
@@ -416,6 +421,10 @@ export function Bar({ width, safe, look, at, closed = [], signals = [], answers,
           {field ? <Animated.View style={[styles.field, { height: bar.height + more }, fieldStyle]}>{field.node}</Animated.View> : null}
           {field || talk ? null : PLACES.map((p, i) => touch(p.id, centres[TABS[i]], bar.touch, p.name, { accessibilityRole: 'tab', accessibilityState: { selected: at === p.id }, onPressIn: () => onTabPressIn(TABS[i]), onPressOut: () => onTabPressOut(TABS[i]), does: () => onTab(TABS[i]) }))}
           {field ? null : touch('seat', plusX + (talk ? middle : 0), talk ? bar.part : bar.touch, called, { accessibilityRole: 'button', 'aria-valuetext': says, onPressIn: () => squeeze(true), onPressOut: () => squeeze(false), does: onSeat, holds: talk ? undefined : onHold })}
+          {ends && !talk && !field ? <>
+            <Animated.View pointerEvents="none" style={[styles.end, styles.ends, { left: pillWidth - bar.end.size, width: bar.end.size, backgroundColor: look.ground, borderColor: look.rim }, look.shadow ? ({ boxShadow: look.shadow } as ViewStyle) : null, appear(page.comesMs)]}><EndSign size={bar.end.sign} colour={look.rest} /></Animated.View>
+            {touch('end', pillWidth - bar.end.size / 2, bar.end.size, WORDS.talk.end, { accessibilityRole: 'button', does: onEnd }, true)}
+          </> : null}
           {talk && !field ? [
             talk.ear === 'none' ? null : touch('ear', place(0), bar.part, talk.ear === 'shut' ? WORDS.talk.earShut : WORDS.talk.ear, { accessibilityRole: 'button', does: () => onEar?.() }),
             touch('pen', place(2 - three), bar.part, WORDS.talk.write, { accessibilityRole: 'button', does: onPen }),
@@ -446,4 +455,6 @@ const styles = StyleSheet.create({
   seat: { position: 'absolute', top: MID - SEAT_R, width: bar.plus, height: bar.plus, borderRadius: SEAT_R },
   glyph: { position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center' },
   touch: { position: 'absolute', top: 0, height: bar.height },
+  end: { position: 'absolute', top: -bar.end.size - bar.end.over, height: bar.end.size },
+  ends: { borderRadius: bar.end.size / 2, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
 });

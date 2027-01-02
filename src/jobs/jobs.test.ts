@@ -20,8 +20,7 @@ import type { NeedCounts } from '../talk/door-stub.ts';
 import type { NeedToHer } from '../talk/needs.ts';
 import { FIRST_WAIT_MS } from '../talk/talk-line.ts';
 import type { Clock, Connect, LineSocket } from '../talk/talk-line.ts';
-import { FIRST_APPROVAL, makeApproval } from './approval.ts';
-import type { ApprovalView } from './approval.ts';
+import { HELD_MS, SAID_MS, SENT_MS, makeApproval } from './approval.ts';
 import { base64ToBytes, bytesToBase64 } from './base64.ts';
 import { makeMediaPicker } from './media.ts';
 import { MAX_AUTO_RETRIES, TOSS_MAX_BYTES, makeTossQueue, pickJobBanner } from './toss.ts';
@@ -250,42 +249,39 @@ test('toss queue retries transient failures with the exact same idempotency key 
   q2.close();
 });
 
-test('approval card sends exact action & target byte-for-byte, handles decline, expiry, and all record outcomes', () => {
-  const sent: NeedToHer[] = [];
-  const views: ApprovalView[] = [FIRST_APPROVAL];
-  let nowMs = 10_000;
-  const ctrl = makeApproval({ send: (j) => { sent.push(j); return true; }, now: () => nowMs, onChange: (v) => views.push(v) });
+// before: the first card stood until he had answered it, and the newer ones waited behind it; what became of his yes stood under it until he touched it away
+test('his yes: one card at a time, the newest; the action and the target go back letter for letter, once; it goes by itself when it is answered, here or by his voice', () => {
+  const sent: NeedToHer[] = [], waits: { at: number; f: () => void; on: boolean }[] = [];
+  let t = 10_000, open = true;
+  const c = makeApproval({ send: (j) => { if (open) sent.push(j); return open; }, now: () => t, onChange: () => {}, clock: (ms, f) => { const w = { at: t + ms, f, on: true }; waits.push(w); return () => { w.on = false; }; } });
+  const pass = (ms: number) => { for (const end = t + ms; t < end; t += 100) for (const w of waits.filter((x) => x.on && x.at <= t)) { w.on = false; w.f(); } };
+  const ask = (id: string, until = 1_000_000) => c.receive({ type: 'ask', id, action: 'Put this change in', target: 'notes:  careful, two\u00a0files \u2026 ', kind: 'file', until });
+  ask('a1'); ask('a2');
+  assert.deepEqual(c.now(), { id: 'a2', action: 'Put this change in', target: 'notes:  careful, two\u00a0files \u2026 ', stands: 'asks' });
+  c.yes(); c.yes();
+  assert.deepEqual([sent.splice(0), c.now()?.stands], [[{ type: 'yes', id: 'a2', action: 'Put this change in', target: 'notes:  careful, two\u00a0files \u2026 ', how: 'slide' }], 'sent']);
+  ask('a2'); assert.equal(c.now()?.stands, 'sent', 'she says it once more while his yes is on its way');
+  c.receive({ type: 'record', id: 'a1', held: true }); assert.equal(c.now()?.stands, 'sent', 'a word about another one');
+  c.receive({ type: 'record', id: 'a2', held: true }); assert.equal(c.now()?.stands, 'held');
+  pass(HELD_MS + 100); assert.equal(c.now(), null);
 
-  ctrl.receive({ type: 'ask', id: 'a1', action: 'send the invoice', target: 'made-up shop', kind: 'contact', until: 20_000 });
-  ctrl.receive({ type: 'ask', id: 'a2', action: 'delete draft', target: 'made-up note', kind: 'delete', until: 20_000 });
-  assert.equal(views.at(-1)?.current?.id, 'a1');
-  assert.equal(views.at(-1)?.queued, 1);
+  ask('a3'); c.receive({ type: 'record', id: 'a3', held: true }); pass(HELD_MS + 100);
+  assert.deepEqual([c.now(), sent], [null, []], 'he said yes aloud: the card goes, and nothing goes out');
 
-  assert.equal(ctrl.approve('a1', 'slide'), true);
-  assert.deepEqual(sent.at(-1), { type: 'yes', id: 'a1', action: 'send the invoice', target: 'made-up shop', how: 'slide' });
-  assert.equal(views.at(-1)?.sending, true);
-
-  ctrl.receive({ type: 'record', id: 'a1', held: true });
-  assert.equal(views.at(-1)?.lastOutcome?.held, true);
-  assert.equal(views.at(-1)?.current?.id, 'a2');
-
-  assert.equal(ctrl.decline('a2'), true);
-  assert.deepEqual(sent.at(-1), { type: 'no', id: 'a2' });
-  assert.equal(views.at(-1)?.current, null);
-  assert.equal(views.at(-1)?.lastOutcome?.declined, true);
-
-  // Locally expired ask is rejected without sending
-  ctrl.receive({ type: 'ask', id: 'a3', action: 'pay 5', target: 'shop', kind: 'money', until: 15_000 });
-  nowMs = 16_000;
-  assert.equal(ctrl.approve('a3', 'faceid'), false);
-  assert.equal(views.at(-1)?.lastOutcome?.why, 'late');
-
-  // Server refusal reasons
   for (const why of ['changed', 'used', 'late', 'unknown'] as const) {
-    ctrl.receive({ type: 'record', id: 'x', held: false, why });
-    assert.equal(views.at(-1)?.lastOutcome?.held, false);
-    assert.equal(views.at(-1)?.lastOutcome?.why, why);
+    ask(why); c.yes(); c.receive({ type: 'record', id: why, held: false, why });
+    assert.equal(c.now()?.stands, why);
+    pass(SAID_MS + 100); assert.equal(c.now(), null, why);
   }
+  sent.length = 0;
+  ask('a4'); c.no(); assert.deepEqual([c.now(), sent.splice(0)], [null, [{ type: 'no', id: 'a4' }]]);
+
+  open = false; ask('a5'); c.yes(); assert.equal(c.now()?.stands, 'away', 'the line is closed: it says so, and waits');
+  open = true; c.yes(); assert.equal(c.now()?.stands, 'sent');
+  pass(SENT_MS + 100); assert.equal(c.now()?.stands, 'asks', 'no word of what became of it: he may slide again');
+  ask('a6', t + 5_000); assert.equal(c.now()?.id, 'a6');
+  pass(5_200); assert.equal(c.now(), null, 'its time is over');
+  ask('a7', t - 1); assert.equal(c.now(), null, 'it was over before it came');
 });
 
 test('end-to-end against door-stub (needs): screenshot + voice-note toss with idempotent retry, approval card, and job results in thread', async (t) => {
@@ -304,7 +300,7 @@ test('end-to-end against door-stub (needs): screenshot + voice-note toss with id
   const snd = fakeSound();
   const outside: Outside = { take: () => false, listen: () => () => {} };
   const threads: ThreadView[] = [FIRST_THREAD];
-  const approvalViews: ApprovalView[] = [FIRST_APPROVAL];
+  const stood: string[] = [];
   const jobLists: JobRecord[][] = [];
 
   // Simulate a lost HTTP response after the server already accepted the first screenshot toss!
@@ -341,7 +337,7 @@ test('end-to-end against door-stub (needs): screenshot + voice-note toss with id
   });
   const approval = makeApproval({
     send: (j) => talk?.sendNeed(j) ?? false,
-    onChange: (v) => approvalViews.push(v),
+    onChange: () => { stood.push(`${approval.now()?.action ?? 'none'} ${approval.now()?.stands ?? ''}`.trim()); },
   });
   talk = makeTalk({
     door: { ...DOOR, address },
@@ -356,7 +352,7 @@ test('end-to-end against door-stub (needs): screenshot + voice-note toss with id
       else if (e.type === 'wipe') queue.applyWipe(e.lines);
     },
   });
-  t.after(async () => { queue.close(); talk?.close(); await stub.close(); });
+  t.after(async () => { approval.close(); queue.close(); talk?.close(); await stub.close(); });
 
   await until(() => threads.at(-1)?.abilities !== null, 'did not receive hello');
 
@@ -389,15 +385,14 @@ test('end-to-end against door-stub (needs): screenshot + voice-note toss with id
 
   // 3. Approval card: server asks -> slide approves -> server records held: true
   await get('/ask?action=file%20report&target=made-up%20folder&kind=write');
-  await until(() => approvalViews.at(-1)?.current?.action === 'file report', 'ask card did not arrive');
-  const askId = approvalViews.at(-1)!.current!.id;
-  assert.equal(approval.approve(askId, 'slide'), true);
-  await until(() => approvalViews.at(-1)?.lastOutcome?.id === askId && approvalViews.at(-1)?.lastOutcome?.held === true, 'yes record did not return held:true');
+  await until(() => stood.at(-1) === 'file report asks', 'ask card did not arrive');
+  approval.yes();
+  await until(() => stood.at(-1) === 'file report held', 'yes record did not return held:true');
 
   // Second ask -> decline -> server counts noes: 1
   await get('/ask?action=send%20email&target=made-up%20person&kind=contact');
-  await until(() => approvalViews.at(-1)?.current?.action === 'send email', 'second ask did not arrive');
-  assert.equal(approval.decline(approvalViews.at(-1)!.current!.id), true);
+  await until(() => stood.at(-1) === 'send email asks', 'second ask did not arrive');
+  approval.no();
   await until(async () => (await needOf()).noes === 1, 'decline was not counted');
 
   // 4. Job results (row 15) come back over /companion/voice -> update queue AND show in unified thread

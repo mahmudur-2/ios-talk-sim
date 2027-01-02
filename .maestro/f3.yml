@@ -1,6 +1,6 @@
-# F3 of slice 1: her errors in plain words. Every row and assert of FLOWS-SLICE-1 F3, in its order. Each row: touch her light,
-# see listening and no note; the stub call; then see idle and the note. The notes are the app's words N1 to N6, matched
-# whole. Made-up values only, given by the workflow with -e (STUB, STUB_ID, STUB_SECRET).
+# F3: her errors in plain words. The notes are the app's words N1 to N6, matched whole.
+# Before (FLOWS-SLICE-1 F3) each of them ended the talk. Since Jan 2 a turn of hers that went wrong ends nothing: its note stands, and she listens again by herself; only the
+# third in a row closes the talk, and so do his silence and a full plan. Made-up values only, given by the workflow with -e (STUB, STUB_ID, STUB_SECRET).
 # The controls are those of the glass (src/glass): light is her light, a touch on it begins, and its value is what she does; his, hers and note are the
 # lines under it; name is her name, and its value says whether home answers; bar-end is End in the bar.
 appId: com.example.appspike
@@ -44,7 +44,7 @@ appId: com.example.appspike
     id: "note"
     text: 'I heard nothing\. Touch me and try again\.'
 
-# row 2: /fail?code=ears, must show N3
+# row 2: /fail?code=ears: N3 stands, and with no touch she listens again
 - tapOn:
     id: "light"
     waitToSettleTimeoutMs: 500
@@ -62,23 +62,22 @@ appId: com.example.appspike
 - assertTrue:
     condition: "${output.status == 200}"
     label: "F3 row 2: /fail?code=ears answered 200"
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/wait?turns=3"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F3 row 2: her next turn began by itself"
 - assertVisible:
     id: "light"
-    text: "She rests"
+    text: "She listens"
 - assertVisible:
     id: "note"
     text: 'My ears aren’t ready\. Try again\.'
 
-# row 3: /fail?code=brain, must show his = H1; N6
-- tapOn:
-    id: "light"
-    waitToSettleTimeoutMs: 500
-- assertVisible:
-    id: "light"
-    text: "She listens"
-- assertNotVisible:
-    id: "note"
-    text: ".+"
+# row 3, in the same talk: /fail?code=brain: his line stands there, N6, and she listens again
 - runScript:
     file: stub.js
     env:
@@ -88,16 +87,46 @@ appId: com.example.appspike
     condition: "${output.status == 200}"
     label: "F3 row 3: /fail?code=brain answered 200"
 - assertVisible:
-    id: "light"
-    text: "She rests"
-- assertVisible:
     id: "his"
     text: "how is the kiln"
 - assertVisible:
     id: "note"
     text: 'I couldn’t answer that\. Ask again\.'
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/wait?turns=4"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F3 row 3: her next turn began by itself"
+- assertVisible:
+    id: "light"
+    text: "She listens"
+- assertVisible:
+    id: "note"
+    text: 'I couldn’t answer that\. Ask again\.'
 
-# row 4: /fail?code=plan_limit, must show N5
+# row 4, the third in a row: /fail?code=voice: her words stand there with N4, and the talk is closed
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/fail?code=voice"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F3 row 4: /fail?code=voice answered 200"
+- assertVisible:
+    id: "light"
+    text: "She rests"
+- assertVisible:
+    id: "hers"
+    text: 'Two screens are left\.'
+- assertVisible:
+    id: "note"
+    text: 'My voice didn’t come through\. My words are here\.'
+
+# row 5: /fail?code=plan_limit, must show N5: she has no room, so it closes at once
 - tapOn:
     id: "light"
     waitToSettleTimeoutMs: 500
@@ -114,7 +143,7 @@ appId: com.example.appspike
       ROUTE: "/fail?code=plan_limit"
 - assertTrue:
     condition: "${output.status == 200}"
-    label: "F3 row 4: /fail?code=plan_limit answered 200"
+    label: "F3 row 5: /fail?code=plan_limit answered 200"
 - assertVisible:
     id: "light"
     text: "She rests"
@@ -122,35 +151,7 @@ appId: com.example.appspike
     id: "note"
     text: 'I have no room to answer right now\. Try again in a while\.'
 
-# row 5: /fail?code=voice, must show hers = S1; N4
-- tapOn:
-    id: "light"
-    waitToSettleTimeoutMs: 500
-- assertVisible:
-    id: "light"
-    text: "She listens"
-- assertNotVisible:
-    id: "note"
-    text: ".+"
-- runScript:
-    file: stub.js
-    env:
-      STUB: ${STUB}
-      ROUTE: "/fail?code=voice"
-- assertTrue:
-    condition: "${output.status == 200}"
-    label: "F3 row 5: /fail?code=voice answered 200"
-- assertVisible:
-    id: "light"
-    text: "She rests"
-- assertVisible:
-    id: "hers"
-    text: 'Two screens are left\.'
-- assertVisible:
-    id: "note"
-    text: 'My voice didn’t come through\. My words are here\.'
-
-# row 6: /fail?code=zzz, must show N6
+# row 6: /fail?code=zzz, an error that this build does not know: N6, and she listens again. His End takes the note with it
 - tapOn:
     id: "light"
     waitToSettleTimeoutMs: 500
@@ -168,19 +169,36 @@ appId: com.example.appspike
 - assertTrue:
     condition: "${output.status == 200}"
     label: "F3 row 6: /fail?code=zzz answered 200"
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/wait?turns=7"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F3 row 6: her next turn began by itself"
 - assertVisible:
     id: "light"
-    text: "She rests"
+    text: "She listens"
 - assertVisible:
     id: "note"
     text: 'I couldn’t answer that\. Ask again\.'
+- tapOn:
+    id: "bar-end"
+    waitToSettleTimeoutMs: 500
+- assertVisible:
+    id: "light"
+    text: "She rests"
+- assertNotVisible:
+    id: "note"
+    text: ".+"
 
-# At the end /counts: turns = 6 (no start follows an error by itself).
+# At the end /counts: turns = 7 (1, then 3 in one talk, then 1, then 2), and none has begun after the talk was closed.
 - runScript:
     file: stub.js
     env:
       STUB: ${STUB}
       ROUTE: "/counts"
 - assertTrue:
-    condition: "${output.j.turns.length == 6}"
-    label: "F3 end: turns = 6"
+    condition: "${output.j.turns.length == 7}"
+    label: "F3 end: turns = 7"

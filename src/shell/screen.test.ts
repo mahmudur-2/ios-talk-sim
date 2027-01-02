@@ -222,7 +222,8 @@ test('a first start on a real phone: clear of the island and the home bar, a way
   assert.match(line, /sees = !goes && !!pick && now\.can\.includes\('see'\), hears = !goes && !!her\.note && !now\.open && now\.can\.includes\('note'\)/);   // not in an open talk either: she hears him there already
   assert.match(line, /\{sees && !on \? \([\s\S]{0,40}<Press testID="gives\.plus"/);
   assert.match(root, /holds = now\.can\.includes\('holds'\)/);
-  for (const file of tsx) assert.doesNotMatch(text(file), /companion\/(toss|push)|jobs\/|push\//, file);
+  // before: no screen knew of jobs/ at all. A change that waits for his yes is a card on the glass now, and Ask.tsx alone takes its words from jobs/approval.ts
+  for (const file of tsx) assert.doesNotMatch(file.endsWith('Ask.tsx') ? text(file).replaceAll('jobs/approval.ts', '') : text(file), /companion\/(toss|push)|jobs\/|push\//, file);
   // the way back does not wait for her list (guard (a) of docs/NEEDS-FROM-SERVER-new.md): it stands wherever an address is kept
   assert.match(text(`${GLASS}/behind/Door.tsx`), /\{now\.door === 'kept' \? <WayBack \/> : null\}/);
 });

@@ -32,6 +32,7 @@ export const bar = {
   fieldLine: 24, fieldLines: 5, overKeys: 8,           // as a writing line it grows by this much a line, up to so many; and stands so far over the keyboard
   outOfSight: 28,                                      // aside: so far below the edge that its shadow is gone too
   signal: 6, signalAt: [11, -10] as const,             // the point on a name: something in there waits for his yes
+  end: { size: 44, over: 10, sign: 18 } as const,      // the four names are back while a talk goes on: its End then, so far over the pill's right end
 } as const;
 
 // Her light: one stage, and where it stands on a page.
@@ -84,6 +85,8 @@ export const looks = { face: 34, apart: 44, fills: 0.88, ring: 1.5, off: 3, unde
 // foldsMs: a sheet that fell is gone after this
 export const door = { foldsMs: 420, field: 44, between: 18, wayBack: 26 } as const;
 export const slide = { height: 56, knob: 48, edge: 4, trail: 0.3, shows: 8, start: 4, near: 40, out: 56, holdMs: 700, pill: 32 } as const;   // his yes. shows: the trail stands there after so many px; start: so far a finger moves before the slide is its own; near: so close to its end the knob goes home by itself, under his finger; out: pulled back so far, it comes out again; holdMs: the check stands before the result; pill: his yes where nothing of his leaves
+// a thing that waits for his yes, over the bar. most: six lines of her words, then they scroll; room: the height of the slide, also where a sentence stands in its place
+export const asks = { pad: 20, foot: 6, gap: 8, most: 144, slide: 18, room: 56, no: 46 } as const;
 // a sentence he can change. under: the row of its states; caption, from: what stands under it; dims: while it can still be taken back; travels: ms for what changes its seat, where the look has a spring and the page is a browser
 export const line = { under: 10, words: 18, rows: 20, caption: 6, from: 6, goes: 14, dims: 0.4, travels: 360 } as const;
 export const think = { point: 6, pointGap: 12, says: 4, block: 18, why: 8, caption: 12, answers: 14, high: 40, pair: 10, handle: 22, settled: 10 } as const;   // the shelf and the guesses. high: her two answers

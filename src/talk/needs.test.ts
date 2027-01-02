@@ -207,13 +207,20 @@ test('15 job results: /job emits job line for an accepted toss, adds to history,
   assert.equal(hist.lines.at(-1)?.text, 'All done');
 });
 
-test('without needs the stub is as before: no list on a line, no needs in /counts, no new routes but the way back', async (t) => {
+test('without needs the stub is as before: no list on a line, no needs in /counts, no new routes but the way back and her ask', async (t) => {
   const { get, toss, push, wayBack, phone } = await stubOn(t, false);
   const p = await phone();
   await sleep(100);
   assert.deepEqual(p.got, []);
   assert.deepEqual(await get('/counts'), { status: 200, json: { lines: 1, refused: 0, unanswered: 0, busy: 0, wayBacks: 0, turns: [] } });
-  for (const r of ['/abilities?list=x', '/ask?action=x&target=y', '/wipe?lines=all', '/job?id=t1&status=done']) assert.equal((await get(r)).status, 404, r);
+  for (const r of ['/abilities?list=x', '/wipe?lines=all', '/job?id=t1&status=done']) assert.equal((await get(r)).status, 404, r);
+  // before: 404 too, while only a plan named it. Her server asks for his yes since Dec 29, so the stub does it always (flow F12)
+  assert.equal((await get('/ask?action=x&target=y')).status, 200);
+  await sleep(50);
+  const ask = p.got.at(-1) as unknown as { type: string; id: string };
+  p.send({ type: 'yes', id: ask.id, action: 'x', target: 'y', how: 'slide' });
+  await sleep(50);
+  assert.deepEqual([ask.type, (await get('/counts')).json.asks], ['ask', { yes: [{ id: ask.id, held: true }], noes: 0 }]);
   assert.equal((await toss({ key: 'k', kind: 'text', from: '', words: '', body: 'x' })).status, 404);
   assert.equal((await push('POST', { platform: 'ios', token: 'a1b2c3d4'.repeat(8) })).status, 404);
   // before: 404 here too, while only a plan named it. Her server has the way back now, so the stub has it always (flow F9)

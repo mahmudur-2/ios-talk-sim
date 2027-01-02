@@ -96,7 +96,10 @@ test('after a silent talk, exactly one note stands on Home, and none beside her 
   const silent = begins([]), talked = follows(follows(silent, { his: 'One?', her: [] }), { his: '', her: ['A.'] }), hers = { says: { text: 'Hers?' }, things: [] };
   const beside = (x: Exchange, n: Partial<Now>) => (shown(x, true, n.open ?? false) && n.note ? 1 : 0);      // the talk's own copy of it
   const notes = (x: Exchange, n: Partial<Now>) => { const h = n.open || says(x) ? null : homeSays({ ...NOW, ...n }); return beside(x, n) + [h?.text, h?.more].filter((t) => t === n.note).length; };
-  const note = NOTES.N1, cases: Partial<Now>[] = [{ note }, { note, news: true }, { note, late: 'Late.' }, { note, holds: hers }, { note, away: true }];
+  const note = NOTES.N1, waits = { id: 'a1', action: 'Put this change in', target: 'recipes: two lists are one now.', stands: 'asks' } as const;
+  assert.equal(homeSays({ ...NOW, can: ['holds'], ask: waits }), null, 'a card waits for his yes: nothing says that nothing waits');
+  assert.deepEqual([homeSays({ ...NOW, ask: waits, late: 'I have joined the lists.' })?.text, homeSays({ ...NOW, ask: waits, note })?.text], ['I have joined the lists.', note], 'what she has for him still stands over it');
+  const cases: Partial<Now>[] = [{ note }, { note, news: true }, { note, late: 'Late.' }, { note, holds: hers }, { note, away: true }];
   for (const n of cases) for (const x of [silent, talked]) for (const open of [false, true]) assert.equal(notes(x, { ...n, open }), 1, JSON.stringify([n, open, says(x)]));
   assert.equal(beside(silent, { note, late: 'Late.' }), 0, 'nothing lies on her late answer: the note stands under it');
   assert.equal(shown(silent, false, false), true, 'in a place it is the talk that shows a note');

@@ -17,7 +17,8 @@ import type { Look as Chosen } from '../look/store.ts';
 import { WORDS } from '../look/words.ts';
 import { pressTransform } from '../look/motion.ts';
 import type { Phone } from '../phone/port.ts';
-import { carried, FOLDS, goesBack, seatDoes, SHEETS } from './back.ts';
+import { Ask } from './Ask.tsx';
+import { carried, FOLDS, goesBack, isThing, seatDoes, SHEETS } from './back.ts';
 import { Bar } from './bar/Bar.tsx';
 import type { BarLook } from './bar/Bar.tsx';
 import { pillBottomOffset, slotCentres } from './bar/geometry.ts';
@@ -84,7 +85,7 @@ function Screen({ her, phone, at: first = 'home', over: lies = null, writing: wr
   useEffect(() => { if (pages.length < 2) return; const x = setTimeout(() => setPages((ps) => ps.slice(-1)), page.leavesMs + 20); return () => clearTimeout(x); }, [pages]);
   useEffect(() => { if (over !== null) { setLaid(over); setNames(false); return; } const x = setTimeout(() => setLaid(null), 420); return () => clearTimeout(x); }, [over]);   // what lay there folds away before it goes
   useEffect(() => { onStand(over === 'stand'); if (over !== 'stand') put(null); }, [over, onStand]);
-  const listens = now.open && now.state === 'listening';
+  const listens = now.open && now.state === 'listening', asking = now.ask !== null && !writing, [asksHigh, setAsksHigh] = useState(0);      // asking: a card waits for his yes, and everything makes room for it
 
   // her light: her state, his loudness and hers
   const state = useSharedValue(0), his = useSharedValue(0), voice = useSharedValue<HerVoice>(null), dim = useSharedValue(1);
@@ -98,7 +99,8 @@ function Screen({ her, phone, at: first = 'home', over: lies = null, writing: wr
   const pill = pillBottomOffset(safe, bar.bottomTuck, bar.bottomMin), upper = Math.round(height * light.homeAt) - light.stage / 2, room = height - pill - bar.height - page.talk - needs - page.under - upper;
   const cornerX = width - page.side - light.seat / 2, cornerY = top + page.first + 17;
   const whole = Math.max(light.least, Math.min(1, height / page.short, room / light.stage)), under = Math.round(upper + light.stage * whole), stageY = Math.round(upper + (light.stage * whole) / 2), seatY = height - pill - bar.height / 2, small = light.seat / BODIES[d.body].seat;
-  const spot = lent ? 'lent' : over === 'names' ? 'names' : over !== null || (writing && at === 'home') ? 'small' : 'home', rides = carried(over, now.open), sits = (at !== 'home' && over === null) || rides;
+  const spot = lent ? 'lent' : over === 'names' ? 'names' : over !== null || ((writing || asking) && at === 'home') ? 'small' : 'home', rides = carried(over, now.open), sits = (at !== 'home' && over === null) || rides;
+  const ends = now.open && names && !writing && !rides, endsHigh = ends ? bar.end.size + bar.end.over : 0;                     // the four names are back while she listens: her End stands over them, and the words make room
   const [down, size] = height < page.short ? light.names.short : [light.names.down, light.names.size];
   const spotY = lent ? lent.y : spot === 'names' ? stageY + down : spot === 'small' ? light.smallAt : stageY, spotX = lent ? lent.x - width / 2 : 0, dots = lent !== null && 'dot' in lent;
   const spotScale = lent ? ('dot' in lent ? lent.dot / BODIES[d.body].seat : lent.stage / light.stage) : spot === 'names' ? size : spot === 'small' ? light.small : whole;
@@ -161,12 +163,12 @@ function Screen({ her, phone, at: first = 'home', over: lies = null, writing: wr
   const earlier = useCallback(() => { if (Math.abs(pull.value) <= 2 && her.now().earlier.lines.length) lay('earlier'); }, [her, pull, lay]);      // a pull that began on her words is no touch, and before their first talk there is nothing to open
   const glass: Whole = useMemo(() => ({
     at, go, over, lay, earlier, whole: words, open, writing, write, asks, goes, talk, phone, landed, pull, need, fly, put, caption,
-    size: { width, height, top, safe, keys, under: spot === 'small' ? page.written : under + page.under, line: spot === 'small' ? page.written : under + page.talk, above: pill + bar.height + bar.fieldLine * (writing ? lines - 1 : 0) + page.talk + (writing && keys ? keys + bar.overKeys - pill : 0), foot: rides ? pill + bar.height + page.gap : 0, words: Math.min(page.words, width - 2 * page.side) },
-  }), [at, go, over, lay, earlier, words, open, writing, write, asks, goes, talk, phone, landed, pull, fly, caption, width, height, top, safe, keys, lines, spot, under, pill, rides]);
+    size: { width, height, top, safe, keys, under: spot === 'small' ? page.written : under + page.under, line: spot === 'small' ? page.written : under + page.talk, above: pill + bar.height + bar.fieldLine * (writing ? lines - 1 : 0) + page.talk + (writing && keys ? keys + bar.overKeys - pill : 0) + (asking ? asksHigh + page.gap : 0) + endsHigh, foot: rides ? pill + bar.height + page.gap : 0, words: Math.min(page.words, width - 2 * page.side) },
+  }), [at, go, over, lay, earlier, words, open, writing, write, asks, goes, talk, phone, landed, pull, fly, caption, width, height, top, safe, keys, lines, spot, under, pill, rides, asking, asksHigh, endsHigh]);
   const { exchange, turned } = useExchange(now, at, writing), both = useMemo(() => ({ her, now, exchange, turned }), [her, now, exchange, turned]);
 
   const look: BarLook = useMemo(() => ({
-    bubble: c.accent, ink: c.onAccent, rest: laidOn(thin(c.ink, bar.restInkAlpha[mode]), l.ground), strong: c.ink, ground: l.ground, rim: d.rim[mode], edge: d.edge[mode], shadow: d.shadow[mode], signal: c.signal, foot: over === 'answer' ? l.ground : over === 'about' ? c.page : l.foot, letters: d.letters, press: pressTransform(t.motion.press, true, still),
+    bubble: c.accent, ink: c.onAccent, rest: laidOn(thin(c.ink, bar.restInkAlpha[mode]), l.ground), strong: c.ink, ground: l.ground, rim: d.rim[mode], edge: d.edge[mode], shadow: d.shadow[mode], signal: c.signal, foot: over === 'answer' || isThing(over) ? l.ground : over === 'about' ? c.page : l.foot, letters: d.letters, press: pressTransform(t.motion.press, true, still),
   }), [c, d, t, mode, still, over, l.ground, l.foot]);
   const signals = useMemo(() => now.holds.things.flatMap((x) => (x.stands === 'yes' && x.lives ? [x.lives] : [])), [now.holds]), talks = now.open && !writing && (!names || rides);
   const born = useBorn(now.holds.things, { said: now.his !== '' && over === null, his: [width / 2, at === 'home' ? glass.size.line + page.talk / 2 : height - glass.size.above - page.talk / 2], names: !talks && !writing && over === null, home: !sits, fly, answers: (id) => setAnswers({ id }) });
@@ -199,8 +201,9 @@ function Screen({ her, phone, at: first = 'home', over: lies = null, writing: wr
           {rides ? <Pressable testID="above" accessible={false} style={styles.above} onPress={() => { if (Math.abs(pull.value) <= 2) lay(null); }} /> : null}
           {hers}
         </View></GestureDetector>
+        <Ask on={asking} foot={pill + bar.height + page.gap + endsHigh} onHigh={setAsksHigh} />
         <Bar width={width} safe={safe} look={look} at={at} closed={closedTo(now.can)} signals={signals} answers={answers} still={still} aside={over !== null && !FOLDS.includes(over) && !rides} fades={at !== 'home' || over !== null}
-          talk={talks ? { ear: now.ear } : null} seat={does} called={does === 'turn' ? called : WORDS.seat[does]} seated={rides} says={says} field={writing ? { lines, node: <WritingLine onLines={setLines} /> } : null} lift={writing && keys ? keys + bar.overKeys - pill : 0}
+          talk={talks ? { ear: now.ear } : null} ends={ends} seat={does} called={does === 'turn' ? called : WORDS.seat[does]} seated={rides} says={says} field={writing ? { lines, node: <WritingLine onLines={setLines} /> } : null} lift={writing && keys ? keys + bar.overKeys - pill : 0}
           seatX={seatX} seatScale={seatScale} wet={wet} covered={covered}
           onPlace={(to) => { phone.tick('tap'); go(to); }} onHome={() => go('home')} onSeat={() => { phone.tick('tap'); if (does === 'turn') her.touch(); else if (does === 'home') go('home'); else if (does === 'write') write(true); else setNames(does === 'names'); }}
           onHold={() => { if (now.open) setNames(false); else talk(); }} onEar={() => her.ear?.(now.ear === 'shut')} onPen={() => { if (rides) setOver(null); write(true); }} onEnd={her.end} />

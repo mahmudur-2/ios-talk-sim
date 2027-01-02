@@ -19,6 +19,7 @@ const fades = (ms: number) => ({ transitionProperty: 'opacity', transitionDurati
 
 export function Home() {
   const { her, now, exchange } = useHer(), g = useGlass(), { size, lay, writing, need } = g, { still } = useLook(), said = homeSays(now), talks = says(exchange);
+  const aside = writing || now.ask !== null;                               // her light is small and stands where her name does
   const busy = now.open || !g.landed || talks, quiet = busy || !said, round = useRef(0), was = useRef(quiet);
   if (was.current && !quiet) round.current += 1;                           // when her sentence comes back it arrives anew
   was.current = quiet;
@@ -34,7 +35,7 @@ export function Home() {
   const opens = (n: number) => { const id = shows?.opens?.[n]; if (id) g.open(id); else if (shows?.door) lay('door'); else if (shows?.phone) g.phone.settings(); };   // her own words lead to her thing first; what is no thing of hers is the note, and that leads to her door or to the iPhone's Settings
   return (
     <View style={StyleSheet.absoluteFill}>
-      <Animated.View pointerEvents={writing ? 'none' : 'box-none'} style={[styles.name, { top: size.top + 8 - 11, left: size.width / 2 - 110, opacity: writing ? 0 : 1 }, fades(page.quickMs)]}>
+      <Animated.View pointerEvents={aside ? 'none' : 'box-none'} accessibilityElementsHidden={aside} importantForAccessibility={aside ? 'no-hide-descendants' : 'auto'} style={[styles.name, { top: size.top + 8 - 11, left: size.width / 2 - 110, opacity: aside ? 0 : 1 }, fades(page.quickMs)]}>
         <Press testID="name" label={WORDS.name} value={homeIs(now)} onPress={() => lay(now.holds.minds?.length ? 'names' : 'about')} style={styles.nameTouch}><T as="name" numberOfLines={1}>{her.name}{wakes ? ` · ${wakes.name} ${MIND.wakes}` : mind ? <> × <T as="name" colour="ink">{mind.name}</T></> : null}</T></Press>
       </Animated.View>
       {g.caption ? <Animated.View key={g.caption} pointerEvents="none" style={[styles.middle, { top: size.top + 34 }, appear(300)]}><T as="caption">{g.caption}</T></Animated.View> : null}

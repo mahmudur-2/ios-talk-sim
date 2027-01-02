@@ -6,6 +6,8 @@ import type { Act, Held, Side } from '../contract/things.ts';
 import { page } from '../look/measures.ts';
 import { PLACES } from '../look/places.ts';
 import { ABOUT, HOME, NOTES } from '../look/words.ts';
+import { makeApproval } from '../jobs/approval.ts';
+import type { Ask } from '../jobs/approval.ts';
 import type { Outside } from '../outside/port.ts';
 import type { Given } from '../phone/port.ts';
 import { makeTalkGate } from '../shell/boot.ts';
@@ -33,6 +35,7 @@ export type Now = {
   news: boolean;                                         // it came while he was away, and he has not heard it
   late: string;                                          // it came while the app was open. Here until he has seen it (saw) and then says a word
   state: HerState; his: string; her: readonly string[]; note: string;
+  ask: Ask | null;                                       // a thing that she may not do without his yes: it waits for him
   earlier: { lines: readonly ThreadItem[]; more: boolean; loading: boolean };
   draft: string;                                         // his words that she does not have yet
   fresh: boolean;                                        // his first three days with her
@@ -66,6 +69,7 @@ export type Her = {
   saw: () => void;                                       // `late` stands before him, whole and at rest: his next word may end it now
   older: () => void;
   act: (a: Act) => void;
+  answers: (yes: boolean) => void;                       // his answer to `ask`: his slide, or his "Not now"
   keepDoor: (d: Partial<Door>) => Promise<'kept' | 'address' | 'key' | 'phone'>;
   theDoor: () => Door | null;
   wayBack: () => void;
@@ -81,6 +85,10 @@ const KEYS = Object.keys(NOTES) as (keyof typeof NOTES)[];
 export const noteOf = (words: string) => { const k = KEYS.find((n) => core[n] === words); return k ? NOTES[k] : words; };
 export const wayBackOf = (w: WayBackState): Now['wayBack'] => w.status === 'idle' ? '' : w.status === 'sending' ? 'sending' : w.status === 'ok' ? 'sent' : /going back already/.test(w.detail) ? 'none' : /refused/.test(w.detail) ? 'refused' : 'away';
 
+// two pictures of her that show the same. can, earlier and unsure are made anew each time; everything else is the same thing for as long as nothing has changed
+const like = (a: unknown, b: unknown): boolean => Object.is(a, b) || (!!a && !!b && typeof a === 'object' && typeof b === 'object' && Object.keys(a).length === Object.keys(b).length && Object.entries(a).every(([k, v]) => Object.is(v, (b as Record<string, unknown>)[k])));
+export const same = (a: Now, b: Now): boolean => (Object.keys(b) as (keyof Now)[]).every((k) => (k === 'can' || k === 'earlier' || k === 'unsure' ? like(a[k], b[k]) : Object.is(a[k], b[k])));
+
 // opens: what this build can open; what her side names is cut down to it (look/places.ts OPENS). Not given: all of it, as in the mockup
 export function makeHer(o: { name: string; opens?: readonly string[]; keeps: Keeps; connect: Connect; sound: Sound; outside: Outside; side?: Side; mute?: boolean; front?: boolean; fetch?: WayBackFetch; awayMs?: number; takesAnyway?: boolean }): Her {
   let since = o.keeps.since?.read() ?? 0;                                  // when he first had her on this phone (0: this build does not keep it)
@@ -94,9 +102,13 @@ export function makeHer(o: { name: string; opens?: readonly string[]; keeps: Kee
   const gone = () => away && view.line === 'closed', note = () => (view.note === core.N17 && opened ? '' : noteOf(view.note)) || (gone() && talk?.isVoiceOpen() && !o.takesAnyway ? HOME.away : '');   // what he says into an open talk then goes nowhere
   const now = (): Now => last ??= {
     door: doorIs, home: view.line, away: gone(), keeps: o.takesAnyway ?? false, can: (thread.abilities ?? []).filter((a) => o.opens?.includes(a) ?? true), unsure: thread.abilities || lost({ door: doorIs }) ? [] : may, open: talk?.isVoiceOpen() ?? false, ear: !o.mute ? 'none' : talk?.isMuted() ? 'shut' : 'open', thinksOn: talk?.thinksOn() ?? false,
-    news: owes && waitsToTell(thread.items), late, state: view.state, his: view.his, her: view.her, note: note(),
+    news: owes && waitsToTell(thread.items), late, state: view.state, his: view.his, her: view.her, note: note(), ask: yes.now(),
     earlier: { lines: thread.items, more: thread.more, loading: thread.loadingHistory }, draft, fresh: Date.now() - since < FRESH_MS, holds: o.side?.now() ?? NOTHING, wayBack: wayBackOf(thread.wayBack),
   };
+  const yes = makeApproval({ send: (j) => talk?.sendNeed(j) ?? false, onChange: () => tell() });
+  // Every piece of her sound and every step of her line comes through here, several a second while she speaks. The screens are told only when something they show has changed: else the whole glass
+  // is drawn anew for nothing, and her light stutters in just that moment
+  let told: Now | null = null;
   const tell = () => {
     if (view.line === 'open' && !opened) { opened = true; o.keeps.opened?.write(true); }
     if (view.line === 'open' || !front || !talk) { if (waits) clearTimeout(waits); waits = null; away = false; }
@@ -104,23 +116,25 @@ export function makeHer(o: { name: string; opens?: readonly string[]; keeps: Kee
     if (talk?.thinksOn()) owe(true);
     last = null;
     const n = now();
+    if (told && same(told, n)) { last = told; return; }
+    told = n;
     seen.forEach((f) => f(n));
   };
   const says = (text: string) => { draft = text; o.keeps.words?.write(text); };
   const owe = (on: boolean) => { if (on !== owes) { owes = on; o.keeps.owes?.write(on); } };
-  const told = () => { if (late && !stood) return; late = ''; owe(talk?.thinksOn() ?? false); };
+  const spoken = () => { if (late && !stood) return; late = ''; owe(talk?.thinksOn() ?? false); };
   const sound = coat(o.sound, { his: (l) => ears.forEach((e) => e.his(l)), hers: (v) => ears.forEach((e) => e.hers(v)) });
   const unSide = o.side?.watch(tell);
 
   function opens(d: Door) {
-    talk?.close();
+    talk?.close(); yes.close();
     door = d; doorIs = 'kept'; view = core.FIRST_VIEW; thread = FIRST_THREAD; talk = null;
     talk = core.makeTalk({
       door: d, connect: o.connect, sound, outside: o.outside, front, fetch: o.fetch,
       show: (v) => { view = v; tell(); },
-      onHeard: told,                                                       // he has said a word to her: she has told him
+      onHeard: spoken,                                                     // he has said a word to her: she has told him
       onThread: (t) => { thread = t; tell(); },
-      onNeed: (e) => { if (e.type === 'late') { late = late && !stood ? `${late}\n${e.text}` : e.text; stood = false; owe(true); tell(); } },
+      onNeed: (e) => { yes.receive(e); if (e.type === 'late') { late = late && !stood ? `${late}\n${e.text}` : e.text; stood = false; owe(true); tell(); } },
       onRestoreText: (text) => { says(draft.trim() ? `${text}\n${draft}` : text); tell(); },          // before what he has begun to write since: neither is lost
     });
     gate.attach(talk);
@@ -144,6 +158,7 @@ export function makeHer(o: { name: string; opens?: readonly string[]; keeps: Kee
     saw: () => { if (!late || stood || !front) return; stood = true; owe(talk?.thinksOn() ?? false); tell(); },
     older: () => { talk?.loadEarlier(); },
     act: (a) => o.side?.act({ ...a, n: ++acts }),
+    answers: (on) => { if (on) yes.yes(); else yes.no(); },
     keepDoor: async (typed) => {
       const d = tidyDoor({ ...typed, ...(door?.push ? { push: true } : {}) });
       if (!addressOk(d.address)) return 'address';
@@ -156,7 +171,7 @@ export function makeHer(o: { name: string; opens?: readonly string[]; keeps: Kee
     theDoor: () => door,
     wayBack: () => { void talk?.wayBack(); },
     front: (on) => { front = on; talk?.front(on); tell(); },
-    close: () => { seen.clear(); talk?.close(); talk = null; if (waits) clearTimeout(waits); clearTimeout(breath); unSide?.(); },
+    close: () => { seen.clear(); yes.close(); talk?.close(); talk = null; if (waits) clearTimeout(waits); clearTimeout(breath); unSide?.(); },
   };
 }
 export const DOOR_WORDS = { address: ABOUT.wrongAddress, key: ABOUT.missingKey, phone: ABOUT.notKept } as const;

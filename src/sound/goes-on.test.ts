@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Clock, Piece } from '../talk/talk-line.ts';
-import { BACK_MS, NEAR_MS, STUCK_MS, goingBack, makePhoneSound } from './phone.ts';
+import { BACK_MS, HOLES, NEAR_MS, STUCK_MS, goingBack, makePhoneSound } from './phone.ts';
 import type { Native, NativeEvents } from './phone.ts';
 import type { SoundEvent } from './port.ts';
 import { AGAIN_MS, AWAY_MS, SETTLE_MS, TRIES } from './roads.ts';
@@ -188,4 +188,28 @@ test('where she begins again: the quietest spot before the place; the start, whe
   assert.equal(at, 0);
   const all = Int16Array.from({ length: 3 * PIECE }, (_, i) => 1_000 + i), loud = [0, 1, 2].map((n) => ({ ...pieces[0]!, seq: n + 1, pcm: all.slice(n * PIECE, (n + 1) * PIECE).buffer }));
   assert.equal(from(loud.slice(0, 2), loud[2]!, 200)[0], 1_000, 'no pause at all: still whole words of it, from 0.6 s before at most 1.2 s');
+});
+
+test('a piece that comes too late in her sentence leaves one hole, and not one in each answer: from then on she begins that much later, sooner where enough of her is here, and after some good answers sooner again', async () => {
+  const p = phone(); p.sound.roads?.({ earbuds: 'call', speaker: 'call' }); assert.ok((await p.sound.open(true)).ok);
+  let turn = 100;
+  // her answer in pieces of 0.2 s that come at these ms: when she begins, and each silence in the middle of it
+  const says = async (...at: number[]) => {
+    const from = p.now(), old = p.heard.length; turn++;
+    for (const [i, ms] of at.entries()) { await p.pass(from + ms - p.now()); p.sound.play({ ...pieces[i]!, turn }); }
+    await p.pass(1_500);
+    const heard = p.heard.slice(old).map((h) => h.at - from - 20);
+    assert.equal(heard.length, at.length * PIECE, 'all of it was heard');
+    return [heard[0], ...heard.slice(1).flatMap((t, i) => (t - heard[i]! > 20 ? [t - heard[i]! - 20] : []))];
+  };
+  assert.deepEqual(await says(0, 100, 300), [0], 'on a good line she begins at once');
+  assert.deepEqual(await says(0, 300), [0, 100], 'the hole: 0.1 s');
+  assert.deepEqual(await says(0, 300), [100 + HOLES.more], 'and the next time there is none');
+  assert.deepEqual(await says(0, 60), [60], 'she waits for her sound, not for the clock');
+  for (let n = 3; n < HOLES.clean; n++) await says(0, 300);
+  assert.deepEqual(await says(0, 200), [(100 + HOLES.more) / 2 + 10], 'the half of it, on the next 20 ms of this phone');
+  await says(0, 900); assert.deepEqual(await says(0, 900), [HOLES.most, 900 - 200 - HOLES.most], 'never longer than that');
+  // he stops her, or the sound moves, while she waits: nothing of her sounds, or all of it
+  const old = p.heard.length; p.sound.play({ ...pieces[0]!, turn: 900 }); p.sound.halt(); await p.pass(1_000); assert.equal(p.heard.length, old);
+  p.sound.play({ ...pieces[0]!, turn: 901 }); p.dies(); await p.pass(3_000); assert.equal(p.heard.length, old + PIECE);
 });

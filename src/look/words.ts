@@ -103,6 +103,15 @@ export const NOTES = {
   N19: 'The line to home dropped. Send it again.',
 } as const;
 
+// A thing of hers that waits for his yes (glass/Ask.tsx). What it is she says herself; these are the app's
+export const ASK = {
+  slide: 'Slide to say yes', no: 'Not now', away: 'I can’t reach home. Slide again in a moment.',
+  why: {
+    late: 'That waited too long, so I left it. Ask me for it again.', used: 'That is answered already.',
+    changed: 'It has changed since, so I left it. Ask me for it again.', unknown: 'I don’t have that one any more. Ask me for it again.',
+  },
+} as const;
+
 // Her card on the lock screen. One line at a time; none names a thing, because the phone is locked
 export const CARD = {
   hands: 'One thing is in my hands.', ready: 'One thing is ready.', one: 'One thing waits for you.', two: 'Two things wait for you.',

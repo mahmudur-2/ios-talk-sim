@@ -207,9 +207,9 @@ test('her seat in the bar: in an open talk the four names come for one touch, an
 test('an open talk shows itself and its End on every page: over her own pages the bar stays, she sits in it, and a touch on her there is his turn, whatever the four names did before', () => {
   // before: the bar stepped aside for these pages also in a talk, and she heard him for minutes under a page that did not say so
   const all: readonly Over[] = [null, 'earlier', 'holds', 'names', 'answer', 'about', 'door', 'about-door', 'stand', { thing: 'harbor' }];
-  assert.deepEqual(all.filter((o) => carried(o, true)), ['answer', 'about', 'door', 'about-door']);
+  assert.deepEqual(all.filter((o) => carried(o, true)), ['answer', 'about', 'door', 'about-door', { thing: 'harbor' }], 'and for a thing that is open: until Jan 2 she heard him over it with no End in sight');
   assert.deepEqual(all.filter((o) => carried(o, false)), [], 'without a talk the bar is not there, and her small light over the page is the way back');
-  for (const over of ['answer', 'about'] as const) for (const at of ['home', 'make'] as const) for (const names of [false, true]) assert.equal(seatDoes(true, names, at, over), 'turn');
+  for (const over of ['answer', 'about', { thing: 'harbor' }] as const) for (const at of ['home', 'make'] as const) for (const names of [false, true]) assert.equal(seatDoes(true, names, at, over), 'turn');
   assert.equal(seatDoes(false, false, 'make', 'answer'), 'home', 'nobody can touch it there: it stands below the edge');
 });
 

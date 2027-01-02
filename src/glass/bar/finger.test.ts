@@ -5,22 +5,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
-import path from 'node:path';
 import { bar } from '../../look/measures.ts';
 import { makeFinger } from './finger.ts';
 import type { Acts } from './finger.ts';
+import { finger as event, Pressability } from './stage.ts';
 
-type Rule = { configure: (c: object) => void; getEventHandlers: () => { onResponderGrant: (e: object) => void; onResponderMove: (e: object) => void; onResponderRelease: (e: object) => void; onResponderTerminate: (e: object) => void } };
-const Pressability = (() => {
-  const need = createRequire(import.meta.url), file = need.resolve('react-native/Libraries/Pressability/Pressability.js'), m = { exports: {} as { default: new (c: object) => Rule } }, one = (d: object) => ({ __esModule: true, default: d });
-  const stands: [RegExp, unknown][] = [[/SoundManager/, one({ playTouchSound() {} })], [/UIManager/, one({ measure() {} })], [/Platform$/, one({ OS: 'ios', isTV: false })], [/HoverState/, { isHoverEnabled: () => false }], [/PerformanceEventEmitter/, one({ emitEvent() {} })],
-    [/FeatureFlags/, new Proxy({}, { get: () => () => false })], [/Rect$/, { normalizeRect: (x: unknown) => x }], [/^invariant$/, (ok: unknown, t: string) => { if (!ok) throw new Error(t); }]];
-  const { code } = need('@babel/core').transformFileSync(file, { presets: [need.resolve('@react-native/babel-preset')], babelrc: false, configFile: false });
-  new Function('require', 'module', 'exports', '__DEV__', code)((id: string) => stands.find(([like]) => like.test(id))?.[1] ?? need(id.startsWith('.') ? path.join(path.dirname(file), id) : id), m, m.exports, false);
-  return m.exports.default;
-})();
-const event = (timestamp = Date.now(), up = 0) => ({ persist() {}, currentTarget: { measure: (f: (...n: number[]) => void) => f(0, 0, 60, 60, 160, 760) }, nativeEvent: { pageX: 190, pageY: 790 - up, timestamp, touches: [{ pageX: 190, pageY: 790 - up }], changedTouches: [{ pageX: 190, pageY: 790 - up }] } });
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 // one area of the bar, as Bar.tsx gives it to Pressable; acts is read anew after each thing he does, as a render does
 function area(finger: ReturnType<typeof makeFinger>, acts: () => Acts) {
@@ -72,12 +61,6 @@ test('the sign that lies under the finger when a hold ends is not touched by it 
   finger.begins(); seat.onPressIn(); finger.drags(); seat.onLongPress?.(); seat.onPress();
   finger.begins(); seat.onPressIn(); seat.onPress();
   assert.deepEqual(did, ['hold', 'pen', 'seat']);
-});
-
-test('the end of a press on a place is asked on the thread that draws: what the app wrote there a moment ago reads as the old value here, and the drop would stay under a finger that is gone', () => {
-  const ends = fs.readFileSync('src/glass/bar/Bar.tsx', 'utf8').match(/const onTabPressOut = [\s\S]*?\n  \}, \[/)?.[0] ?? '', there = /runOnUI\(\(\) => \{ 'worklet'; if \(mode\.value === 3\) \{ mode\.value = 0; swellTarget\.value = 0; \} \}\)\(\);/;
-  assert.match(ends, there);
-  assert.doesNotMatch(ends.replace(there, ''), /mode\.value ===|swellTarget/);
 });
 
 test('every area of the bar takes its press from that rule', () => {
