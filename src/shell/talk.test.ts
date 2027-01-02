@@ -53,11 +53,11 @@ function fakeSound() {
   return { sound, did, plays, emit: (e: SoundEvent) => on?.(e), opens: (r: Opened) => { opened = r; }, hold: (g: Promise<Opened> | null) => { gate = g; } };
 }
 
-type Sock = LineSocket & { sent: ToHer[]; bins: ArrayBuffer[]; closed: boolean; up: boolean };
+type Sock = LineSocket & { sent: ToHer[]; bins: ArrayBuffer[]; closed: boolean; up: boolean; locked: boolean };
 function rig(o: { pressed?: boolean; front?: boolean; restore?: (text: string) => void; down?: boolean; thread?: (texts: string[]) => void; now?: () => number } = {}) {
   const { clock, tick } = fakeClock(), snd = fakeSound(), sockets: Sock[] = [], views: View[] = [];
-  const connect: Connect = () => {
-    const s: Sock = { binaryType: '', onopen: null, onmessage: null, onerror: null, onclose: null, sent: [], bins: [], closed: false, up: false,
+  const connect: Connect = (_url, _protocols, headers) => {
+    const s: Sock = { binaryType: '', onopen: null, onmessage: null, onerror: null, onclose: null, sent: [], bins: [], closed: false, up: false, locked: headers['ae-locked'] === '1',
       send(d: string | ArrayBuffer) { if (typeof d === 'string') s.sent.push(JSON.parse(d)); else s.bins.push(d); },
       close() { s.closed = true; s.onclose?.(); } };
     sockets.push(s);
@@ -1505,13 +1505,15 @@ test('F1 cold-start against step-mode door stub (makeTalkGate + shareSound + mak
 const HELLO = { type: 'hello', abilities: ['talk', 'history', 'named'] }, lines = (r: Rig) => r.sent().filter((j) => !('before' in j)).map((j) => j.type as string).filter((t) => t === 'history' || t === 'unlocked'), asks = (r: Rig) => lines(r).filter((t) => t === 'history').length;   // with `before` it is the question whether the line lives
 const start = (r: Rig) => r.sent().filter((j) => j.type === 'start').at(-1) as { named?: boolean; locked?: boolean } | undefined;
 
-test('called by her name behind a locked screen: the talk opens there, its start says so, and his thread is asked for only when the phone is unlocked', async () => {
+test('called by her name behind a locked screen: the talk opens there on a line of its own, both say so, and his thread is asked for only when the phone is unlocked', async () => {
   const r = rig({ front: false }); r.her(HELLO);
   assert.equal(asks(r), 1);
-  r.m.called({ locked: true }); await flush(); await flush();
+  r.m.called({ locked: true });
+  assert.deepEqual(r.sockets.map((s) => [s.closed, s.locked]), [[true, false], [false, true]], 'never the line from before');
+  r.up(); r.her(HELLO); await flush(); await flush();
   assert.deepEqual([r.snd.did.includes('open'), start(r)?.named, start(r)?.locked], [true, true, true]);
   r.drop(); r.tick(600); r.up(); r.her(HELLO);
-  assert.equal(asks(r), 1, 'the line came back: nothing of his thread comes onto a locked phone');
+  assert.deepEqual([asks(r), r.last().locked], [1, true], 'the line came back: nothing of his thread comes onto a locked phone');
   r.m.unlocked(); r.m.front(true);
   assert.equal(asks(r), 2);
   assert.deepEqual(lines(r), ['history', 'unlocked', 'history'], 'her side hears it first, and once');
@@ -1519,9 +1521,18 @@ test('called by her name behind a locked screen: the talk opens there, its start
   assert.deepEqual([start(r)?.named, start(r)?.locked], [true, false], 'from then on it is his own talk');
 });
 
+test('he unlocks the phone when that talk is over, or while its line still opens: her side hears it all the same, for without it his thread would never come', async () => {
+  const r = rig({ front: false }); r.her(HELLO);
+  r.m.called({ locked: true }); r.up(); r.her(HELLO); await flush(); await flush(); r.listen(); r.her({ type: 'heard', text: 'Hey Mira, what time is it?' }); r.her({ type: 'done' }); r.m.end();
+  assert.deepEqual(lines(r), ['history']); r.m.unlocked(); r.m.unlocked(); assert.deepEqual(lines(r), ['history', 'unlocked', 'history']);
+  r.m.called({ locked: true }); assert.deepEqual([r.sockets.length, r.last().locked], [3, true], 'each such talk has its own');
+  r.m.unlocked(); r.up(); r.her(HELLO); assert.deepEqual(lines(r).slice(3), ['unlocked', 'history'], 'it was asked for as the line of a locked phone');
+  r.drop(); r.tick(600); r.up(); r.her(HELLO); assert.deepEqual([r.last().locked, lines(r).slice(5)], [false, ['history']], 'from then on it is his own');
+});
+
 test('what the phone took for her name has to be there in the words that her own ear wrote down; else it is over before she says a word', async () => {
   const r = rig({ front: false }); r.her(HELLO);
-  r.m.called({ locked: true }); await flush(); await flush(); r.listen();
+  r.m.called({ locked: true }); r.up(); r.her(HELLO); await flush(); await flush(); r.listen();
   r.her({ type: 'heard', text: 'So I told him about it.' });
   assert.deepEqual([r.view().state, r.view().note, r.snd.did.at(-1)], ['idle', '', 'close']);
   const ok = rig({ front: false }); ok.her(HELLO);
@@ -1534,7 +1545,7 @@ test('what the phone took for her name has to be there in the words that her own
 
 test('the press that leaves the phone locked: she listens, nobody asks for her name, and the next press ends the talk', async () => {
   const r = rig({ front: false }); r.her(HELLO);
-  r.press({ locked: true, sure: true }); await flush(); await flush(); r.listen();
+  r.press({ locked: true, sure: true }); r.up(); r.her(HELLO); await flush(); await flush(); r.listen();
   assert.deepEqual([start(r)?.named, start(r)?.locked], [true, true]);
   r.her({ type: 'heard', text: 'what time is it' });
   assert.equal(r.snd.did.includes('close'), false);

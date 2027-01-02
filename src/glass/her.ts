@@ -157,7 +157,7 @@ export function makeHer(o: { name: string; opens?: readonly string[]; keeps: Kee
   const later = o.ringer ? makeLater(o.ringer, (j) => { talk?.sendNeed(j); const is = j.type === 'reminders' ? j.loud?.join(' ') ?? '' : alarms; if (is !== alarms) { alarms = is; reminds = marked(reminds); tell(); } }) : null;
   // Every piece of her sound and every step of her line comes through here, several a second while she speaks. The screens are told only when something they show has changed: else the whole glass
   // is drawn anew for nothing, and her light stutters in just that moment
-  let told: Now | null = null;
+  let told: Now | null = null, heard = false;
   const tell = () => {
     if (view.line === 'open' && !opened) { opened = true; o.keeps.opened?.write(true); }
     if (view.line === 'open' || !front || !talk) { if (waits) clearTimeout(waits); waits = null; away = false; }
@@ -165,7 +165,8 @@ export function makeHer(o: { name: string; opens?: readonly string[]; keeps: Kee
     if (talk?.thinksOn()) owe(true);
     last = null;
     const n = now();
-    if (n.open !== told?.open || n.home !== told?.home) later?.talks(n.open, n.home === 'open');
+    const hears = n.home === 'open' && !talk?.isLocked();                          // she can say by herself what comes due
+    if (n.open !== told?.open || hears !== heard) later?.talks(n.open, heard = hears);
     lock?.is({ open: n.open, speaks: n.state === 'speaking', shut: n.ear === 'shut', front });
     if (told && same(told, n)) { last = told; return; }
     told = n;
@@ -219,7 +220,7 @@ export function makeHer(o: { name: string; opens?: readonly string[]; keeps: Kee
       show: (v) => { view = v; tell(); },
       onHeard: spoken,                                                     // he has said a word to her: she has told him
       onThread: (t) => { const hello = t.abilities !== thread.abilities; thread = t; if (hello && t.abilities) { o.hark?.offered(can().includes('named')); o.outside.heeds?.(can().includes('named')); } tell(); if (hello && can().includes(BRAIN)) void brain.look(); if (hello && t.abilities && !t.abilities.includes('reminders')) { later?.none(); if (reminds.length) { reminds = []; tell(); } } },
-      onNeed: (e) => { yes.receive(e); held?.receive(e); if (e.type === 'reminders') { later?.has(e.all); reminds = marked(e.all); tell(); } if (e.type === 'late') { late = late && !stood ? `${late}\n${e.text}` : e.text; stood = false; owe(true); tell(); } },
+      onNeed: (e) => { yes.receive(e); held?.receive(e); if (e.type === 'reminders') { later?.has(e.all, e.adds); reminds = marked(e.adds ? [...reminds.filter((r) => !e.all.some((x) => x.id === r.id)), ...e.all].sort((a, b) => a.at - b.at) : e.all); tell(); } if (e.type === 'late') { late = late && !stood ? `${late}\n${e.text}` : e.text; stood = false; owe(true); tell(); } },
       onRestoreText: (text) => { says(draft.trim() ? `${text}\n${draft}` : text); tell(); },          // before what he has begun to write since: neither is lost
     });
     gate.attach(talk);
@@ -228,7 +229,7 @@ export function makeHer(o: { name: string; opens?: readonly string[]; keeps: Kee
   // no way to her: a press from outside is taken and forgotten, and so is each one until a talk listens. Kept, it would open her ear in the moment he gives her door
   const without = (is: 'none' | 'unread') => { doorIs = is; o.outside.listen(() => {}); o.outside.take(); tell(); };
   o.hark?.watch(() => tell());
-  o.hark?.calls((by) => { ofIt = null; talk?.called(by); tell(); }, () => talk?.unlocked());
+  o.hark?.calls((by) => { ofIt = null; talk?.called(by); tell(); }, () => { talk?.unlocked(); tell(); });
   o.keeps.door.read().then((d) => { gate.doorResolved(!!d); if (d) opens(d); else without('none'); }, () => { gate.doorResolved(false); without('unread'); });
 
   return {

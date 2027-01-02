@@ -9,6 +9,7 @@
 // iPhone's question comes at once, for in this second he has the phone in his hand; and it rings at its minute also while they talk, and she leaves it to the phone (what the answer names in `loud`).
 // Where he lets this app set none it is a notice like the others and not named there: then she must not say "I'll wake you". As long as he has not answered the question, it is not named at all.
 // What he lets this phone do stands in every answer (may), also in one to an empty list: so she knows it before he asks her whether it will ring.
+// On a locked phone her side sends no list of his, only the one that somebody has just set there (adds): it rings like the others, and those stay as they are.
 import type { Asked, NeedToHer, Ring } from '../talk/needs.ts';
 import { realClock } from '../talk/talk-line.ts';
 import type { Clock } from '../talk/talk-line.ts';
@@ -19,11 +20,11 @@ export type NativeLater = {
   own(): Promise<{ device: string; may: boolean; asks?: boolean; waiting: string[]; shown: string[]; turn?: number; alarms?: Asked }>;      // may: he has let this app give notices, so no question comes; asks: iOS has not asked him yet; alarms: the same for alarms
 };
 export const LINES = 4;                                                       // her sentences for a locked phone: her-1.wav and so on, laid into the app where it is signed
-export type Later = { has: (all: readonly Ring[]) => void; none: () => void; talks: (open: boolean, hears: boolean) => void };       // hears: her line stands, so that she can say one herself
+export type Later = { has: (all: readonly Ring[], adds?: boolean) => void; none: () => void; talks: (open: boolean, hears: boolean) => void };       // hears: her line stands, so that she can say one herself
 const SAYS_MS = 60_000, LONG_MS = 12 * 3_600_000, SOON_MS = 3_000;           // so long before its minute her own word takes over; no talk lasts longer than that; one that she did not get to say: a list without it may still be on its way
 
 export function makeLater(native: NativeLater, send: (j: NeedToHer) => void, clock: Clock = realClock, now: () => number = Date.now): Later {
-  let all: readonly Ring[] | null = null, next = false, talk = false, hers = false, began = Infinity, works = false, offs: (() => void)[] = [], rang = () => {};
+  let all: readonly Ring[] | null = null, whole = false, next = false, talk = false, hers = false, began = Infinity, works = false, offs: (() => void)[] = [], rang = () => {};
   const late = new Set<string>();                                            // what rang after its hour, by id and hour: once, also where he lets nothing of it show
   let alarms: readonly string[] = [], asks = false;                          // those that ring as an alarm; the iPhone's question about alarms stands on his screen
   // her word takes over from the notices whose minute comes while they talk, never from an alarm
@@ -36,7 +37,7 @@ export function makeLater(native: NativeLater, send: (j: NeedToHer) => void, clo
       const list = all, rung = new Set<string>(), loud: string[] = [], sets: { r: Ring; at: number; alarm: boolean }[] = [], has: { device?: string; shown?: string[]; may?: { rings: Asked; loud: Asked } } = {}; let soon = Infinity;
       next = false;
       try {
-        const own = await native.own(), gone = own.waiting.filter((id) => !list.some((r) => r.id === id));
+        const own = await native.own(), gone = whole ? own.waiting.filter((id) => !list.some((r) => r.id === id)) : [];      // whole: the list names all of them
         Object.assign(has, { device: own.device, shown: own.shown.filter((id) => !list.some((r) => r.id === id && r.at > now())) });      // one that has rung and has a new hour is ahead of him again
         if (gone.length) native.never(gone);
         for (const r of list) {
@@ -68,9 +69,9 @@ export function makeLater(native: NativeLater, send: (j: NeedToHer) => void, clo
   }
   const again = () => { next = all !== null; void goes(); };
   return {
-    has: (list) => { all = list; says(); again(); },
+    has: (list, adds = false) => { all = adds ? [...(all ?? []).filter((r) => !list.some((x) => x.id === r.id)), ...list] : list; whole ||= !adds; says(); again(); },
     // her server does not ring this way, or not any more: what was set is taken away, for nobody would move it or call it off
-    none: () => { all = null; says(); rang(); void native.own().then((own) => { if (own.waiting.length && !all) native.never(own.waiting); }, () => {}); },
+    none: () => { all = null; whole = false; says(); rang(); void native.own().then((own) => { if (own.waiting.length && !all) native.never(own.waiting); }, () => {}); },
     talks: (open, hears) => {
       const was = hers, over = talk && !open;
       talk = open; hers = open && hears;

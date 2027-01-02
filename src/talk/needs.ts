@@ -22,7 +22,7 @@ export type NeedToHer =
   | { type: 'act'; n: number; on: string; does: string; with?: string }                    // his touch on a thing she holds; the same act with the same n counts once
   | { type: 'history'; before?: string; limit: number }                                    // 12
   | { type: 'dropped'; id: string }                                                        // 13: the phone has dropped what the wipe named
-  | { type: 'unlocked' }                                                                   // he has unlocked the phone on which this talk began by her name, or by a press that left it locked: from here on it is his own
+  | { type: 'unlocked' }                                                                   // he has unlocked the phone on which a talk began by her name, or by a press that left it locked: from here on this line is his own
   | { type: 'reminders'; rings: string[]; loud?: string[]; device?: string; shown?: string[]; may?: { rings: Asked; loud: Asked } };       // these his phone rings by itself (loud: as an alarm, through silent mode), and these it has shown him in the last day; may: what he lets it do (push/later.ts)
 
 // her -> phone
@@ -34,7 +34,7 @@ export type NeedFromHer =
   | { type: 'history'; lines: HistoryLine[]; more: boolean }                               // 12: oldest first
   | { type: 'wipe'; id: string; lines: string[] | 'all' }                                  // 13
   | { type: 'job'; id: string; key?: string; status: JobStatus; lineId?: string; summary: string; at?: number }    // 15: job result back to the phone
-  | { type: 'reminders'; all: Ring[] }                                                     // all that are ahead, the next one first, and for ten minutes more each whose hour has come and that he does not know of yet; always the whole list
+  | { type: 'reminders'; all: Ring[]; adds?: true }                                        // all that are ahead, the next one first, and for ten minutes more each whose hour has come and that he does not know of yet; always the whole list. adds: only what was set just now on a locked phone; it comes to those that the phone has
   | { type: 'holds'; things: unknown[] };                                                  // what she holds, all of it, the newest first (shell/held.ts reads each one)
 
 const WHYS: readonly Why[] = ['changed', 'used', 'late', 'unknown'];
@@ -76,7 +76,7 @@ export function parseNeed(data: string): NeedFromHer | null {
     case 'reminders': {
       if (!Array.isArray(j.all)) return null;
       const all = j.all.flatMap((r: unknown): Ring[] => (isObj(r) && isNonEmpty(r.id) && isFiniteNum(r.at) && typeof r.title === 'string' && isNonEmpty(r.body) ? [{ id: r.id, at: r.at, title: r.title, body: r.body, ...(r.loud === true && { loud: true as const }) }] : []));
-      return { type: 'reminders', all: all.slice(0, 30) };                                   // an iPhone keeps 64 notices of an app and drops the rest
+      return { type: 'reminders', all: all.slice(0, 30), ...(j.adds === true && { adds: true as const }) };      // an iPhone keeps 64 notices of an app and drops the rest
     }
     case 'record': {
       if (!isNonEmpty(j.id) || typeof j.held !== 'boolean') return null;

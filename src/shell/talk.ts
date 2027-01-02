@@ -355,13 +355,14 @@ export function makeTalk(o: {
     settle();
   }
 
-  let named: Called | null = null, sure = true, owes = false;   // named: the phone heard her name and began this talk; sure: her ear at home wrote it down too; owes: his thread was not asked for yet
+  let named: Called | null = null, sure = true, owes = false, held = false;   // named: the phone heard her name and began this talk; sure: her ear at home wrote it down too; owes: his thread was not asked for yet; held: her side keeps back what is his on this line, until it hears that he has unlocked the phone
   async function open(by: Called | null = null) {   // T1
     if (!front && !by) { kept = now(); return; }   // T10: a talk never opens while the app is not in front; the press acts when it is (PRESS_MS)
     if (o.canTalk && !o.canTalk()) { note = 'Finish or cancel the voice note before starting a talk.'; draw(); return; }
     retry?.(); retry = undefined;
     restorePending();
     named = by; sure = !by || by.sure === true;
+    if (by?.locked) line.anew(); else frees();                // on a locked phone each talk has a line of its own, and nothing of his goes out on it
     talk = 'opening'; note = '';
     draw();
     if (opening) return;                   // Talk, End, Talk: the sound still opens for the first press, and this one takes it
@@ -445,11 +446,14 @@ export function makeTalk(o: {
     historySync = loadingHistory ? 'latest' : 'none';
     drawThread();
   }
-  const isHis = () => { const was = named?.locked; if (named) named = { locked: false }; if (was) line.need({ type: 'unlocked' }); if (owes) asksThread(); };   // her side keeps back what is his until this line comes
+  // he has unlocked the phone: from here on it is his own. Her side hears it on each line that began locked, also when that talk is over by then, or when the line opens only now
+  const isHis = () => { if (named) named = { locked: false }; frees(); if (owes) asksThread(); };
+  const frees = () => { if (held && !named?.locked && line.need({ type: 'unlocked' })) held = false; };
 
   function handleNeed(e: NeedFromHer) {
     if (e.type === 'hello') {
       abilities = [...e.abilities];
+      frees();
       asksThread();
     } else if (e.type === 'history') {
       const isLatest = historySync === 'latest';
@@ -534,7 +538,7 @@ export function makeTalk(o: {
     const look = () => { gap = clock(GAP_MS, () => { if (talk === 'on' && !playing.length && !gone) { note = N7; settle(); } else look(); }); };
     if (away) look(); else if (note === N7) { note = gone ? N13 : failed; settle(); }
   };
-  const line = makeTalkLine({ ...o.door, connect: steady(o.connect, { clock, now, tells: wired }), away: () => noWire, clock, on: (e) => {
+  const line = makeTalkLine({ ...o.door, connect: steady(o.connect, { clock, now, tells: wired }), away: () => noWire, locked: () => named?.locked === true, clock, on: (e) => {
     if (e.type === 'hello' || e.type === 'ask' || e.type === 'record' || e.type === 'late' || e.type === 'history' || e.type === 'wipe' || e.type === 'job' || e.type === 'holds' || e.type === 'reminders') {
       handleNeed(e);
       if (e.type === 'wipe') settle();
@@ -556,7 +560,7 @@ export function makeTalk(o: {
     }
     else if (e.type === 'open') {
       screen = step(screen, e);
-      shutOut = null; doorNote = '';
+      shutOut = null; doorNote = ''; held = e.locked === true;
       if (note === N16 || note === N17 || note === N18 || (note === N7 && rests())) note = '';   // N7: else her next listening takes it away
     }
     else if (e.type === 'closed') {   // T11 b: nothing of the cut turn is reported (the core); the start goes out again when it opens
@@ -564,7 +568,7 @@ export function makeTalk(o: {
       const was = mine(), back = was && unheard !== null;
       if (back) gives(unheard!);                        // it may not have reached her: his text goes back to the field
       unheard = null;
-      turn = 'none';
+      turn = 'none'; held = false;
       items = items.map((item) => (item.pending ? { ...item, pending: false } : item));   // the turn is cut: her history has the whole of it
       turnHisId = null;
       turnHerId = null;
@@ -756,6 +760,7 @@ export function makeTalk(o: {
     // send a needs-protocol frame (e.g., yes/no/history/dropped) over the same /companion/voice line
     sendNeed: (j: NeedToHer) => line.need(j),
     isVoiceOpen: () => talk !== 'off',
+    isLocked: () => talk !== 'off' && named?.locked === true,      // she says nothing by herself there
     // her ear: shut, nothing of his is sent and nothing of his is waited for, until it opens again
     mute(on: boolean) { if (talk === 'on' && on !== muted) hears(!on); },
     isMuted: () => muted,
