@@ -18,9 +18,7 @@ appId: com.example.appspike
     clearKeychain: false
 
 # a. He talks, and she notes it. The iPhone has never asked him about notices: its question does not come into the talk.
-- tapOn:
-    id: "light"
-    waitToSettleTimeoutMs: 500
+- runFlow: parts/light.yml
 - assertVisible:
     id: "light"
     text: "She listens"

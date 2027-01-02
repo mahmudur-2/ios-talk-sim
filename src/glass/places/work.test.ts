@@ -25,14 +25,19 @@ test('Think: what she is on, what is ahead, what she found out. An hour that has
   assert.deepEqual(thoughtOf([], [], now), { on: [], ahead: [], found: [] });
 });
 
-test('what she draws is new once: not what she held at the first look, not a page that lives in Make, and not while she is still at it', () => {
-  const look = (things: readonly unknown[], knew: readonly string[] | null) => drawnOf(thingsOf(things), knew), first = look([DRAWING, ...THINGS], null);
-  assert.deepEqual([first.fresh, first.knows], [undefined, ['S1']], 'she held it before he could ask');
-  const none = look(THINGS, null), now = look([DRAWING, ...THINGS], none.knows);
-  assert.deepEqual([none.knows, now.fresh, now.all], [[], 'S1', ['S1']]);
-  assert.equal(look([DRAWING, ...THINGS], now.knows).fresh, undefined, 'her next list has it too');
-  assert.equal(look([{ ...DRAWING, stands: 'now' }, ...THINGS], none.knows).fresh, undefined);
-  assert.equal(look([{ ...DRAWING, id: 'S2' }, DRAWING], now.knows).fresh, 'S2');
+test('what she draws is new once, and only what she drew since this talk began: nothing old that comes with a new line, or slides into her list', () => {
+  const T0 = 1_800_000_000_000, drew = (id: string, at?: number, more: object = {}) => ({ ...DRAWING, id, ...(at ? { at } : {}), ...more }), look = (things: readonly unknown[], knew: readonly string[] = [], since = T0) => drawnOf(thingsOf([...things, ...THINGS]), knew, since).fresh;
+  assert.equal(look([drew('S1', T0 + 9_000)]), 'S1');
+  assert.deepEqual(drawnOf(thingsOf([drew('S1', T0 + 9_000), ...THINGS]), ['S0'], T0).knows, ['S0', 'S1']);
+  assert.equal(look([drew('S1', T0 + 9_000)], ['S1']), undefined, 'her next list has it too');
+  assert.equal(look([drew('S1', T0 - 3_600_000)]), undefined, 'an hour old: it came with the line');
+  assert.equal(look([drew('S1', T0 - 4_000)]), 'S1', 'he asked, and pressed again');
+  assert.equal(look([drew('S1', T0 + 9_000)], [], 0), undefined, 'no talk is open');
+  assert.equal(look([drew('S1')]), undefined, 'her side does not say when');
+  assert.equal(look([drew('S1', T0 + 9_000, { stands: 'now' })]), undefined, 'she is still at it');
+  assert.equal(look([drew('S1', T0 + 9_000, { kind: 'plain', body: { text: 'How a kiln cools' }, picture: undefined })]), 'S1', 'its picture did not work out: its page is there');
+  assert.equal(look([drew('S1', T0 + 9_000, { kind: 'answer', body: { text: 'Kiln 3, cone 10', copies: true }, picture: undefined, open: undefined })]), 'S1', 'a text that he asked for, to copy it');
+  assert.equal(look([drew('S2', T0 + 20_000), drew('S1', T0 + 9_000)], ['S1']), 'S2');
 });
 
 test('under a name stands one sentence: the last step, the words that changed, why it did not work, that he took it back, or hers; never the name again', () => {

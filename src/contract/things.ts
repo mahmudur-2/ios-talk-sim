@@ -61,6 +61,7 @@ type Base = {
   line: string;                                          // her sentence for it in a list, as it is now
   came: { how: 'said' | 'wrote' | 'shared' | 'showed'; when: string; words: string; picture?: string; entry?: string };   // entry: the id of his line in the talk
   title: string;
+  at?: number;                                           // when it was done, ms since 1970: only of what he asked to see in a talk: it opens by itself (places/work.ts drawnOf)
   picture?: string;                                      // the thing itself, small
   open?: { file: string; what: 'page' | 'file' };        // ... and whole: a page that fills the screen (glass/kinds/Itself.tsx), or another file
   called?: string;                                       // its name on a shelf, where the title alone (it may be her answer) would say too little

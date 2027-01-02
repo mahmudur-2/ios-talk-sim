@@ -66,7 +66,7 @@ function thingOf(v: unknown): Thing | null {
     id, stands: asks && stands === 'ready' ? 'yes' : stands, title, line,            // her side says that it is ready; on the glass what waits for his yes has a word of its own, and with it her signal
     lives: one(x.lives, ['think', 'see', 'make', 'teach'] as const) ?? null, tint: five(x.tint) ?? 1, ...maybe('string', five(x.string)), ...maybe('project', text(x.project)),
     came: { how: one(came?.how, ['said', 'wrote', 'shared', 'showed'] as const) ?? 'said', when: text(came?.when) ?? '', words: text(came?.words) ?? '' },
-    ...maybe('picture', named(id, x.picture)), ...maybe('open', file && what && { file, what }), ...maybe('called', text(x.called)), ...maybe('shelf', text(x.shelf)), ...(x.older === true ? { older: true as const } : {}),
+    ...maybe('at', num(x.at) ? x.at : undefined), ...maybe('picture', named(id, x.picture)), ...maybe('open', file && what && { file, what }), ...maybe('called', text(x.called)), ...maybe('shelf', text(x.shelf)), ...(x.older === true ? { older: true as const } : {}),
     ...maybe('proof', says && { says, more: texts(proof?.more) }), ...maybe('steps', texts(x.steps).length ? texts(x.steps) : undefined), ...maybe('asks', asks), ...maybe('answers', answersOf(x.answers)),
     ...maybe('result', became && { says: became, ...maybe('undo', one(result?.undo, BACK)) }), ...maybe('wonders', text(x.wonders)), ...maybe('receipt', receiptOf(x.receipt)), ...maybe('night', text(x.night)),
     ...(body ? { kind, body } : { kind: 'plain', body: { text: text(b.text) ?? '' } }),

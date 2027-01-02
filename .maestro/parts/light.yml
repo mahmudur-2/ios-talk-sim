@@ -1,0 +1,15 @@
+# The touch on her light that begins a talk, for the walks that begin with it right after the start of the app. End stands on the bar from that touch on. A finger that came
+# while the phone itself still held the glass (a slow machine, Jan 2: 8 s after the start it went to SpringBoard, and never to the app) leaves no End there: then it comes once more.
+appId: com.example.appspike
+---
+- tapOn:
+    id: "light"
+    waitToSettleTimeoutMs: 500
+- runFlow:
+    when:
+      notVisible:
+        id: "bar-end"
+    commands:
+      - tapOn:
+          id: "light"
+          waitToSettleTimeoutMs: 500

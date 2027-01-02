@@ -20,9 +20,7 @@ appId: com.example.appspike
     clearKeychain: false
 
 # a. She names nothing: his writing line has no plus.
-- tapOn:
-    id: "light"
-    waitToSettleTimeoutMs: 500
+- runFlow: parts/light.yml
 - assertVisible:
     id: "light"
     text: "She listens"

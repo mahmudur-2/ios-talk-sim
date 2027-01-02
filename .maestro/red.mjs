@@ -11,6 +11,10 @@ const like = (end) => all.filter((f) => f.replaceAll('\\', '/').includes(end)).s
 
 for (const f of like('/commands.json')) for (const { command, metadata: m } of json(f)) if (m?.status === 'FAILED') console.log(`the red step: ${JSON.stringify(command)}\n  from ${new Date(m.timestamp).toISOString().slice(11, 23)} on, for ${(m.duration / 1000).toFixed(1)} s`);
 
+// what the stand-in of her server answered last: a step that compares its counts says only that they were not as they should be
+const said = like('/maestro.log').flatMap((f) => fs.readFileSync(f, 'utf8').split('\n').filter((l) => l.includes('JsConsole: stub /')));
+if (said.length) console.log(`her side said last: ${said.at(-1).replace(/^.*JsConsole: stub /, '').slice(0, 3000)}`);
+
 console.log('on the glass at that step:');
 let parts = 0;
 const walk = (n) => { const a = n?.attributes ?? {}, id = a['resource-id'], words = [...new Set([a.accessibilityText, a.value, a.text, a.hintText])].filter(Boolean).join(' | ').slice(0, 160);

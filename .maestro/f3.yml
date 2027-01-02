@@ -20,9 +20,7 @@ appId: com.example.appspike
     clearKeychain: false
 
 # row 1: /quiet, must show N1
-- tapOn:
-    id: "light"
-    waitToSettleTimeoutMs: 500
+- runFlow: parts/light.yml
 - assertVisible:
     id: "light"
     text: "She listens"

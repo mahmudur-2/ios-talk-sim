@@ -21,9 +21,7 @@ appId: com.example.appspike
 
 # a. Touch her light, see listening. /hear?answer=slow, /go. See speaking. Touch bar-end. See idle; says = S1 and nothing
 #    after it; no note. /counts: turns = 1; made 1, pieces 20, played 0, stopped.
-- tapOn:
-    id: "light"
-    waitToSettleTimeoutMs: 500
+- runFlow: parts/light.yml
 - assertVisible:
     id: "light"
     text: "She listens"

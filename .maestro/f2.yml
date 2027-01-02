@@ -21,9 +21,7 @@ appId: com.example.appspike
     clearKeychain: false
 
 # 1. Touch her light. See listening. (the branch: no frames wait)
-- tapOn:
-    id: "light"
-    waitToSettleTimeoutMs: 500
+- runFlow: parts/light.yml
 - assertVisible:
     id: "light"
     text: "She listens"

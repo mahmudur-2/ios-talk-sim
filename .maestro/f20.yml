@@ -18,9 +18,7 @@ appId: com.example.appspike
     clearKeychain: false
 
 # a. A talk, and the phone is locked. He wakes it: the card lies there, and she listens.
-- tapOn:
-    id: "light"
-    waitToSettleTimeoutMs: 500
+- runFlow: parts/light.yml
 - assertVisible:
     id: "light"
     text: "She listens"
