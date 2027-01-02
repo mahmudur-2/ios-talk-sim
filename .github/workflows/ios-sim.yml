@@ -11,8 +11,9 @@ on:
 permissions:
   contents: read
 
+# One run a commit: a newer push does not stop the one before it, whose build may be the one that goes to his phone. One that nobody needs any more is stopped by hand
 concurrency:
-  group: ios-sim
+  group: ios-sim-${{ github.sha }}
   cancel-in-progress: true
 
 jobs:
@@ -261,6 +262,18 @@ jobs:
         run: |
           . "$RUNNER_TEMP/flow.sh"
           flow f16 f16
+
+      # F22 is new, and iOS draws what it shows: the picture is for eyes. It is the last of its part, for an alarm goes on until somebody stops it
+      - name: F22, "wake me" rings as an alarm on the locked phone, a try that does not count yet
+        if: ${{ !cancelled() && env.DOOR == 'kept' && matrix.part == 2 }}
+        continue-on-error: true
+        timeout-minutes: 8
+        env:
+          MAESTRO_DRIVER_STARTUP_TIMEOUT: 120000
+          MAESTRO_CLI_NO_ANALYTICS: 1
+        run: |
+          . "$RUNNER_TEMP/flow.sh"
+          flow f22 f22
 
       # F20 is new, and what it shows iOS draws outside the app: the pictures are for eyes. A flow like the others once it was green here
       - name: F20, her card on the lock screen, a try that does not count yet

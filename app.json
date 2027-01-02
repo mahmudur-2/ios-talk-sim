@@ -14,6 +14,7 @@
         "CFBundleDocumentTypes": [{ "CFBundleTypeName": "Something for her", "CFBundleTypeRole": "Viewer", "LSHandlerRank": "Alternate", "LSItemContentTypes": ["public.content"] }],
         "LSSupportsOpeningDocumentsInPlace": false,
         "NSMicrophoneUsageDescription": "The microphone carries your voice to your own server while a talk is open.",
+        "NSAlarmKitUsageDescription": "An alarm rings when you ask to be woken, also in silent mode.",
         "NSCameraUsageDescription": "The camera takes a picture that you hand over to your own server.",
         "NSPhotoLibraryAddUsageDescription": "A picture that was made for you goes into your photos when you save it.",
         "CADisableMinimumFrameDurationOnPhone": true

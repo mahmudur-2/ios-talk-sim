@@ -4,24 +4,35 @@
 // notice is taken away a minute before. The talk ends sooner, or her line is gone in that minute: it is set again; its hour has passed, and she did not get to say it: it rings at once (a word she did
 // say is no longer on her list). The iPhone asks him once whether this app may give notices, and its question would lie over the talk: that one waits for the moment the talk ends. Which ones it has
 // shown he need not hear from her again, so the answer names them too, for a day, and comes once more when one has rung while the app is open; and by which device of his.
+// It rings with her own voice: LINES short sentences of hers, one after the other in the order of their hours, so that he never hears the same one twice in a row (turn: the last one that rang).
+// One that he asked to be loud ("wake me", "alarm") is an alarm of the iPhone's own, through silent mode and Focus. He may fall asleep with the line open, so two things are not as with a notice: the
+// iPhone's question comes at once, for in this second he has the phone in his hand; and it rings at its minute also while they talk, and she leaves it to the phone (what the answer names in `loud`).
+// Where he lets this app set none it is a notice like the others and not named there: then she must not say "I'll wake you". As long as he has not answered the question, it is not named at all.
 import type { NeedToHer, Ring } from '../talk/needs.ts';
 import { realClock } from '../talk/talk-line.ts';
 import type { Clock } from '../talk/talk-line.ts';
 
-export type NativeLater = { later(id: string, title: string, body: string, at: number): Promise<boolean>; never(ids: string[]): void; own(): Promise<{ device: string; may: boolean; waiting: string[]; shown: string[] }> };      // may: he has let this app give notices, so no question comes
+export type NativeLater = {
+  later(id: string, title: string, body: string, at: number, turn: number): Promise<boolean>; never(ids: string[]): void;
+  alarm?(id: string, says: string, at: number): Promise<boolean>;                                                        // false: he lets this app set none
+  own(): Promise<{ device: string; may: boolean; waiting: string[]; shown: string[]; turn?: number; alarms?: 'yes' | 'ask' | 'no' }>;      // may: he has let this app give notices, so no question comes; alarms: the same for alarms
+};
+export const LINES = 4;                                                       // her sentences for a locked phone: her-1.wav and so on, laid into the app where it is signed
 export type Later = { has: (all: readonly Ring[]) => void; none: () => void; talks: (open: boolean, hears: boolean) => void };       // hears: her line stands, so that she can say one herself
 const SAYS_MS = 60_000, LONG_MS = 12 * 3_600_000, SOON_MS = 3_000;           // so long before its minute her own word takes over; no talk lasts longer than that; one that she did not get to say: a list without it may still be on its way
 
 export function makeLater(native: NativeLater, send: (j: NeedToHer) => void, clock: Clock = realClock, now: () => number = Date.now): Later {
   let all: readonly Ring[] | null = null, next = false, talk = false, hers = false, began = Infinity, works = false, offs: (() => void)[] = [], rang = () => {};
   const late = new Set<string>();                                            // what rang after its hour, by id and hour: once, also where he lets nothing of it show
-  // her word takes over from the notices whose minute comes while they talk
-  const says = () => { offs.forEach((off) => off()); offs = !hers ? [] : (all ?? []).filter((r) => r.at > now() && r.at - now() < LONG_MS).map((r) => clock(Math.max(0, r.at - SAYS_MS - now()), () => native.never([r.id]))); };
+  let alarms: readonly string[] = [], asks = false;                          // those that ring as an alarm; the iPhone's question about alarms stands on his screen
+  // her word takes over from the notices whose minute comes while they talk, never from an alarm
+  const says = () => { offs.forEach((off) => off()); offs = !hers ? [] : (all ?? []).filter((r) => r.at > now() && r.at - now() < LONG_MS).map((r) => clock(Math.max(0, r.at - SAYS_MS - now()), () => { if (!alarms.includes(r.id)) native.never([r.id]); })); };
+  const ask = (r: Ring) => { if (asks) return; asks = true; void native.alarm!(r.id, r.body, r.at).catch(() => false).then(() => { asks = false; again(); }); };
   async function goes() {
     if (works) return;
     works = true;
     while (next && all) {
-      const list = all, rings: string[] = [], has: { device?: string; shown?: string[] } = {}; let soon = Infinity;
+      const list = all, rung = new Set<string>(), loud: string[] = [], sets: { r: Ring; at: number; alarm: boolean }[] = [], has: { device?: string; shown?: string[] } = {}; let soon = Infinity;
       next = false;
       try {
         const own = await native.own(), gone = own.waiting.filter((id) => !list.some((r) => r.id === id));
@@ -29,15 +40,25 @@ export function makeLater(native: NativeLater, send: (j: NeedToHer) => void, clo
         if (gone.length) native.never(gone);
         for (const r of list) {
           const ahead = r.at - now();
-          if (ahead <= 0 && (own.waiting.includes(r.id) || own.shown.includes(r.id))) { rings.push(r.id); continue; }      // it has rung, or does so in this moment
-          if (hers && ahead <= SAYS_MS || talk && !own.may) continue;
+          if (ahead <= 0 && (own.waiting.includes(r.id) || own.shown.includes(r.id))) { rung.add(r.id); continue; }      // it has rung, or does so in this moment
+          const alarm = r.loud === true && ahead > 0 && native.alarm !== undefined && (own.alarms === 'yes' || own.alarms === 'ask');
+          if (!alarm && (hers && ahead <= SAYS_MS || talk && !own.may)) continue;
           const once = `${r.id} ${r.at}`, at = ahead > 0 || r.at < began || late.has(once) ? r.at : now() + SOON_MS;
           if (at !== r.at) late.add(once);
-          if (await native.later(r.id, r.title, r.body, at)) { rings.push(r.id); if (at > now()) soon = Math.min(soon, at); }
+          sets.push({ r, at, alarm });
+        }
+        let turn = own.turn ?? -1;
+        for (const { r, at, alarm } of sets.sort((a, b) => a.at - b.at)) {
+          const notice = () => native.later(r.id, r.title, r.body, at, turn = (turn + 1) % LINES);
+          if (alarm && own.alarms === 'ask') { if (own.may) await notice(); ask(r); continue; }      // he has not answered yet: a notice stands there meanwhile, where he lets this app give any
+          if (alarm && await native.alarm!(r.id, r.body, at)) loud.push(r.id);
+          else if (!own.may && talk || !await notice()) continue;
+          rung.add(r.id); if (at > now()) soon = Math.min(soon, at);
         }
       } catch { /* the phone did not take them: she rings him the other way */ }
+      alarms = loud;
       if (next) continue;
-      send({ type: 'reminders', ...has, rings });
+      send({ type: 'reminders', ...has, rings: list.filter((r) => rung.has(r.id)).map((r) => r.id), ...(loud.length && { loud }) });
       rang(); rang = soon - now() < LONG_MS ? clock(soon - now() + 2_000, again) : () => {};
     }
     works = false;

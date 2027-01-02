@@ -16,6 +16,8 @@
 //     "builds": "<the folder of kept builds, outside every repository>" }
 // "cardProfile", where there is one: Apple's profile for her card on the lock screen, the second signed part of the app (its id is the app's own with ".card" behind it). Without it the app is
 // signed and sent without that part: everything else is the same, and no card comes.
+// "sounds", where there is one: a folder with her own voice for a reminder on the locked phone (her-1.wav and so on, modules/push). Her voice never goes into the public cloud: its files are laid into the
+// app here, in the moment it is signed. Without them the iPhone rings with its own sound.
 // The second app has its own .local/device-next.json with its own "name", "bundleId" and "profile"; all else is the first one's. The lists of
 // what is kept and what was sent (kept.txt, sent.txt; kept-next.txt, sent-next.txt, beside the builds) are each app's own: no build of the second
 // app can be sent as the daily one, whatever is forgotten or mistyped, and "back" goes back in that app alone.
@@ -25,6 +27,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
@@ -143,6 +146,24 @@ export function signs({ key, profile, cardProfile = '', ent, bundleId, name, ipa
   return ['-k', key, '-m', profile, ...(cardProfile ? ['-m', cardProfile] : ['-E']), '-e', ent, '-b', bundleId, '-n', name, '-o', ipa, unsigned];
 }
 
+// The unsigned build with a few more files beside what lies in the app: each is put behind the last one, as it is, and the list at the end of the archive is written anew. Nothing of the build is touched
+export function lays(ipa, files) {
+  const end = ipa.lastIndexOf(Buffer.from('504b0506', 'hex')), at = ipa.readUInt32LE(end + 16), list = ipa.subarray(at, at + ipa.readUInt32LE(end + 12)), app = list.toString('latin1').match(/Payload\/[^/]+\.app\//)?.[0];
+  if (end < 0 || at === 0xffffffff || !app) fail('the build is no archive of an app that this script can read');
+  const body = [ipa.subarray(0, at)], lines = [list]; let off = at;
+  for (const [name, b] of Object.entries(files)) {
+    const n = Buffer.from(app + name), head = Buffer.alloc(30), line = Buffer.alloc(46), what = Buffer.alloc(26);
+    if (list.includes(n)) fail(`${name} lies in the build already`);
+    what.writeUInt16LE(20, 0); what.writeUInt16LE(0x21, 8); what.writeUInt32LE(zlib.crc32(b), 10); what.writeUInt32LE(b.length, 14); what.writeUInt32LE(b.length, 18); what.writeUInt16LE(n.length, 22);      // stored as it is, the day is the first one that an archive knows
+    head.writeUInt32LE(0x04034b50, 0); what.copy(head, 4);
+    line.writeUInt32LE(0x02014b50, 0); line.writeUInt16LE(0x031e, 4); what.copy(line, 6); line.writeUInt32LE((0o100644 << 16) >>> 0, 38); line.writeUInt32LE(off, 42);
+    body.push(head, n, b); lines.push(line, n); off += 30 + n.length + b.length;
+  }
+  const all = Buffer.concat(lines), tail = Buffer.from(ipa.subarray(end)), count = tail.readUInt16LE(10) + Object.keys(files).length;
+  tail.writeUInt16LE(count, 8); tail.writeUInt16LE(count, 10); tail.writeUInt32LE(all.length, 12); tail.writeUInt32LE(off, 16);
+  return Buffer.concat([...body, all, tail]);
+}
+
 async function send(which, next) {
   const cfg = config(['key', 'profile', 'name', 'bundleId', 'zsign', 'zsignSha256', 'builds'], next);
   const commit = pick(ledger(cfg.kept), ledger(cfg.sent), which);
@@ -153,7 +174,14 @@ async function send(which, next) {
     const ent = path.join(tmp, 'ent.plist');
     const ipa = path.join(tmp, 'signed.ipa');
     fs.writeFileSync(ent, entitlements(cfg.profile, cfg.bundleId));
-    const unsigned = path.join(cfg.builds, commit, 'unsigned.ipa');
+    let unsigned = path.join(cfg.builds, commit, 'unsigned.ipa');
+    const hers = cfg.sounds && fs.existsSync(cfg.sounds) ? fs.readdirSync(cfg.sounds).filter((f) => /^her-[\w-]+\.wav$/.test(f)) : [];
+    if (hers.length) {
+      const fuller = path.join(tmp, 'unsigned.ipa');
+      fs.writeFileSync(fuller, lays(fs.readFileSync(unsigned), Object.fromEntries(hers.map((f) => [f, fs.readFileSync(path.join(cfg.sounds, f))]))));
+      unsigned = fuller;
+      console.log(`device: her own voice is in it, ${hers.length} sounds`);
+    }
     exec(cfg.zsign, signs({ ...cfg, ent, ipa, unsigned }), { stdio: 'inherit' });
     const { version } = JSON.parse(fs.readFileSync(path.join(dir, 'app.json'), 'utf8')).expo;
     console.log(`device: ${commit.slice(0, 7)} signed`);

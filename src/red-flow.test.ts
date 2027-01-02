@@ -48,7 +48,7 @@ test('a red flow says its red step, the parts on the glass with the chosen one, 
 
 test('every flow of the cloud runs with a folder of its own, and a red one is kept and read before the next one starts the app anew', () => {
   const yml = fs.readFileSync(path.join(root, '.github', 'workflows', 'ios-sim.yml'), 'utf8').replaceAll('\r\n', '\n'), ran = [...yml.matchAll(/^ +(?:for f in ([\w ]+); do |if |)flow (?:"\$f"|(\w+)) /gm)].flatMap((m) => (m[1] ?? m[2]).split(' '));
-  assert.deepEqual(ran, ['f8', 'f4', 'f11', 'f1', 'f17', 'f12', 'f2', 'f3', 'f5', 'f9', 'f18', 'f7', 'f13', 'f14', 'f6', 'f21', 'f16', 'f20', 'f19', 'f10', 'f15']);   // before Jan 2: one after the other on one simulator, more than an hour. Now four of them, each with its share after F8, which keeps the door
+  assert.deepEqual(ran, ['f8', 'f4', 'f11', 'f1', 'f17', 'f12', 'f2', 'f3', 'f5', 'f9', 'f18', 'f7', 'f13', 'f14', 'f6', 'f21', 'f16', 'f22', 'f20', 'f19', 'f10', 'f15']);   // before Jan 2: one after the other on one simulator, more than an hour. Now four of them, each with its share after F8, which keeps the door
   assert.deepEqual([...ran].sort(), fs.readdirSync(path.join(root, '.maestro')).filter((f) => f.endsWith('.yml')).map((f) => f.slice(0, -4)).sort());
   assert.match(yml, /maestro test [\s\S]{0,300}--debug-output "\$RUNNER_TEMP\/flows\/\$2"[^\n]+ && return 0\n[^\n]+red-flows[^\n]+\n +node \.maestro\/red\.mjs "\$RUNNER_TEMP\/red-flows\/\$2" "\$exe"/);
   assert.match(yml, /path: \$\{\{ runner\.temp \}\}\/red-flows\n/);

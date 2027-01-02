@@ -8,7 +8,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { config, entitlements, keep, pick, serve, signs } from '../app-device.mjs';
+import { config, entitlements, keep, lays, pick, serve, signs } from '../app-device.mjs';
 
 const A = 'a'.repeat(40), B = 'b'.repeat(40), B2 = 'b1'.padEnd(40, '0'), C = 'c'.repeat(40);
 const TEAM = 'MADEUP0000', ID = 'com.example.madeup';
@@ -155,6 +155,19 @@ function profile(o: { team?: string; app?: string; ends?: string; ent?: string }
   fs.writeFileSync(file, Buffer.concat([Buffer.from([0x30, 0x82, 0x01, 0x00]), Buffer.from(xml), Buffer.from([0xa0, 0x00])]));
   return file;
 }
+
+test('her own voice is laid into the app where it is signed: another tool reads the archive with all that was in it and with her files, byte for byte; the same name twice is refused', () => {
+  const at = fs.mkdtempSync(path.join(os.tmpdir(), 'app-lays-')), zip = process.platform === 'win32' ? 'C:/Windows/System32/tar.exe' : 'tar', run = (...a: string[]) => { const r = spawnSync(zip, a, { cwd: at }); assert.equal(r.status, 0, String(r.stderr)); return r.stdout; };
+  try {
+    fs.mkdirSync(path.join(at, 'Payload/Made Up.app'), { recursive: true }); fs.writeFileSync(path.join(at, 'Payload/Made Up.app/Made Up'), 'a made-up program '.repeat(500)); run('-a', '-cf', 'build.zip', 'Payload');
+    const hers = { 'her-1.wav': Buffer.from(Array.from({ length: 3000 }, (_, i) => i % 251)), 'her-loud.wav': Buffer.from('two') }, full = lays(fs.readFileSync(path.join(at, 'build.zip')), hers);
+    fs.writeFileSync(path.join(at, 'full.zip'), full);
+    assert.equal(String(run('-xOf', 'full.zip', 'Payload/Made Up.app/Made Up')), 'a made-up program '.repeat(500));
+    for (const [name, b] of Object.entries(hers)) assert.ok(run('-xOf', 'full.zip', `Payload/Made Up.app/${name}`).equals(b), name);
+    assert.deepEqual(String(run('-tf', 'full.zip')).trim().split(/\r?\n/).filter((l) => !l.endsWith('/')).sort(), ['Payload/Made Up.app/Made Up', 'Payload/Made Up.app/her-1.wav', 'Payload/Made Up.app/her-loud.wav']);
+    assert.throws(() => lays(full, { 'her-1.wav': Buffer.from('x') }), /already/); assert.throws(() => lays(Buffer.from('no archive at all, only words'), hers), /no archive/);
+  } finally { fs.rmSync(at, { recursive: true, force: true }); }
+});
 
 test('entitlements: the profile\'s own, with the keychain group narrowed to the app\'s id; a wrong, ended or odd profile is refused', () => {
   const e = entitlements(profile(), ID);

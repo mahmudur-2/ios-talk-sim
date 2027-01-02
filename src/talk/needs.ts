@@ -12,7 +12,7 @@ export type PushDevice = { platform: 'ios'; token: string };                    
 export type JobStatus = 'done' | 'failed';                                                        // 15: result of a toss job
 export type HistoryLine = { id: string; who: 'his' | 'her'; text: string; at: number; model?: string };
 export type Why = 'changed' | 'used' | 'late' | 'unknown';
-export type Ring = { id: string; at: number; title: string; body: string };                       // a reminder that is still ahead. at: its hour, in ms; title, body: what may stand on a locked phone
+export type Ring = { id: string; at: number; title: string; body: string; loud?: true };          // a reminder that is still ahead. at: its hour, in ms; title, body: what may stand on a locked phone; loud: he asked for an alarm
 
 // phone -> her
 export type NeedToHer =
@@ -21,7 +21,7 @@ export type NeedToHer =
   | { type: 'act'; n: number; on: string; does: string; with?: string }                    // his touch on a thing she holds; the same act with the same n counts once
   | { type: 'history'; before?: string; limit: number }                                    // 12
   | { type: 'dropped'; id: string }                                                        // 13: the phone has dropped what the wipe named
-  | { type: 'reminders'; rings: string[]; device?: string; shown?: string[] };             // these his phone rings by itself, and these it has shown him in the last day (push/later.ts)
+  | { type: 'reminders'; rings: string[]; loud?: string[]; device?: string; shown?: string[] };       // these his phone rings by itself (loud: as an alarm, through silent mode), and these it has shown him in the last day (push/later.ts)
 
 // her -> phone
 export type NeedFromHer =
@@ -73,7 +73,7 @@ export function parseNeed(data: string): NeedFromHer | null {
     }
     case 'reminders': {
       if (!Array.isArray(j.all)) return null;
-      const all = j.all.flatMap((r: unknown): Ring[] => (isObj(r) && isNonEmpty(r.id) && isFiniteNum(r.at) && typeof r.title === 'string' && isNonEmpty(r.body) ? [{ id: r.id, at: r.at, title: r.title, body: r.body }] : []));
+      const all = j.all.flatMap((r: unknown): Ring[] => (isObj(r) && isNonEmpty(r.id) && isFiniteNum(r.at) && typeof r.title === 'string' && isNonEmpty(r.body) ? [{ id: r.id, at: r.at, title: r.title, body: r.body, ...(r.loud === true && { loud: true as const }) }] : []));
       return { type: 'reminders', all: all.slice(0, 30) };                                   // an iPhone keeps 64 notices of an app and drops the rest
     }
     case 'record': {

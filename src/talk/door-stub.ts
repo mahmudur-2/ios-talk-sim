@@ -30,8 +30,8 @@
 //   the two files of the one that is a page, for as long as it stands in the list. /counts then also holds "holds": his touches, each as it came.
 // - GET /companion/app/now and /companion/app/<sum> with the same headers: a newer program of the app's own screens, as app-renew.mjs makes it. GET /app?lays=<name>: the folder of that
 //   name in STUB_APP lies there from now on (none: nothing does). /counts: "programs", how many of its files were fetched; "looks", how often the phone asked what lies there.
-// - GET /remind?in=<seconds>&says=<words>: the one reminder that is ahead of him. Her first line names `reminders` from then on, and the list comes right behind it; the open lines hear both at once.
-//   /counts then also holds "rings": what the phone answered, each as it came. /wait?rings=: how many of those on the list it rings, by its last answer; shown=: how many it has shown him; due=: the reminders whose hour is five seconds over.
+// - GET /remind?in=<seconds>&says=<words>&loud=1: the one reminder that is ahead of him; loud: he asked for an alarm. Her first line names `reminders` from then on, and the list comes right behind it; the open lines hear both at once.
+//   /counts then also holds "rings": what the phone answered, each as it came. /wait?rings=: how many of those on the list it rings, by its last answer; loud=: how many of them as an alarm; shown=: how many it has shown him; due=: the reminders whose hour is five seconds over.
 // - GET /counts: {"lines","refused","unanswered","busy","wayBacks","turns":[...]}, for each turn her sentence lines (made), the pieces of sound
 //   it sent (the cue apart), the sentences reported played (her meaning: the ids of its played lines, each counted once), and
 //   whether his stop (or a closed line) ended it; and badPlayed, cue, ended, ear, start, frames, wrongSize, late, afterMark (TurnCount).
@@ -83,7 +83,7 @@ type Step = { name: string; run: () => void };
 type Turn = { readonly listening: boolean; text(l: Heard): void; end(): void; stop(dropped?: boolean): void; played(id: number): void; frame(bytes: number): void;
   hear(slow: boolean): void; quiet(): void; fail(code: string): void };
 type Reply = [code: number, body: object];
-const COUNTS = ['frames', 'framesAfterMark', 'played', 'playedAfterMark', 'turns', 'lines', 'programs', 'looks', 'rings', 'shown', 'due'];
+const COUNTS = ['frames', 'framesAfterMark', 'played', 'playedAfterMark', 'turns', 'lines', 'programs', 'looks', 'rings', 'loud', 'shown', 'due'];
 // with `needs`: her made-up thread (l1 to l7, his and hers in turn), the kinds of a toss and its size limit, the ask's default time
 export const HISTORY: HistoryLine[] = Array.from({ length: 7 }, (_, i) => ({ id: `l${i + 1}`, who: i % 2 ? 'her' : 'his', text: `made-up line ${i + 1}`,
   at: Date.UTC(2026, 0, 1, 12, i), ...(i % 2 ? { model: 'made-up-model' } : {}) }));
@@ -161,7 +161,7 @@ export function makeStub({ clientId, clientSecret, step = false, needs = false, 
     '/remind': (q) => {
       const s = Number(q.get('in')), says = q.get('says') ?? 'Time for the made-up thing.';
       if (!(s > 0)) return no('in: seconds');
-      ahead = [{ id: `r${++made}`, at: Date.now() + s * 1000, title: 'Her', body: says }];
+      ahead = [{ id: `r${++made}`, at: Date.now() + s * 1000, title: 'Her', body: says, ...(q.get('loud') === '1' && { loud: true as const }) }];
       for (const say of tell.values()) { say(hello()); say({ type: 'reminders', all: ahead }); }
       return [200, { id: ahead[0].id, at: ahead[0].at }];
     },
@@ -183,6 +183,7 @@ export function makeStub({ clientId, clientSecret, step = false, needs = false, 
         if (name === 'turns') return turns.length;
         if (name === 'lines' || name === 'programs' || name === 'looks') return c[name];
         if (name === 'rings') return rings.at(-1)?.rings.filter((id) => ahead?.some((r) => r.id === id)).length ?? 0;
+        if (name === 'loud') return rings.at(-1)?.loud?.length ?? 0;
         if (name === 'shown') return rings.at(-1)?.shown?.length ?? 0;
         if (name === 'due') return (ahead ?? []).filter((r) => Date.now() - r.at > 5000).length;
         const x = turns[(t ?? turns.length) - 1];
@@ -399,7 +400,7 @@ export function makeStub({ clientId, clientSecret, step = false, needs = false, 
       try { j = JSON.parse(data); } catch { return; }
       if (j?.type === 'act') { if (!heldOn) return; held.act(j); for (const tells of tell.values()) tells(holds()); return; }
       if (j && (['yes', 'no'].includes(j.type) || (needs && ['history', 'dropped'].includes(j.type)))) return answerNeed(j as NeedToHer);
-      if (j?.type === 'reminders') { rings.push(j); return log(`voice: rings ${j.rings.join(' ') || 'none'}, has shown ${j.shown?.join(' ') || 'none'}`); }
+      if (j?.type === 'reminders') { rings.push(j); return log(`voice: rings ${j.rings.join(' ') || 'none'}${j.loud ? `, as an alarm ${j.loud.join(' ')}` : ''}, has shown ${j.shown?.join(' ') || 'none'}`); }
       if (j?.type === 'heard') turn?.text(j);
       else if (j?.type === 'end') (turn ?? last)?.end();
       else if (j?.type === 'stop') (turn ?? last)?.stop(!Number.isInteger(j.played));

@@ -1,0 +1,87 @@
+# F22: "wake me" (Jan 2). A reminder that he asked to be loud rings as the iPhone's own alarm (modules/push/ios/Alarms.swift). He says it in a talk, and the iPhone's question comes at once, for in
+# that second he has the phone in his hand; her side hears that it rings as an alarm. He locks the phone with the line open, as somebody does who falls asleep, and at its minute it rings all the
+# same. iOS draws the alarm, and the tool reads it or it does not: the picture "alarm" is for eyes. What counts is that her side hears afterwards that he has had it.
+# Made-up words only, given by the workflow with -e (STUB).
+appId: com.example.appspike
+---
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/reset"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "before F22: /reset answered 200"
+- launchApp:
+    stopApp: true
+    clearState: false
+    clearKeychain: false
+- extendedWaitUntil:
+    visible:
+      id: "name"
+      text: 'Home answers\.'
+    timeout: 90000
+
+# a. In a talk: the question comes now, and then it is an alarm.
+- tapOn:
+    id: "light"
+    waitToSettleTimeoutMs: 500
+- assertVisible:
+    id: "light"
+    text: "She listens"
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/remind?in=80&says=Get%20up.%20The%20train.&loud=1"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F22 a: one reminder is ahead, a loud one"
+- tapOn:
+    text: "Allow"
+    optional: true
+    waitToSettleTimeoutMs: 500
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/wait?loud=1"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F22 a: it rings as an alarm, and she hears so in the open talk"
+
+# b. The phone is locked, the line is open, and its minute comes.
+- pressKey: Lock
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/wait?due=1"
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/wait?due=1"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F22 b: its minute is over"
+- takeScreenshot: alarm
+- assertVisible:
+    text: '.*Get up.*'
+    optional: true
+
+# c. He opens the app: she hears that he has had it.
+- pressKey: Home   # wake
+- pressKey: Home   # unlock
+- launchApp:
+    stopApp: true
+    clearState: false
+    clearKeychain: false
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/wait?shown=1"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F22 c: it rang, and she hears so"

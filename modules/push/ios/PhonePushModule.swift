@@ -5,7 +5,7 @@
 // - Nothing prompts the user or contacts APNs until JavaScript explicitly calls enable() (src/push/rings.ts: her server can ring, and this build may).
 // - Nothing is sent over the network from here; the raw token goes only to JavaScript, which sends it only to her door.
 // - later(), never() and own() are notices that this phone gives by itself at an hour: for them no key of Apple, no server and no net is needed. iOS asks him at the first one.
-//   They ring also while the app is open; a tap on one opens the app and does nothing else.
+//   They ring also while the app is open; a tap on one opens the app and does nothing else. alarm() is the loud one (Alarms.swift). Under one id there is always one of the two.
 import ExpoModulesCore
 import Foundation
 import UIKit
@@ -83,12 +83,36 @@ enum PushBridge {
   }
 }
 
-// the notices that this phone gives by itself: each with its hour, in ms, also for a day after it rang
+// Her own voice as the ring: files that are laid into the app on his PC, in the moment it is signed (app-device.mjs). A build without them rings as the iPhone does
+enum HerVoice {
+  static func file(_ name: String) -> String? { Bundle.main.url(forResource: name, withExtension: "wav") == nil ? nil : name + ".wav" }
+}
+
+// the notices and alarms that this phone gives by itself: each with its hour, in ms, also for a day after it rang
 enum OwnNotices {
   private static let key = "phone-push-own"
   private static let lock = NSLock()
+  static let loud = -1
 
   static var all: [String: Double] { UserDefaults.standard.dictionary(forKey: key) as? [String: Double] ?? [:] }
+  // which of her sentences each one rings with, or loud: it is an alarm
+  static var lines: [String: Int] { UserDefaults.standard.dictionary(forKey: key + "-lines") as? [String: Int] ?? [:] }
+
+  // the last of her sentences that rang. Kept for good: else she would begin with the first one again each morning
+  static func last(_ over: [String]) -> Int {
+    let all = self.all, lines = self.lines
+    if let id = over.filter({ (lines[$0] ?? loud) >= 0 }).max(by: { (all[$0] ?? 0) < (all[$1] ?? 0) }), let line = lines[id] { UserDefaults.standard.set(line, forKey: key + "-last") }
+    return UserDefaults.standard.object(forKey: key + "-last") as? Int ?? -1
+  }
+
+  static func has(_ id: String, at: Double, line: Int) {
+    turn { $0[id] = at }
+    lock.withLock {
+      var now = lines.filter { all[$0.key] != nil }
+      now[id] = line
+      UserDefaults.standard.set(now, forKey: key + "-lines")
+    }
+  }
 
   // by this word her server knows one device of his from another. It is made up here, and says nothing about the phone
   static var device: String {
@@ -263,9 +287,9 @@ public class PhonePushModule: Module {
       }
     }
 
-    // at: the hour, in ms. true: it rings here, or has rung at that hour. false: this phone never had it in time, or he does not let this app give notices. Under the same id a new one takes the
-    // place of the old one
-    AsyncFunction("later") { (id: String, title: String, body: String, at: Double, promise: Promise) in
+    // at: the hour, in ms; line: which of her sentences it rings with. true: it rings here, or has rung at that hour. false: this phone never had it in time, or he does not let this app give notices.
+    // Under the same id a new one takes the place of the old one
+    AsyncFunction("later") { (id: String, title: String, body: String, at: Double, line: Int, promise: Promise) in
       let center = UNUserNotificationCenter.current(), ahead = at / 1000 - Date().timeIntervalSince1970
       guard ahead > 0 else {
         promise.resolve(OwnNotices.all[id] == at)
@@ -279,10 +303,13 @@ public class PhonePushModule: Module {
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
-        content.sound = .default
+        content.sound = HerVoice.file("her-\(line + 1)").map { UNNotificationSound(named: UNNotificationSoundName($0)) } ?? .default
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(ahead, 1), repeats: false)
         center.add(UNNotificationRequest(identifier: id, content: content, trigger: trigger)) { error in
-          if error == nil { OwnNotices.turn { $0[id] = at } }
+          if error == nil {
+            Alarms.never([id])
+            OwnNotices.has(id, at: at, line: line)
+          }
           DispatchQueue.main.async {
             if let subscriber = PhonePushSubscriber.shared { center.delegate = subscriber }
             promise.resolve(error == nil)
@@ -291,22 +318,40 @@ public class PhonePushModule: Module {
       }
     }
 
+    // The loud one. false: he lets this app set no alarm, or this iPhone has none for apps, and it is the turn of later()
+    AsyncFunction("alarm") { (id: String, says: String, at: Double, promise: Promise) in
+      Task {
+        let rings = await Alarms.set(id, says: says, at: Date(timeIntervalSince1970: at / 1000), sound: HerVoice.file("her-loud"))
+        if rings {
+          let center = UNUserNotificationCenter.current()
+          center.removePendingNotificationRequests(withIdentifiers: [id])
+          center.removeDeliveredNotifications(withIdentifiers: [id])
+          OwnNotices.has(id, at: at, line: OwnNotices.loud)
+        }
+        promise.resolve(rings)
+      }
+    }
+
     Function("never") { (ids: [String]) in
       let center = UNUserNotificationCenter.current()
       center.removePendingNotificationRequests(withIdentifiers: ids)
       center.removeDeliveredNotifications(withIdentifiers: ids)
+      Alarms.never(ids)
       OwnNotices.turn { all in ids.forEach { all[$0] = nil } }
     }
 
-    // may: he has let this app give notices. waiting: those that iOS holds and has not given yet. shown: those of the last day whose hour is over, and that iOS has given: none while he lets this app give no notices
+    // may: he has let this app give notices. waiting: those that iOS holds and has not given yet, alarms too. shown: those of the last day whose hour is over, and that iOS has given: while he lets this
+    // app give no notices, alarms only. turn: the last of her sentences that rang. alarms: whether he lets this app set alarms
     AsyncFunction("own") { (promise: Promise) in
       let center = UNUserNotificationCenter.current()
       center.getNotificationSettings { his in
         let sees = his.authorizationStatus == .authorized && (his.alertSetting == .enabled || his.lockScreenSetting == .enabled || his.notificationCenterSetting == .enabled)
         center.getPendingNotificationRequests { all in
-          let waiting = Set(all.map { $0.identifier }), now = Date().timeIntervalSince1970 * 1000
-          let shown = OwnNotices.all.filter { $0.value <= now && $0.value > now - 86_400_000 && !waiting.contains($0.key) }.keys
-          promise.resolve(["device": OwnNotices.device, "may": his.authorizationStatus == .authorized, "waiting": Array(waiting), "shown": sees ? Array(shown) : []] as [String: Any])
+          let own = OwnNotices.all, lines = OwnNotices.lines, now = Date().timeIntervalSince1970 * 1000
+          let waiting = Set(all.map { $0.identifier }).union(Alarms.waiting(Array(own.keys)))
+          let over = own.filter { $0.value <= now && $0.value > now - 86_400_000 && !waiting.contains($0.key) }.map { $0.key }
+          let shown = over.filter { sees || lines[$0] == OwnNotices.loud }
+          promise.resolve(["device": OwnNotices.device, "may": his.authorizationStatus == .authorized, "waiting": Array(waiting), "shown": shown, "turn": OwnNotices.last(over), "alarms": Alarms.may] as [String: Any])
         }
       }
     }
