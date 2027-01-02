@@ -1,4 +1,4 @@
-// The iPhone's own alarm (AlarmKit, iOS 26 and later), for a reminder that he asked to be loud: "wake me", "alarm", "don't let me miss it". Apple: an alarm "overrides both a device's focus and silent
+// The iPhone's own alarm (AlarmKit, iOS 26.1 and later: before that its alert wants a button that iOS draws by itself since), for a reminder that he asked to be loud: "wake me", "alarm", "don't let me miss it". Apple: an alarm "overrides both a device's focus and silent
 // mode". iOS rings it, not this app: also on the locked phone, with the app closed and without a network, until he stops it. Every other reminder is a notice (PhonePushModule.swift).
 // iOS asks him once, by itself, whether this app may set alarms. What stands on the screen then is the line of the reminder alone.
 // Nothing here knows Expo, so that a small app of its own can try it on a locked phone (modules/push/try).
@@ -10,7 +10,7 @@ import AlarmKit
 import SwiftUI
 
 // the metadata that an alarm wants by its type: it carries nothing
-@available(iOS 26.0, *)
+@available(iOS 26.1, *)
 struct NoMore: AlarmMetadata {}
 #endif
 
@@ -26,7 +26,7 @@ enum Alarms {
   // yes: he has let this app set alarms. ask: iOS has not asked him yet. no: he said no, or this iPhone has no such alarms
   static var may: String {
     #if canImport(AlarmKit)
-    if #available(iOS 26.0, *) {
+    if #available(iOS 26.1, *) {
       switch AlarmManager.shared.authorizationState {
       case .authorized: return "yes"
       case .notDetermined: return "ask"
@@ -40,7 +40,7 @@ enum Alarms {
   // The alarm of this reminder at this hour, in the place of the one it had. sound: a file of the app, nil: the iPhone's own. false: none is set
   static func set(_ reminder: String, says: String, at: Date, sound: String?) async -> Bool {
     #if canImport(AlarmKit)
-    if #available(iOS 26.0, *) {
+    if #available(iOS 26.1, *) {
       let all = AlarmManager.shared, id = key(reminder)
       do {
         if all.authorizationState == .notDetermined { _ = try await all.requestAuthorization() }
@@ -61,14 +61,14 @@ enum Alarms {
 
   static func never(_ reminders: [String]) {
     #if canImport(AlarmKit)
-    if #available(iOS 26.0, *) { reminders.forEach { try? AlarmManager.shared.cancel(id: key($0)) } }
+    if #available(iOS 26.1, *) { reminders.forEach { try? AlarmManager.shared.cancel(id: key($0)) } }
     #endif
   }
 
   // those of these reminders whose alarm is set and has not rung yet
   static func waiting(_ reminders: [String]) -> [String] {
     #if canImport(AlarmKit)
-    if #available(iOS 26.0, *) {
+    if #available(iOS 26.1, *) {
       let set = Set(((try? AlarmManager.shared.alarms) ?? []).filter { $0.state == .scheduled }.map(\.id))
       return reminders.filter { set.contains(key($0)) }
     }
