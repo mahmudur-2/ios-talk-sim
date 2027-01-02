@@ -139,7 +139,7 @@ appId: com.example.appspike
     id: "bar-think"
     waitToSettleTimeoutMs: 500
 - tapOn:
-    id: "think-say"
+    id: "say-think"
     waitToSettleTimeoutMs: 500
 - extendedWaitUntil:
     visible:

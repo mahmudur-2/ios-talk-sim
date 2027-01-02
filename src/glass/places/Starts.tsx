@@ -15,8 +15,8 @@ export function Ways({ id }: { id: Id }) {
   const { talk, write } = useGlass(), { now } = useHer();
   return (
     <View style={{ flexDirection: 'row', gap: press.gap }}>
-      <View pointerEvents={now.open ? 'none' : 'auto'} style={{ opacity: now.open ? bar.closedAlpha : 1 }}><Button testID={`${id}-say`} words={STARTS.say} onPress={() => talk()} /></View>
-      <Button testID={`${id}-write`} words={STARTS.write} second onPress={() => write(true)} />
+      <View pointerEvents={now.open ? 'none' : 'auto'} style={{ opacity: now.open ? bar.closedAlpha : 1 }}><Button testID={`say-${id}`} words={STARTS.say} onPress={() => talk()} /></View>
+      <Button testID={`write-${id}`} words={STARTS.write} second onPress={() => write(true)} />
     </View>
   );
 }
@@ -35,7 +35,7 @@ export function Ideas({ id }: { id: Id }) {
       {ideas.map((idea, i) => {
         const begins = idea.endsWith('…'), words = begins ? idea.slice(0, -1) : idea;
         return (
-          <Press key={idea} testID={`${id}-idea-${i}`} label={idea} onPress={() => takes(words, begins)} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: starts.pad }}>
+          <Press key={idea} testID={`idea-${i}`} label={idea} onPress={() => takes(words, begins)} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: starts.pad }}>
             <T as="body" style={{ maxWidth: size.words - starts.sign - press.gap }}>{idea}</T>
             <Svg width={starts.sign} height={starts.sign} viewBox="0 0 20 20"><Path d={SIGNS[begins ? 'begins' : 'goes']} stroke={c.sub} strokeWidth={starts.line} strokeLinecap="round" strokeLinejoin="round" fill="none" /></Svg>
           </Press>

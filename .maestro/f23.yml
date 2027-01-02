@@ -36,13 +36,13 @@ appId: com.example.appspike
     waitToSettleTimeoutMs: 500
 - extendedWaitUntil:
     visible:
-      id: "make-idea-0"
+      text: 'Make me a page that shows …'
     timeout: 8000
 - assertVisible:
     text: 'What should exist\?'
 - takeScreenshot: make-begins
 - tapOn:
-    id: "make-idea-0"
+    text: 'Make me a page that shows …'
     waitToSettleTimeoutMs: 500
 - extendedWaitUntil:
     visible:
@@ -61,14 +61,15 @@ appId: com.example.appspike
     waitToSettleTimeoutMs: 500
 - extendedWaitUntil:
     visible:
-      id: "think-idea-0"
+      text: 'What should I do first today\?'
     timeout: 8000
 - takeScreenshot: think-begins
 - tapOn:
-    id: "think-idea-0"
+    text: 'What should I do first today\?'
     waitToSettleTimeoutMs: 500
 - extendedWaitUntil:
     visible:
+      id: "his"
       text: 'What should I do first today\?'
     timeout: 8000
 - takeScreenshot: think-asked
