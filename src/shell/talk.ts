@@ -361,7 +361,7 @@ export function makeTalk(o: {
     if (o.canTalk && !o.canTalk()) { note = 'Finish or cancel the voice note before starting a talk.'; draw(); return; }
     retry?.(); retry = undefined;
     restorePending();
-    named = by; sure = !by;
+    named = by; sure = !by || by.sure === true;
     talk = 'opening'; note = '';
     draw();
     if (opening) return;                   // Talk, End, Talk: the sound still opens for the first press, and this one takes it
@@ -694,7 +694,9 @@ export function makeTalk(o: {
     if (again) clock(ANEW_MS, () => { if (note === '') { note = why; draw(); } });
     return false;
   };
-  const unOutside = o.outside.listen(() => void press());
+  const ends = () => { if (!mine() && !promised) line.hush(); close(''); };   // T7: no note. A stop would end the thinking she has just promised
+  // a press that leaves the phone locked, in his pocket: it begins a talk, and the next one ends it
+  const unOutside = o.outside.listen((by) => { if (!by) void press(); else if (talk === 'off') void open(by); else ends(); });
   line.open();
   if (o.outside.take()) void press();
 
@@ -785,7 +787,7 @@ export function makeTalk(o: {
       if (changed) drawThread();
     },
     end() {
-      if (talk !== 'off') { if (!mine() && !promised) line.hush(); return close(''); }   // T7: no note. A stop would end the thinking she has just promised
+      if (talk !== 'off') return ends();
       retry?.(); retry = undefined;
       restorePending();
       if (mine() && line.stop()) turn = 'stopped';

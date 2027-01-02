@@ -49,7 +49,7 @@ try { for (const f of Paths.cache.list()) if (f instanceof File && oldSound(f.na
 const RNSocket = WebSocket as unknown as new (url: string, protocols: string[], options: { headers: Record<string, string> }) => LineSocket;
 const connect: Connect = (url, protocols, headers) => new RNSocket(url, protocols, { headers });
 const NAME = herName(PhoneLook?.getName());                // the name under the app's icon: this repository is public and does not hold it
-const hark = makeHark(PhoneSound, kept.named, NAMED.lost(NAME));   // the phone hears her name by itself, where the build has that ear and he lets it
+const hark = makeHark(PhoneSound, kept.named, NAMED.lost(NAME));   // the phone's own ear for her name, where the build has one and he lets it
 const her = makeHer({
   name: NAME,
   keeps: { door: keychain(SecureStore), ...kept }, connect, sound: shareSound(makePhoneSound(PhoneSound)).port('talk'), outside: makePhoneOutside(PhoneOutside),

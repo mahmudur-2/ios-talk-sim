@@ -218,7 +218,7 @@ export function makeHer(o: { name: string; opens?: readonly string[]; keeps: Kee
       door: d, connect: o.connect, sound, outside: o.outside, name: o.name, front, fetch: o.fetch,
       show: (v) => { view = v; tell(); },
       onHeard: spoken,                                                     // he has said a word to her: she has told him
-      onThread: (t) => { const hello = t.abilities !== thread.abilities; thread = t; if (hello && t.abilities) o.hark?.offered(can().includes('named')); tell(); if (hello && can().includes(BRAIN)) void brain.look(); if (hello && t.abilities && !t.abilities.includes('reminders')) { later?.none(); if (reminds.length) { reminds = []; tell(); } } },
+      onThread: (t) => { const hello = t.abilities !== thread.abilities; thread = t; if (hello && t.abilities) { o.hark?.offered(can().includes('named')); o.outside.heeds?.(can().includes('named')); } tell(); if (hello && can().includes(BRAIN)) void brain.look(); if (hello && t.abilities && !t.abilities.includes('reminders')) { later?.none(); if (reminds.length) { reminds = []; tell(); } } },
       onNeed: (e) => { yes.receive(e); held?.receive(e); if (e.type === 'reminders') { later?.has(e.all); reminds = marked(e.all); tell(); } if (e.type === 'late') { late = late && !stood ? `${late}\n${e.text}` : e.text; stood = false; owe(true); tell(); } },
       onRestoreText: (text) => { says(draft.trim() ? `${text}\n${draft}` : text); tell(); },          // before what he has begun to write since: neither is lost
     });

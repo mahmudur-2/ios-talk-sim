@@ -37,9 +37,12 @@ jobs:
       - name: The types of the app
         run: npx tsc --noEmit
 
+      # one test reads an archive with the tar of a Mac and of Windows, which also knows zip
       - name: The app's own tests
         if: ${{ !cancelled() }}
-        run: npm test
+        run: |
+          sudo apt-get install -qq -y libarchive-tools > /dev/null && mkdir -p "$RUNNER_TEMP/bin" && ln -s "$(command -v bsdtar)" "$RUNNER_TEMP/bin/tar"
+          PATH="$RUNNER_TEMP/bin:$PATH" npm test
 
       - name: The talk and the stub of her door
         if: ${{ !cancelled() }}

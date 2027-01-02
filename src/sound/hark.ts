@@ -10,7 +10,7 @@ export type HarkNative = {
   hark?(on: boolean, lost: string): Promise<string>;                       // ok, off, none (not in this app), microphone (refused). lost: what a notice says when it cannot hear any more while the app is not in front
   addListener?(name: 'called' | 'harks' | 'unlocked', f: (e: { locked?: boolean; front?: boolean; rests?: string | null }) => void): { remove(): void };
 };
-export type Called = { locked: boolean };
+export type Called = { locked: boolean; sure?: boolean };                  // sure: he pressed a button, and nobody may have misheard (outside/port.ts)
 // on: he lets it; rests: why it does not hear now (null: it hears). In a talk he sees the talk, and nothing else need be said
 export type HarkIs = { on: boolean; rests: Rests | 'microphone' | 'begins' | null };
 export type Hark = {

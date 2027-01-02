@@ -58,8 +58,8 @@ public class PhoneSoundModule: Module {
 
     AsyncFunction("open") { (road: String, buds: Bool, promise: Promise) in
       DispatchQueue.main.async {
-        // behind a locked screen only an app that hears already may go on hearing: then she was called by her name
-        guard UIApplication.shared.applicationState == .active || self.early.withLock({ $0 != nil }) else {
+        // behind a locked screen only an app that hears already may go on hearing (then she was called by her name), or one that a press of his asked to hear (plugins/TalkIntent.swift)
+        guard UIApplication.shared.applicationState == .active || SoundBehind.may || self.early.withLock({ $0 != nil }) else {
           return promise.resolve(Self.no("sound", "the app is not in front"))
         }
         self.permission { granted in
@@ -242,6 +242,7 @@ public class PhoneSoundModule: Module {
     ear?.rest()
     off = false
     talking = true
+    SoundBehind.runs()
     told = Self.out(session.currentRoute)
     return ["ok": true, "out": told, "clean": engine.inputNode.isVoiceProcessingEnabled, "facts": facts(session, engine)]   // clean: her own voice is taken out of the microphone
   }
@@ -523,6 +524,7 @@ public class PhoneSoundModule: Module {
     guard engine != nil || talking else { return }
     talking = false
     off = false
+    SoundBehind.ends()
     taken()
     // behind a locked screen the ear for her name has to hear before the talk's engine stops; in front of him the music that she interrupted comes back first
     if let ear, !ear.inFront, ear.back() { return stop() }
