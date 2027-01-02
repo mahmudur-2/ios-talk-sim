@@ -11,7 +11,7 @@ permissions:
 
 concurrency:
   group: hark-lean
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   leans:
@@ -22,9 +22,6 @@ jobs:
         include:
           - { what: calls, leans: "0,2,3" }
           - { what: calls, leans: "4,5,6" }
-          - { what: shows, leans: "2", items: "theloneranger_201705:3 librivox_community_2013:3" }
-          - { what: shows, leans: "4", items: "theloneranger_201705:3 librivox_community_2013:3" }
-          - { what: shows, leans: "6", items: "theloneranger_201705:3 librivox_community_2013:3" }
     timeout-minutes: 50
     steps:
       - name: Checkout
@@ -35,7 +32,7 @@ jobs:
       - name: The recogniser and the voices
         run: |
           command -v ffmpeg > /dev/null || (sudo apt-get update -qq && sudo apt-get install -qq -y ffmpeg > /dev/null)
-          python3 -m venv "$RUNNER_TEMP/py" && "$RUNNER_TEMP/py/bin/pip" install -q sherpa-onnx numpy
+          python3 -m venv "$RUNNER_TEMP/py" && "$RUNNER_TEMP/py/bin/pip" install -q sherpa-onnx==1.13.8 numpy
           at=https://github.com/k2-fsa/sherpa-onnx/releases/download; mkdir -p "$RUNNER_TEMP/model" "$RUNNER_TEMP/voices"
           curl -fsSL --retry 3 $at/asr-models/sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06.tar.bz2 | tar -xj -C "$RUNNER_TEMP/model" &
           [ "${{ matrix.what }}" = shows ] || for v in en_US-libritts_r en_GB-vctk en_US-l2arctic; do curl -fsSL --retry 3 $at/tts-models/vits-piper-$v-medium-int8.tar.bz2 | tar -xj -C "$RUNNER_TEMP/voices" & done

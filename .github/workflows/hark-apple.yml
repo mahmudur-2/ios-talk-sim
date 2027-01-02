@@ -28,7 +28,7 @@ jobs:
 
       - name: The voices and the recogniser of the app
         run: |
-          python3 -m venv "$RUNNER_TEMP/py" && "$RUNNER_TEMP/py/bin/pip" install -q sherpa-onnx numpy
+          python3 -m venv "$RUNNER_TEMP/py" && "$RUNNER_TEMP/py/bin/pip" install -q sherpa-onnx==1.13.8 numpy
           at=https://github.com/k2-fsa/sherpa-onnx/releases/download; mkdir -p "$RUNNER_TEMP/model" "$RUNNER_TEMP/voices"
           curl -fsSL --retry 3 $at/asr-models/sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06.tar.bz2 | tar -xj -C "$RUNNER_TEMP/model" &
           for v in en_US-libritts_r en_GB-vctk en_US-l2arctic; do curl -fsSL --retry 3 $at/tts-models/vits-piper-$v-medium-int8.tar.bz2 | tar -xj -C "$RUNNER_TEMP/voices" & done; wait

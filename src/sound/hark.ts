@@ -48,8 +48,10 @@ export function makeHark(native: HarkNative | null, keeps: { read(): boolean; wr
 }
 
 // Her ear at home writes her name in many ways: as it is, as another name that sounds like it, or as a word. So one of the first words has to sound like it, no more: the same first letter, and the letters that are
-// heard (no vowels, no doubles) in the same order. The word of greeting may have grown together with it ("Yo" and her name written as one)
+// heard (no vowels, no doubles) in the same order. The word of greeting may have grown together with it ("Yo" and her name written as one). Right behind "Hey" less is enough, for the phone has heard her name by
+// itself already and this is the second witness: a word that begins like it, or one that rhymes with it. From across a room that is 33 of 48 voices and not 24, and in hundreds of his lines no other one (Jan 2)
 const bones = (s: string) => s.toLowerCase().replace(/[^a-z]/g, '').replace(/(?!^)[aeiouyh]/g, '').replace(/(.)\1+/g, '$1');
 const GREETS = ['yo', 'hey', 'hay', 'hi', 'he', 'ha', 'oh', 'o', 'a', 'e'];
 export const saysName = (text: string, name: string): boolean => text.toLowerCase().trim().split(/\s+/).slice(0, 4).map((w) => w.replace(/[^a-z]/g, ''))
-  .some((w) => [w, ...GREETS.filter((g) => w.startsWith(g + name.slice(0, 1).toLowerCase())).map((g) => w.slice(g.length))].some((x) => bones(x) === bones(name)));
+  .some((w) => [w, ...GREETS.filter((g) => w.startsWith(g + name.slice(0, 1).toLowerCase())).map((g) => w.slice(g.length))].some((x) => bones(x) === bones(name)))
+  || new RegExp(`^\\W*(?:hey|hay|hi)\\W+(?:${name.slice(0, 1)}[aeiouy]\\w*|[a-z]?[iey]+${bones(name).slice(1)}+[ao]h?)\\b`, 'i').test(text);
