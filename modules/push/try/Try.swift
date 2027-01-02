@@ -10,7 +10,8 @@ struct Try: App {
     WindowGroup {
       VStack(spacing: 28) {
         Text(says)
-        Button("Alarm in 45") { Task { says = await Alarms.set("r1", says: "Get up. The train goes at eight.", at: Date().addingTimeInterval(45), sound: "her-loud.wav") ? "alarm set, \(Alarms.may)" : "no alarm, \(Alarms.may)" } }
+        Button("Alarm in 40") { Task { says = await Alarms.set("r1", says: "Get up. The train goes at eight.", at: Date().addingTimeInterval(40), sound: "her-loud.wav") ? "alarm set, \(Alarms.may)" : "no alarm, \(Alarms.may)" } }
+        Button("Plain in 40") { Task { says = await Alarms.set("r3", says: "Get up. The plain one.", at: Date().addingTimeInterval(40), sound: nil) ? "alarm set, \(Alarms.may)" : "no alarm, \(Alarms.may)" } }
         Button("Far away") { Task { says = await Alarms.set("r2", says: "Made up.", at: Date().addingTimeInterval(9_000), sound: nil) ? "far set" : "no alarm, \(Alarms.may)" } }
         Button("Call off") { Alarms.never(["r2"]); says = "called off" }
         Button("Which") { says = "waiting: \(Alarms.waiting(["r1", "r2"]).joined(separator: " "))." }

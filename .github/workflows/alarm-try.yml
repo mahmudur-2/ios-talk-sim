@@ -68,16 +68,30 @@ jobs:
           unzip -q "$RUNNER_TEMP/maestro.zip" -d "$HOME/.maestro-dist"
           echo "$(dirname "$(find "$HOME/.maestro-dist" -type f -path '*/bin/maestro' | head -1)")" >> "$GITHUB_PATH"
 
-      - name: An alarm on the locked phone, with the app closed
+      - name: Is there a sound device for the simulator
         run: |
-          mkdir -p "$RUNNER_TEMP/seen"
-          ( n=0; while sleep 3; do n=$((n+1)); xcrun simctl io booted screenshot "$RUNNER_TEMP/seen/$(printf %03d $n)-$(date +%H%M%S).png" 2>/dev/null; done ) & eye=$!
-          red=0; maestro --device "$PHONE" test --test-output-dir "$RUNNER_TEMP/seen/set" modules/push/try/set.yml || red=1
-          kill $eye || true; date +%T; exit $red
+          system_profiler SPAudioDataType | head -30 || true
+          command -v SwitchAudioSource && SwitchAudioSource -a || true
+
+      # Filmed from the moment it is set: the tool that taps may lose the phone when the alarm takes the screen. board: the number of the process that draws the lock screen, before and after; what it left behind when it fell
+      - name: An alarm on the locked phone with the app closed, first with the iPhone's own sound, then with ours
+        run: |
+          mkdir -p "$RUNNER_TEMP/seen"; cd "$GITHUB_WORKSPACE"
+          board() { xcrun simctl spawn booted launchctl list | awk '/com.apple.SpringBoard$/ {print $1}'; }
+          for which in "Plain in 40" "Alarm in 40"; do
+            name="${which%% *}"; before=$(board)
+            xcrun simctl io booted recordVideo --codec h264 --force "$RUNNER_TEMP/seen/$name.mp4" & film=$!
+            maestro --device "$PHONE" test -e WHICH="$which" --test-output-dir "$RUNNER_TEMP/seen/$name" modules/push/try/set.yml || echo "$name: the walk did not end well"
+            echo "$name: the walk ended $(date +%T)"; sleep 55; kill -INT $film; wait $film || true
+            echo "$name: board $before -> $(board), ended $(date +%T)"
+            xcrun simctl io booted screenshot "$RUNNER_TEMP/seen/$name-after.png" || true
+          done
+          cp ~/Library/Logs/DiagnosticReports/*SpringBoard* "$RUNNER_TEMP/seen/" 2>/dev/null || echo "no report of a fall"
+          ls -la ~/Library/Logs/DiagnosticReports | tail -12
 
       - name: What the phone wrote down about the alarm and its sound
         if: always()
-        run: xcrun simctl spawn booted log show --last 4m --style compact --predicate 'eventMessage CONTAINS[c] "her-loud" OR (eventMessage CONTAINS[c] "alert" AND eventMessage CONTAINS[c] "tone") OR (process == "mobiletimerd") OR eventMessage CONTAINS "com.example.alarmtry" AND eventMessage CONTAINS[c] "alarm"' 2>/dev/null | cut -c1-420 | grep -iE "her-loud|tone|sound|fire|alert|error" | tail -60
+        run: xcrun simctl spawn booted log show --last 9m --style compact --predicate 'eventMessage CONTAINS "Tone Alert:" OR eventMessage CONTAINS "ringer switch" OR eventMessage CONTAINS "firing alarmkit" OR eventMessage CONTAINS "fired alarmkit" OR eventMessage CONTAINS "ringer volume" OR (process == "ReportCrash") OR (process == "launchd_sim" AND eventMessage CONTAINS "SpringBoard")' 2>/dev/null | cut -c1-360 | tail -60
 
       - name: A notice with our own sound on the locked phone
         if: always()
