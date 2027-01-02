@@ -1502,7 +1502,7 @@ test('F1 cold-start against step-mode door stub (makeTalkGate + shareSound + mak
 });
 
 // The phone heard her name by itself (sound/hark.ts), or he pressed the button that leaves the phone locked (outside/port.ts)
-const HELLO = { type: 'hello', abilities: ['talk', 'history', 'named'] }, asks = (r: Rig) => r.sent().filter((j) => (j as { type: string }).type === 'history').length;
+const HELLO = { type: 'hello', abilities: ['talk', 'history', 'named'] }, lines = (r: Rig) => r.sent().filter((j) => !('before' in j)).map((j) => j.type as string).filter((t) => t === 'history' || t === 'unlocked'), asks = (r: Rig) => lines(r).filter((t) => t === 'history').length;   // with `before` it is the question whether the line lives
 const start = (r: Rig) => r.sent().filter((j) => j.type === 'start').at(-1) as { named?: boolean; locked?: boolean } | undefined;
 
 test('called by her name behind a locked screen: the talk opens there, its start says so, and his thread is asked for only when the phone is unlocked', async () => {
@@ -1514,7 +1514,7 @@ test('called by her name behind a locked screen: the talk opens there, its start
   assert.equal(asks(r), 1, 'the line came back: nothing of his thread comes onto a locked phone');
   r.m.unlocked(); r.m.front(true);
   assert.equal(asks(r), 2);
-  assert.deepEqual(r.sent().map((j) => j.type as string).filter((t) => t === 'unlocked' || t === 'history'), ['history', 'unlocked', 'history'], 'her side hears it first, and once');
+  assert.deepEqual(lines(r), ['history', 'unlocked', 'history'], 'her side hears it first, and once');
   r.listen(); r.her({ type: 'heard', text: 'Hey Meera, what is next?' }); r.her({ type: 'state', state: 'thinking' }); r.her({ type: 'done' }); r.her({ type: 'state', state: 'idle' }); r.tick(600);
   assert.deepEqual([start(r)?.named, start(r)?.locked], [true, false], 'from then on it is his own talk');
 });
