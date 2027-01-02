@@ -59,7 +59,7 @@ export function Foot({ thing: now }: { thing: Thing }) {
                 {answers.map((a, i) => <View key={a.id} style={{ flexDirection: 'row', flex: a.words.length > thing.long[0] ? thing.long[1] : 1 }}><Button wide second={i > 0 || a.id === 'later'} testID={`thing-${a.id}`} words={a.words} onPress={() => answer(a)} /></View>)}
               </View>
             ) : null}
-            {asks && !x.answers?.length && !slid ? <View style={{ alignItems: 'center', paddingTop: thing.line }}><Words testID="thing-go" as="quiet" text={THING.letGo} max={wide} still onHandle={gone.let} /></View> : null}
+            {asks && !x.answers?.length && !slid ? <View style={{ alignItems: 'center', paddingTop: thing.line }}><Words testID="thing-let" as="quiet" text={THING.letGo} max={wide} still onHandle={gone.let} /></View> : null}
           </View>
         )}
       </Turn>

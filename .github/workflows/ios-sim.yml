@@ -231,6 +231,18 @@ jobs:
           echo "sound-files: $n"
           [ "$n" = 0 ]
 
+      # F16 is new, and where its slide begins is worked out and not measured: a try of its own, and a flow like the others once it was green here
+      - name: F16, her made things, a try that does not count yet
+        if: ${{ !cancelled() && env.DOOR == 'kept' && matrix.part == 2 }}
+        continue-on-error: true
+        timeout-minutes: 10
+        env:
+          MAESTRO_DRIVER_STARTUP_TIMEOUT: 120000
+          MAESTRO_CLI_NO_ANALYTICS: 1
+        run: |
+          . "$RUNNER_TEMP/flow.sh"
+          flow f16 f16
+
       # F10 is a try: the pull in the middle of a sheet runs on an iPhone's own scrolling, and no other check has that. It comes after every flow that counts, it has
       # two tries, and it can make this run neither red nor longer than the minutes it is given here.
       - name: F10, a try that does not count (the pull in the middle of a sheet)
@@ -279,6 +291,7 @@ jobs:
           MAESTRO_CLI_NO_ANALYTICS: 1
         run: |
           . "$RUNNER_TEMP/flow.sh"
+          xcrun simctl ui booted content_size large   # the picture above may have stopped in the middle
           flow f15 f15
 
       - name: On failure, print what the app shows and its log

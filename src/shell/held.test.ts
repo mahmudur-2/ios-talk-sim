@@ -123,7 +123,7 @@ test('no answer: after the whole time he has the thing as it stands; and where n
   assert.equal(r.x('H2')!.touch, 'away');
 });
 
-test('the line breaks after his touch: the first list of the new line is how it stood, then the same touch goes out again under the same number', () => {
+test('the line breaks after his touch: where the first list of the new line shows the thing as it stood, the same touch goes out again under the same number; where it stands otherwise nothing does', () => {
   const r = rig();
   r.up(); r.act('H6', 'yes');
   const [first] = r.sent;
@@ -135,11 +135,13 @@ test('the line breaks after his touch: the first list of the new line is how it 
   assert.deepEqual([r.sent.length, r.sent[1], r.sent[2].on, r.x('H6')!.touch], [3, first, 'H2', 'sent']);
   r.hers.act(first); r.list(r.hers.act(first));
   assert.deepEqual([r.hers.acts().length, r.x('H6')!.result?.says, r.x('H2')!.touch], [1, 'It’s in.', 'sent'], 'it counted once');
-  // before: a first list in which his touch had done its work already counted for nothing, and the card stood dim until the time was over
-  const s = rig();
-  s.up(); s.act('H6', 'yes'); const done = s.hers.act(s.sent[0]);
-  s.hello('talk', 'holds'); s.list(done); s.list(s.hers.act(s.sent.at(-1)!)); s.late();
-  assert.deepEqual([s.x('H6')!.touch, s.x('H6')!.result?.says, s.hers.acts().length], [undefined, 'It’s in.', 1]);
+  // it was done before the line broke; or she has made another thing of it since, to which he never said yes
+  for (const then of [(s: ReturnType<typeof rig>) => s.hers.act(s.sent[0]), () => THINGS.map((x) => (x.id === 'H6' ? { ...x, asks: { by: 'slide', words: 'Put it in', says: 'It also deletes old.html.' } } : x))]) {
+    const s = rig();
+    s.up(); s.act('H6', 'yes'); const list = then(s);
+    s.hello('talk', 'holds'); s.list(list);
+    assert.deepEqual([s.x('H6')!.touch, s.sent.length], [undefined, 1]);
+  }
 });
 
 test('what he throws away is gone at once, and goes out until she has heard it; a thing that she no longer holds takes no touch', () => {

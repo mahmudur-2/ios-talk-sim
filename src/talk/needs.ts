@@ -32,7 +32,7 @@ export type NeedFromHer =
   | { type: 'history'; lines: HistoryLine[]; more: boolean }                               // 12: oldest first
   | { type: 'wipe'; id: string; lines: string[] | 'all' }                                  // 13
   | { type: 'job'; id: string; key?: string; status: JobStatus; lineId?: string; summary: string; at?: number }    // 15: job result back to the phone
-  | { type: 'reminders'; all: Ring[] }                                                     // all that are still ahead, the next one first; always the whole list
+  | { type: 'reminders'; all: Ring[] }                                                     // all that are ahead, the next one first, and for ten minutes more each whose hour has come and that he does not know of yet; always the whole list
   | { type: 'holds'; things: unknown[] };                                                  // what she holds, all of it, the newest first (shell/held.ts reads each one)
 
 const WHYS: readonly Why[] = ['changed', 'used', 'late', 'unknown'];

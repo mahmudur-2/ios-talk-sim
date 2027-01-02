@@ -14,6 +14,7 @@ import type { Give, Went } from '../jobs/give.ts';
 import { makePhoneOutside } from '../outside/phone.ts';
 import type { Outside } from '../outside/port.ts';
 import type { Given } from '../phone/port.ts';
+import type { NativeLater } from '../push/later.ts';
 import type { BrainFetch } from '../shell/brain.ts';
 import type { FileFetch } from '../shell/held.ts';
 import type { Door } from '../shell/shell.ts';
@@ -29,14 +30,14 @@ import { homeSays } from './home/says.ts';
 const DOOR: Door = { address: 'https://door.example', clientId: 'made-up-id.access', clientSecret: 'made-up-secret' }, wait = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 const all: Her[] = [];
 test.afterEach(() => { all.splice(0).forEach((h) => h.close()); });              // no line of a made-up door goes on trying
-function rig(o: { door?: Door | null | 'locked'; kept?: Record<string, unknown>; awayMs?: number; held?: Held; saves?: () => Promise<void>; mute?: boolean; opens?: readonly string[]; front?: boolean; takesAnyway?: boolean; outside?: Outside; give?: Give; fetch?: BrainFetch; files?: FileFetch } = {}) {       // files: the road to her files, and then no side is given: the real one is made
+function rig(o: { door?: Door | null | 'locked'; kept?: Record<string, unknown>; awayMs?: number; held?: Held; saves?: () => Promise<void>; mute?: boolean; opens?: readonly string[]; front?: boolean; takesAnyway?: boolean; outside?: Outside; give?: Give; fetch?: BrainFetch; files?: FileFetch; ringer?: NativeLater } = {}) {       // files: the road to her files, and then no side is given: the real one is made
   const socks: (LineSocket & { sent: { type: string; text?: string }[] })[] = [], kept: Record<string, unknown> = { ...o.kept }, saved: Door[] = [], acts: unknown[] = [];
   const one = <T,>(k: string, none: T) => ({ read: () => (kept[k] as T) ?? none, write: (v: T) => { kept[k] = v; } });
   const keeps: Keeps = { door: { read: async () => { if (o.door === 'locked') throw new Error('locked'); return o.door === undefined ? DOOR : o.door; }, save: async (d) => { await o.saves?.(); saved.push(d); } }, words: one('words', ''), owes: one('owes', false), opened: one('opened', false), since: one('since', 0), told: one('told', '') };
   const sound: Sound = { open: async () => ({ ok: true, out: 'speaker' }), close() {}, mic() {}, play() {}, halt() {}, listen: () => () => {} };
   let held = o.held ?? { says: null, things: [] }; const eyes = new Set<(h: Held) => void>();
   const her = makeHer({
-    name: 'Her', keeps, sound, outside: o.outside ?? { take: () => false, listen: () => () => {} }, awayMs: o.awayMs ?? 60_000, mute: o.mute ?? true, opens: o.opens, front: o.front, takesAnyway: o.takesAnyway, give: o.give, fetch: o.fetch ?? (async () => { throw new Error('no road'); }),
+    name: 'Her', keeps, sound, outside: o.outside ?? { take: () => false, listen: () => () => {} }, awayMs: o.awayMs ?? 60_000, mute: o.mute ?? true, opens: o.opens, front: o.front, takesAnyway: o.takesAnyway, give: o.give, ringer: o.ringer, fetch: o.fetch ?? (async () => { throw new Error('no road'); }),
     connect: () => { const s = { binaryType: '', onopen: null, onmessage: null, onerror: null, onclose: null, sent: [], send(d: unknown) { if (typeof d === 'string') s.sent.push(JSON.parse(d)); }, close() { s.onclose?.({}); } } as unknown as (typeof socks)[number]; socks.push(s); return s; },
     ...(o.files ? { files: o.files } : { side: { now: () => held, watch: (f) => { eyes.add(f); return () => { eyes.delete(f); }; }, act: (a) => acts.push(a) } }),
   });
@@ -461,6 +462,17 @@ test('where no side is given what she holds comes over her line: Home says it, h
   assert.match(String(r.kept.told), /H6/);
   assert.equal(await r.her.keepDoor({ ...DOOR, address: 'https://another.example' }), 'kept');
   assert.deepEqual(ids(), []);
+});
+
+test('her reminders come over her line to the notices of this phone, and she hears which ones ring; in a talk the next minute is hers, and where her line is gone it is the phone\'s', async () => {
+  const set = new Map<string, number>(), r = rig({ ringer: { later: async (id, _t, _b, at) => { set.set(id, at); return true; }, never: (ids) => { ids.forEach((id) => set.delete(id)); }, own: async () => ({ device: 'd1', may: true, waiting: [...set.keys()], shown: [] }) } });
+  const said = () => r.socks.flatMap((s) => s.sent as { type: string; rings?: string[] }[]).filter((j) => j.type === 'reminders').map((j) => j.rings), at = Date.now() + 30_000, list = { type: 'reminders', all: [{ id: 'r1', at, title: 'Her', body: 'The fern.' }] };
+  await wait(); r.up(['reminders']); r.say(list); await wait(5);
+  assert.deepEqual([[...set], said()], [[['r1', at]], [['r1']]]);
+  r.her.touch(); await wait(5); assert.deepEqual([r.her.now().open, set.size], [true, 0], 'she says it herself');
+  r.say(list); await wait(5); assert.deepEqual([set.size, said().at(-1)], [0, []]);
+  r.drop(); await wait(5); assert.deepEqual([...set.keys()], ['r1'], 'her line is gone: nobody else tells him');
+  await wait(550); r.up([]); await wait(5); assert.equal(set.size, 0, 'her server does not ring this way any more');
 });
 
 test('who thinks for her is asked and shown only where she names it: then under her name stands a sentence he can change, by home\'s word alone, and no touch on it goes to her day', async () => {

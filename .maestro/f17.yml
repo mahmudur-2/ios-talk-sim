@@ -117,3 +117,35 @@ appId: com.example.appspike
 - tapOn:
     id: "bar-end"
     waitToSettleTimeoutMs: 500
+
+# f. One comes due while he talks, and he hangs up before she gets to say it: it rings that moment, and she hears that he has it (it rang with the app open: no new list, no new start).
+- tapOn:
+    id: "light"
+    waitToSettleTimeoutMs: 500
+- assertVisible:
+    id: "light"
+    text: "She listens"
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/remind?in=15&says=The%20bread."
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/wait?due=1"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F17 f: its minute came in the talk"
+- tapOn:
+    id: "bar-end"
+    waitToSettleTimeoutMs: 500
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/wait?shown=2"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F17 f: it rang once the talk was over, and she hears so"

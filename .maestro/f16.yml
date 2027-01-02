@@ -1,0 +1,179 @@
+# F16: what her hands made, on his phone. Home says what waits for his yes; he looks at it, puts it in, takes it back and puts it in again. Then the page that she made: a picture in her
+# list and in its sheet, and at a touch the page itself over the whole screen, which runs there. Then he throws it away, and she hears of it after five seconds.
+# The stub names `holds` only here (/holds?on=1): seven made-up things, one of them a page with its two files. The flow looks at both sides: what stands on the glass, and what came there
+# (/counts: each touch once). Its pictures stay with the run.
+# Made-up values only, given by the workflow with -e (STUB, STUB_ID, STUB_SECRET).
+# says is her sentence on Home, title the name of a thing in its sheet, thing-result what became of it, made the page as a
+# picture, page-back the one word over the page that leads back. A line of her list, and an answer, it touches by the words themselves: they are hers, and no part of the app is named after them.
+appId: com.example.appspike
+---
+# before each flow: /reset, and a new start of the app (data and Keychain kept). Here her side names it before the app's line opens
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/reset"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "before F16: /reset answered 200"
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/holds?on=1"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "before F16: /holds?on=1 answered 200"
+- launchApp:
+    stopApp: true
+    clearState: false
+    clearKeychain: false
+- extendedWaitUntil:
+    visible:
+      id: "name"
+      text: 'Home answers\.'
+    timeout: 30000
+
+# a. Home says what waits for his yes. "Show me" opens it: what stood there, what stands there now, and his slide.
+- extendedWaitUntil:
+    visible:
+      id: "says"
+      text: 'The header said Febuary, it says February now\.'
+    timeout: 10000
+- takeScreenshot: home
+- tapOn:
+    text: "Show me"
+    waitToSettleTimeoutMs: 500
+- assertVisible:
+    id: "title"
+    text: "A typo in the header"
+- assertVisible:
+    text: 'Febuary classes'
+- assertVisible:
+    text: 'February classes'
+- takeScreenshot: change
+
+# b. He slides, and it is in; he takes it back, and puts it in again. Each time the sheet says so once her side has said it. (88 %: the middle of the track on the iPhone 16 that the workflow
+# takes first, 393 x 852; the foot of a sheet hangs at the screen's foot, so what stands over it does not move the track.)
+- swipe:
+    start: 14%, 88%
+    end: 95%, 88%
+    waitToSettleTimeoutMs: 500
+- extendedWaitUntil:
+    visible:
+      id: "thing-result"
+      text: 'It’s in\..*'
+    timeout: 8000
+- takeScreenshot: in
+- tapOn:
+    text: "Undo"
+    waitToSettleTimeoutMs: 500
+- extendedWaitUntil:
+    visible:
+      text: "Put it back in"
+    timeout: 8000
+- takeScreenshot: taken-back
+- tapOn:
+    text: "Put it back in"
+    waitToSettleTimeoutMs: 500
+- extendedWaitUntil:
+    visible:
+      id: "thing-result"
+      text: 'It’s in\..*'
+    timeout: 8000
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/counts"
+- assertTrue:
+    condition: "${output.j.holds.length == 3 && output.j.holds[0].does == 'yes' && output.j.holds[1].does == 'undo' && output.j.holds[2].does == 'back' && output.j.holds[2].on == 'H6'}"
+    label: "F16 b: his three touches came once each"
+
+# c. The sheet goes down by its head, and a pull up on Home shows all that she holds. In it lies the page, with its picture.
+- swipe:
+    start: 50%, 20%
+    end: 50%, 85%
+    waitToSettleTimeoutMs: 500
+- swipe:
+    start: 50%, 62%
+    end: 50%, 30%
+    waitToSettleTimeoutMs: 500
+- extendedWaitUntil:
+    visible:
+      text: 'Three glazes run out this month, Celadon first, in nine days\.'
+    timeout: 8000
+- takeScreenshot: list
+- tapOn:
+    text: 'Three glazes run out this month, Celadon first, in nine days\.'
+    waitToSettleTimeoutMs: 500
+- extendedWaitUntil:
+    visible:
+      id: "made"
+    timeout: 8000
+- takeScreenshot: page-in-its-sheet
+
+# d. A touch on the picture, and the page itself fills the screen. It runs: its button answers. One word leads back.
+- tapOn:
+    id: "made"
+    waitToSettleTimeoutMs: 500
+- extendedWaitUntil:
+    visible:
+      text: "What to order"
+    timeout: 15000
+- takeScreenshot: page
+- tapOn:
+    text: "What to order"
+    waitToSettleTimeoutMs: 500
+- extendedWaitUntil:
+    visible:
+      text: "Celadon, Tenmoku, Shino"
+    timeout: 5000
+- takeScreenshot: page-runs
+- tapOn:
+    id: "page-back"
+    waitToSettleTimeoutMs: 500
+- extendedWaitUntil:
+    notVisible:
+      id: "page-back"
+    timeout: 5000
+- assertVisible:
+    id: "made"
+
+# e. He throws it away: in the list, to the left. It can be had back for five seconds; then her side hears of it, once, and the line is gone.
+- swipe:
+    start: 50%, 20%
+    end: 50%, 85%
+    waitToSettleTimeoutMs: 500
+- swipe:
+    start: 50%, 62%
+    end: 50%, 30%
+    waitToSettleTimeoutMs: 500
+- extendedWaitUntil:
+    visible:
+      text: 'Three glazes run out this month, Celadon first, in nine days\.'
+    timeout: 8000
+- swipe:
+    from:
+      text: 'Three glazes run out this month, Celadon first, in nine days\.'
+    direction: LEFT
+    waitToSettleTimeoutMs: 500
+- extendedWaitUntil:
+    visible:
+      id: "undo"
+    timeout: 3000
+- takeScreenshot: thrown-away
+- extendedWaitUntil:
+    notVisible:
+      id: "undo"
+    timeout: 9000
+- assertNotVisible:
+    text: 'Three glazes run out this month, Celadon first, in nine days\.'
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/counts"
+- assertTrue:
+    condition: "${output.j.holds.length == 4 && output.j.holds[3].on == 'H4' && output.j.holds[3].does == 'gone'}"
+    label: "F16 e: she heard once that it is thrown away"

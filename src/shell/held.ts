@@ -3,7 +3,8 @@
 // - A broken thing is left out and never the whole list; a kind that is not read here is shown plainly. Her words are words: a bracket in them is no handle.
 // - His touch goes out once, under a number of its own, and the thing is marked until she has answered (touch: 'sent'). Her next list is the truth; but while a job of hers runs a new list comes every
 //   few seconds, so only one in which this very thing stands otherwise is the answer. None for ANSWER_MS: then it stands as she says, or home was not reached.
-// - A line that broke took a touch with it, perhaps: the first list on the new line says how things stood, and then the same touch goes out again under the same number, which counts once.
+// - A line that broke took a touch with it, perhaps. Where the first list on the new line shows the thing as he touched it, the same touch goes out again under the same number; where it stands otherwise
+//   that is the answer, or no longer what he saw when he said yes: nothing goes out. What he throws away is thrown away however it stands.
 // - Home says one thing at a time: what waits for his yes, then what is finished and new to him. The words are hers, the two answers the app's.
 // - A file of a thing comes from her door with the two headers, once, and stays in memory: her door says no-store, so a picture drawn twice would else be fetched twice, also in the moment it grows.
 // On the phone's disk lies nothing of all this but the ids that Home has told him of (told).
@@ -135,7 +136,7 @@ export function makeHeld(o: { door: () => Door | null; send: (j: NeedToHer) => b
     list = things;
     for (const s of [...sent.values()]) {
       const x = things.find((t) => t.id === s.a.on);
-      if (x && (first || how(x) === s.was)) { s.heard = true; continue; }
+      if (x && (s.a.does === 'gone' || how(x) === s.was)) { s.heard = true; continue; }
       over(s.a.on);
       if (x?.result && offers(x, s.a.does)) marks.set(x.id, { touch: 'not', says: x.result.says });       // it offers what he touched as before, and says something else: that is why
     }

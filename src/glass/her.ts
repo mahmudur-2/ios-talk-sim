@@ -143,7 +143,7 @@ export function makeHer(o: { name: string; opens?: readonly string[]; keeps: Kee
     if (talk?.thinksOn()) owe(true);
     last = null;
     const n = now();
-    if (n.open !== told?.open) later?.talks(n.open);
+    if (n.open !== told?.open || n.home !== told?.home) later?.talks(n.open, n.home === 'open');
     if (told && same(told, n)) { last = told; return; }
     told = n;
     seen.forEach((f) => f(n));

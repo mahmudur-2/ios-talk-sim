@@ -528,7 +528,7 @@ export function makeTalk(o: {
     if (away) look(); else if (note === N7) { note = gone ? N13 : failed; settle(); }
   };
   const line = makeTalkLine({ ...o.door, connect: steady(o.connect, { clock, now, tells: wired }), away: () => noWire, clock, on: (e) => {
-    if (e.type === 'hello' || e.type === 'ask' || e.type === 'record' || e.type === 'late' || e.type === 'history' || e.type === 'wipe' || e.type === 'job' || e.type === 'holds') {
+    if (e.type === 'hello' || e.type === 'ask' || e.type === 'record' || e.type === 'late' || e.type === 'history' || e.type === 'wipe' || e.type === 'job' || e.type === 'holds' || e.type === 'reminders') {
       handleNeed(e);
       if (e.type === 'wipe') settle();
       return;

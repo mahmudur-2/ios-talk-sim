@@ -11,6 +11,7 @@ import { bar, itself, page, press, sheet } from '../../look/measures.ts';
 import { THING, WORDS } from '../../look/words.ts';
 import { pillBottomOffset } from '../bar/geometry.ts';
 import { useGlass } from '../here.ts';
+import { thin } from '../light/paint.ts';
 import { Press, T, useLook } from '../look.tsx';
 import { appear, run } from '../move.ts';
 import { Picture, useFile } from '../Picture.tsx';
@@ -52,7 +53,7 @@ export function Itself({ thing: x, file, from, gone }: { thing: Thing; file: str
             {sight ? (
               <Animated.View style={[styles.cut, under]}>
                 <ScrollView scrollEnabled={stands && (html === null || !phone.leaf)} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: round + low + itself.back + itself.gap }}>
-                  <Picture name={sight.picture} width={wide} height={Math.round(wide * sight.high)} corners={0} label={x.title} style={styles.clear} />
+                  <Picture name={sight.picture} width={wide} height={Math.round(wide * sight.high)} corners={0} label={x.title} style={{ backgroundColor: thin(l.ground, 0) }} />
                 </ScrollView>
               </Animated.View>
             ) : null}
@@ -71,7 +72,7 @@ export function Itself({ thing: x, file, from, gone }: { thing: Thing; file: str
   );
 }
 const styles = StyleSheet.create({
-  at: { position: 'absolute', left: 0, transformOrigin: 'left top' }, cut: { flex: 1, overflow: 'hidden' }, clear: { backgroundColor: 'transparent' },
+  at: { position: 'absolute', left: 0, transformOrigin: 'left top' }, cut: { flex: 1, overflow: 'hidden' },
   foot: { position: 'absolute', left: 0, right: 0, bottom: 0 }, rows: { alignItems: 'center', gap: itself.gap },
   pill: { minHeight: itself.back, borderRadius: itself.back / 2, paddingHorizontal: press.pad, paddingVertical: itself.gap / 2, justifyContent: 'center', borderWidth: 1 },
   edge: { position: 'absolute', left: 0, bottom: 0, width: sheet.side - 4 },
