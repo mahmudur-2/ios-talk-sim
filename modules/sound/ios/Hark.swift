@@ -69,7 +69,7 @@ final class Finder {
     struct Look: Decodable { let score: Float, threshold: Float, paths: Int32 }
     guard let words = try? String(contentsOfFile: file("words.txt"), encoding: .utf8), !words.isEmpty,
       let data = FileManager.default.contents(atPath: file("look.json")), let look = try? JSONDecoder().decode(Look.self, from: data) else { return nil }
-    let texts = [file("encoder.onnx"), file("decoder.onnx"), file("joiner.onnx"), file("sounds.txt"), "cpu", words].map { strdup($0)! }
+    let texts = [file("encoder.onnx"), file("decoder.onnx"), file("joiner.onnx"), file("sounds.txt"), "cpu", words].map { (s: String) -> UnsafeMutablePointer<CChar> in strdup(s) }
     defer { texts.forEach { free($0) } }
     var c = SherpaOnnxKeywordSpotterConfig()
     c.feat_config.sample_rate = Int32(RATE)
