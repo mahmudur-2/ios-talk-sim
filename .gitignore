@@ -49,3 +49,6 @@ app-push.log
 
 # files of this PC only
 .local/
+
+# the finder of spoken words, fetched by plugins/with-hark.js
+modules/sound/ios/vendor/

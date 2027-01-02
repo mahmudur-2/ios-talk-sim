@@ -10,14 +10,23 @@ import type { Native, NativeEvents } from './phone.ts';
 // the fake native side, as PhoneOutsideModule.swift: one mark; a press sets it and tells JavaScript
 function fakeNative() {
   let mark = false;
-  let on: NativeEvents['press'] | undefined;
+  const on: Partial<NativeEvents> = {};
   const native: Native = {
     take() { const was = mark; mark = false; return was; },
-    addListener(_name, listener) { on = listener; return { remove() { on = undefined; } }; },
+    addListener(name, listener) { on[name] = listener; return { remove() { delete on[name]; } }; },
   };
   const outside = makePhoneOutside(native);
-  return { outside, press: () => { mark = true; on?.(); } };
+  return { outside, press: () => { mark = true; on.press?.(); }, blind: (e: { locked?: boolean }) => on.blind?.(e) };
 }
+
+test('the press that leaves the phone locked acts in its moment and says whether it was locked; before the app listens it is nobody\'s, and it leaves no mark', () => {
+  const f = fakeNative(), got: unknown[] = [];
+  f.blind({ locked: false });
+  f.outside.listen((by) => { got.push(by); });
+  f.blind({ locked: false }); f.blind({}); f.press();
+  assert.deepEqual(got, [{ locked: false, sure: true }, { locked: true, sure: true }, undefined]);
+  assert.equal(f.outside.take(), false);
+});
 
 test('T14 take: false when no press came', () => {
   const f = fakeNative();

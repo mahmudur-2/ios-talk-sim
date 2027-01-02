@@ -1,0 +1,64 @@
+name: hark-apple
+
+# A call from across the room, in 48 voices and a made-up name: what does Apple's own recogniser on the device write down for it, and what the one that lies in the app, as it is and when it leans towards the
+# name? And how often does the name come up in shows in which nobody says it? Started by hand only.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hark-apple
+  cancel-in-progress: true
+
+jobs:
+  calls:
+    runs-on: macos-26
+    timeout-minutes: 55
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Apple's recogniser, built
+        run: swiftc -O -parse-as-library modules/sound/test/hark/apple.swift -o "$RUNNER_TEMP/apple"
+
+      - name: The voices and the recogniser of the app
+        run: |
+          python3 -m venv "$RUNNER_TEMP/py" && "$RUNNER_TEMP/py/bin/pip" install -q sherpa-onnx numpy
+          at=https://github.com/k2-fsa/sherpa-onnx/releases/download; mkdir -p "$RUNNER_TEMP/model" "$RUNNER_TEMP/voices"
+          curl -fsSL --retry 3 $at/asr-models/sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06.tar.bz2 | tar -xj -C "$RUNNER_TEMP/model" &
+          for v in en_US-libritts_r en_GB-vctk en_US-l2arctic; do curl -fsSL --retry 3 $at/tts-models/vits-piper-$v-medium-int8.tar.bz2 | tar -xj -C "$RUNNER_TEMP/voices" & done; wait
+
+      - name: The calls, beside the phone, across the room, and beside a TV
+        run: |
+          cd "$RUNNER_TEMP"; here="$GITHUB_WORKSPACE/modules/sound/test/hark"
+          py/bin/python "$here/calls.py" say voices said "Hey Meera!" "Hey Meera, what's next today?"
+          py/bin/python "$here/calls.py" shows shows theloneranger_201705:2 librivox_community_2013:2
+          tv=$(ls shows/*.wav | head -1)
+          node "$here/room.mjs" said near 0.6 25; node "$here/room.mjs" said far 3.2 15; node "$here/room.mjs" said far-tv 2.5 10 "$tv"
+
+      - name: Apple's recogniser hears them
+        timeout-minutes: 20
+        run: |
+          cd "$RUNNER_TEMP"; here="$GITHUB_WORKSPACE/modules/sound/test/hark"
+          ./apple apple.json "Meera,Hey Meera" near far far-tv
+          py/bin/python "$here/calls.py" count "\b(m[eiy]+r+(a|ah|o|uh|e|er)?s?|my ?ra)\b" apple.json
+
+      - name: The one in the app hears them
+        if: ${{ !cancelled() }}
+        run: |
+          cd "$RUNNER_TEMP"; here="$GITHUB_WORKSPACE/modules/sound/test/hark"
+          py/bin/python "$here/calls.py" hear model own.json "Hey Meera,Hey Mira,Meera,Mira" near far far-tv
+          py/bin/python "$here/calls.py" count "\b(m[eiy]+r+(a|ah|o|uh|e|er)?s?|my ?ra)\b" own.json
+
+      - name: Both hear shows in which nobody says it
+        if: ${{ !cancelled() }}
+        timeout-minutes: 25
+        run: |
+          cd "$RUNNER_TEMP"; here="$GITHUB_WORKSPACE/modules/sound/test/hark"
+          (./apple apple-tv.json "Meera,Hey Meera" shows/*.wav || true) & py/bin/python "$here/calls.py" hear model own-tv.json "Hey Meera,Hey Mira,Meera,Mira" shows/*.wav; wait
+          for f in apple-tv.json own-tv.json; do [ -f $f ] && py/bin/python "$here/calls.py" count "\b(m[eiy]+r+(a|ah|o|uh|e|er)?s?|my ?ra)\b" $f; done

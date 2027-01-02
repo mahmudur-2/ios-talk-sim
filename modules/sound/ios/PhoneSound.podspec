@@ -18,5 +18,6 @@ Pod::Spec.new do |s|
     'DEFINES_MODULE' => 'YES',
   }
 
-  s.source_files = "**/*.swift"
+  s.source_files = "*.swift"
+  s.vendored_frameworks = "vendor/SherpaOnnxC.xcframework"   # fetched by plugins/with-hark.js
 end

@@ -33,6 +33,14 @@ test('each one that is ahead gets a notice of the phone; what was moved gets its
   assert.deepEqual([...p.set], [['b', 30]]); assert.deepEqual(p.said, [says(['a', 'b']), says(['b'])]);
 });
 
+test('on a locked phone only the one that somebody has just set there comes: it rings too, and his others stay, also those that this app has not heard of yet', async () => {
+  const p = phone(); p.later.has([r('a', 10 * MIN), r('b', 20 * MIN)]); await rest(); p.later.has([r('c', 5 * MIN)], true); await rest();
+  assert.deepEqual([...p.set.keys()], ['a', 'b', 'c']); assert.deepEqual(p.said.at(-1), says(['a', 'b', 'c']));
+  const n = phone(); n.set.set('old', 30 * MIN); n.later.has([r('c', 5 * MIN)], true); await rest(); assert.deepEqual([...n.set.keys()], ['old', 'c']); assert.deepEqual(n.said, [says(['c', 'old'])], 'what the answer leaves out counts there as no longer set');
+  n.later.has([r('c', 5 * MIN)]); await rest(); assert.deepEqual([...n.set.keys()], ['c'], 'the whole list is the word on all of them again');
+  assert.deepEqual(parseNeed(JSON.stringify({ type: 'reminders', all: [r('c', 5)], adds: true })), { type: 'reminders', all: [r('c', 5)], adds: true });
+});
+
 test('what it has shown him stands in each answer, and so does the device it was: she does not tell him a second time', async () => {
   const p = phone(); p.later.has([r('a', 10)]); await rest(); p.goes(10);      // it rang, and he opens the app
   p.later.has([r('a', 10), r('b', 20)]); await rest(); assert.deepEqual(p.said, [says(['a']), says(['a', 'b'], ['a'])]);

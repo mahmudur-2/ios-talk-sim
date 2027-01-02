@@ -348,10 +348,10 @@ public class PhonePushModule: Module {
         let sees = his.authorizationStatus == .authorized && (his.alertSetting == .enabled || his.lockScreenSetting == .enabled || his.notificationCenterSetting == .enabled)
         center.getPendingNotificationRequests { all in
           let own = OwnNotices.all, lines = OwnNotices.lines, now = Date().timeIntervalSince1970 * 1000
-          let waiting = Set(all.map { $0.identifier }).union(Alarms.waiting(Array(own.keys)))
+          let loud = Set(Alarms.waiting(Array(own.keys))), waiting = Set(all.map { $0.identifier }).union(loud)
           let over = own.filter { $0.value <= now && $0.value > now - 86_400_000 && !waiting.contains($0.key) }.map { $0.key }
           let shown = over.filter { sees || lines[$0] == OwnNotices.loud }
-          promise.resolve(["device": OwnNotices.device, "may": his.authorizationStatus == .authorized, "asks": his.authorizationStatus == .notDetermined, "waiting": Array(waiting), "shown": shown, "turn": OwnNotices.last(over), "alarms": Alarms.may] as [String: Any])
+          promise.resolve(["device": OwnNotices.device, "may": his.authorizationStatus == .authorized, "asks": his.authorizationStatus == .notDetermined, "waiting": Array(waiting), "loud": Array(loud), "shown": shown, "turn": OwnNotices.last(over), "alarms": Alarms.may] as [String: Any])
         }
       }
     }

@@ -128,7 +128,17 @@ private struct Her: View {
     .rotationEffect(.degrees(turned))
     .scaleEffect(CGFloat(open))
     .frame(width: CGFloat(box), height: CGFloat(box))
+    .modifier(Ends(box: small ? box : nil))
     .opacity(now.shut ? sizes.muted : 1)
+  }
+}
+// the pill gives her a small box and cuts what reaches past it in a straight line: so there her light ends by itself before that
+private struct Ends: ViewModifier {
+  let box: Double?
+  @ViewBuilder func body(content: Content) -> some View {
+    if let box {
+      content.mask { RadialGradient(stops: [.init(color: .black, location: 0.68), .init(color: .clear, location: 1)], center: .center, startRadius: 0, endRadius: CGFloat(box / 2)) }
+    } else { content }
   }
 }
 

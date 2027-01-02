@@ -250,7 +250,7 @@ test("this folder is public on its way to the cloud: her name stands nowhere in 
   });
   for (const f of files('.')) assert.doesNotMatch(text(f), name, f);
   // before: the whole name under the icon, with 'Her' behind it, written out here. Now the rule for both stands in her.ts (herName), with its own test
-  assert.match(text('App.tsx'), /name: herName\(PhoneLook\?\.getName\(\)\)/);
+  assert.match(text('App.tsx'), /const NAME = herName\(PhoneLook\?\.getName\(\)\);[\s\S]*\bname: NAME,/);
 });
 
 test('Press puts its name onto the part that a finger meets', () => assert.match(text(`${GLASS}/look.tsx`), /<Pressable accessibilityRole=\{role\} accessibilityLabel=\{label\} aria-valuetext=\{value\} testID=\{testID\}/));

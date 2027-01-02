@@ -13,6 +13,8 @@
 //   route change gives `out`, with `lost` when the earbuds went away, and she goes on where the phone's sound goes; a change of the engine's input or output stops
 //   the engine (restart() below); `way` tells how the microphone runs after each of these, and whether an engine runs at all; `first` whether a new road gives any sound;
 // - no fault of the phone's sound ends the app: what AVFAudio answers with an exception becomes a no (safe() below), and JavaScript asks for a new engine.
+// - while no talk is open and he lets it: the ear that waits for her name (Hark.swift, HarkEar.swift). What he says from there on goes into the talk that it opens, in front of what the talk's own
+//   microphone hears (early).
 // Nothing is written to a file, and nothing leaves the phone from here.
 import AVFoundation
 import ExpoModulesCore
@@ -38,6 +40,7 @@ public class PhoneSoundModule: Module {
   private var player: Player?
   private var notices: [NSObjectProtocol] = []   // the session's, as long as a talk is open, also while no engine runs: the end of a call is one
   private var changes: NSObjectProtocol?         // the engine's own
+  private var unlocks: NSObjectProtocol?
   private var told = ""        // the way out last told
   private var talking = false  // a talk is open, also while a new engine starts
   private var road = Road.call
@@ -46,14 +49,17 @@ public class PhoneSoundModule: Module {
   private var off = false      // something else has the sound now: `away` was told
   private var manner = Manner()   // how she plays, while no engine runs in an open talk
   private var chosen = false   // the phone's own microphone was asked for
+  private var hark: Hark?, ear: HarkEar?   // the ear for her name, while he lets it
+  private let early = OSAllocatedUnfairLock(initialState: [Data]?.none)   // his sound since her name, until the talk's microphone hears him. nil: she was not called
 
   public func definition() -> ModuleDefinition {
     Name("PhoneSound")
-    Events("frame", "ended", "dropped", "out", "away", "way", "first")
+    Events("frame", "ended", "dropped", "out", "away", "way", "first", "called", "harks", "unlocked")
 
     AsyncFunction("open") { (road: String, buds: Bool, promise: Promise) in
       DispatchQueue.main.async {
-        guard UIApplication.shared.applicationState == .active else {
+        // behind a locked screen only an app that hears already may go on hearing (then she was called by her name), or one that a press of his asked to hear (plugins/TalkIntent.swift)
+        guard UIApplication.shared.applicationState == .active || SoundBehind.may || self.early.withLock({ $0 != nil }) else {
           return promise.resolve(Self.no("sound", "the app is not in front"))
         }
         self.permission { granted in
@@ -89,6 +95,14 @@ public class PhoneSoundModule: Module {
         m.on = on
       }
     }
+    // Her name, heard by the phone itself. none: what it needs does not lie in this app. It begins only while the app is in front. lost: what a notice says when iOS did not give the microphone back
+    Function("harkCan") { Hark.folder != nil }
+    AsyncFunction("hark") { (on: Bool, lost: String, promise: Promise) in
+      guard on else { return self.queue.async { self.deafens(); promise.resolve("off") } }
+      self.permission { granted in
+        self.queue.async { promise.resolve(granted ? self.harks(lost) : "microphone") }
+      }
+    }
     Function("play") { (turn: Int, id: Int, seq: Int, sampleRate: Double, pcm: Data) in
       let key = PieceKey(turn: turn, id: id, seq: seq)
       self.queue.async {
@@ -104,8 +118,49 @@ public class PhoneSoundModule: Module {
     Function("resume") { self.queue.async { self.manner.paused = false; self.player?.resume() } }
     OnDestroy {
       self.awake(false)
-      self.queue.async { self.close() }
+      self.queue.async { self.deafens(); self.close() }
     }
+  }
+
+  // On queue: the ear for her name opens, or stays as it is
+  private func harks(_ lost: String) -> String {
+    if ear != nil { return "ok" }
+    guard let hark = hark ?? Hark(folder: Hark.folder) else { return "none" }
+    self.hark = hark
+    let ear = HarkEar(hark: hark, queue: queue)
+    ear.lost = lost
+    hark.more = { [early] pcm in early.withLock { $0?.append(pcm) } }   // only while she was called and the talk does not hear him yet
+    hark.call = { [weak self] pcm in
+      guard let self else { return }
+      self.early.withLock { $0 = [pcm] }
+      // whether anybody in the room may have called her, or he who has the phone in his hand
+      DispatchQueue.main.async { self.sendEvent("called", ["locked": !UIApplication.shared.isProtectedDataAvailable, "front": UIApplication.shared.applicationState == .active]) }
+      // nobody took it up: the ear waits for the next call
+      self.queue.asyncAfter(deadline: .now() + 6) { [weak self] in if self?.talking == false { self?.taken() } }
+    }
+    ear.safely = { [weak self] calls in self?.safe(calls) ?? false }
+    ear.stands = { [weak self] why in self?.sendEvent("harks", ["rests": why?.rawValue ?? ""]) }
+    self.ear = ear
+    if talking { ear.makesRoom() }
+    unlocks = NotificationCenter.default.addObserver(forName: UIApplication.protectedDataDidBecomeAvailableNotification, object: nil, queue: nil) { [weak self] _ in self?.sendEvent("unlocked", [:]) }
+    ear.on()
+    return "ok"
+  }
+
+  private func deafens() {
+    guard let ear else { return }
+    self.ear = nil
+    if let unlocks { NotificationCenter.default.removeObserver(unlocks) }
+    unlocks = nil
+    ear.off()
+    taken()
+    if !talking { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
+  }
+
+  // The talk's own microphone hears him now, or nobody took the call up
+  private func taken() {
+    early.withLock { $0 = nil }
+    hark?.hush()
   }
 
   // The screen does not lock by itself while a talk is open. Apple: the idle timer is off only while it is needed.
@@ -142,6 +197,7 @@ public class PhoneSoundModule: Module {
     stop(moving: moving)
     talking = moving
     let session = AVAudioSession.sharedInstance()
+    ear?.makesRoom()
     do {
       road = try prepare(session, wish)
     } catch {
@@ -183,8 +239,10 @@ public class PhoneSoundModule: Module {
     if notices.isEmpty { observe(session) }
     if let no = refused(session, wish, buds, moving) { return no }   // they went while the engine started; from here on the notices tell it
     if !engine.isRunning { queue.async { [weak self] in self?.restart() } }   // it stopped before its notice was heard
+    ear?.rest()
     off = false
     talking = true
+    SoundBehind.runs()
     told = Self.out(session.currentRoute)
     return ["ok": true, "out": told, "clean": engine.inputNode.isVoiceProcessingEnabled, "facts": facts(session, engine)]   // clean: her own voice is taken out of the microphone
   }
@@ -317,7 +375,7 @@ public class PhoneSoundModule: Module {
 
   // moving: the talk is still open, and its session stays active for the next try (in the background it could not come back); close() gives it back.
   private func failed(_ detail: String, _ moving: Bool) -> [String: Any] {
-    if !moving { _ = try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
+    if !moving, ear?.back() != true { _ = try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
     return Self.no("sound", detail)
   }
 
@@ -334,7 +392,7 @@ public class PhoneSoundModule: Module {
     let new = road != .call, first = FirstSound(limit: 2), run = self.run
     let single = new && from.channelCount > 1   // the first channel alone: a mix of all can take his voice out. call stays as it always was
     guard let converter = AVAudioConverter(from: single ? mono : from, to: to) else { return false }
-    let gate = mic
+    let gate = mic, early = self.early
     let takes: AVAudioNodeTapBlock = { [weak self] heard, _ in
       if new, let live = first.hear(heard) { self?.queue.async { self?.first(run, live) } }
       let (on, fresh) = gate.withLock { (m: inout Mic) -> (Bool, Bool) in
@@ -342,6 +400,10 @@ public class PhoneSoundModule: Module {
         return (m.on, m.fresh)
       }
       guard on else { return }
+      if let before = early.withLock({ (e: inout [Data]?) -> [Data]? in defer { e = nil }; return e }) {   // since her name
+        for pcm in before { self?.sendEvent("frame", ["pcm": pcm]) }
+        self?.hark?.hush()
+      }
       guard let buffer = single ? firstChannel(heard, mono) : heard else { return }
       if fresh { converter.reset() }   // nothing of the sound from before the mic went off
       let capacity = AVAudioFrameCount(Double(buffer.frameLength) * to.sampleRate / from.sampleRate) + 16
@@ -462,7 +524,12 @@ public class PhoneSoundModule: Module {
     guard engine != nil || talking else { return }
     talking = false
     off = false
+    SoundBehind.ends()
+    taken()
+    // behind a locked screen the ear for her name has to hear before the talk's engine stops; in front of him the music that she interrupted comes back first
+    if let ear, !ear.inFront, ear.back() { return stop() }
     stop()
+    defer { _ = ear?.back() }
     do {
       try AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     } catch {
