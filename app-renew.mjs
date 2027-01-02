@@ -52,11 +52,13 @@ export function look(folder, by) {
 }
 
 // the program as the build in the cloud makes it: Expo's bundle without minifying, then Hermes' own compiler with -O (react-native/scripts/react-native-xcode.sh)
-function program(commit, tmp) {
+// tail: a last line of its own, for the flow that wants to see one fall (.maestro/renew.mjs)
+export function program(commit, tmp, tail = '') {
   const js = path.join(tmp, 'main.js'), to = path.join(tmp, 'to'), hermes = { win32: 'win64-bin/hermesc.exe', darwin: 'osx-bin/hermesc', linux: 'linux64-bin/hermesc' }[process.platform];
   fs.mkdirSync(to);
   run(process.execPath, [path.join(dir, 'node_modules/expo/bin/cli'), 'export:embed', '--platform', 'ios', '--dev', 'false', '--reset-cache', '--minify', 'false', '--entry-file', 'index.js', '--bundle-output', js, '--assets-dest', to],
     { env: { ...process.env, EXPO_PUBLIC_BUILD: commit, EXPO_NO_TELEMETRY: '1', NODE_ENV: 'production', CI: '1' } });
+  if (tail) fs.appendFileSync(js, tail);
   run(path.join(dir, 'node_modules/hermes-compiler/hermesc', hermes), ['-emit-binary', '-max-diagnostic-width=80', '-O', '-out', path.join(to, 'main.jsbundle'), js]);
   const under = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? under(path.join(d, e.name)) : [path.join(d, e.name)]));
   return under(to).map((f) => [path.relative(to, f).split(path.sep).join('/'), fs.readFileSync(f)]);

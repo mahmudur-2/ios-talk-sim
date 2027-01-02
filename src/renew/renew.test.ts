@@ -27,8 +27,9 @@ test('it stands once its first screen has been on the glass for two seconds, and
   await p.goes(EVERY_MS); assert.equal(p.did.length, 3, 'and once every half an hour');
 });
 
-test('he leaves before its first screen was there for two seconds: it has not stood yet, and nothing is asked for while he is away', async () => {
-  const p = phone(); p.r.front(true); await p.goes(SHOWN_MS - 1); p.r.front(false); await p.goes(EVERY_MS * 3); assert.deepEqual(p.did, []);
+test('he sees its first screen and leaves at once, into a talk with the phone locked, say: it stands, and nothing is asked for while he is away', async () => {
+  const p = phone(); p.r.front(false); assert.deepEqual(p.did, [], 'before its first screen nothing stands');
+  p.r.front(true); await p.goes(SHOWN_MS - 1); p.r.front(false); await p.goes(EVERY_MS * 3); assert.deepEqual(p.did, ['well']);
   p.r.front(true); await p.goes(FIRST_MS); assert.deepEqual(p.did, ['well', 'look https://her.door']);
 });
 

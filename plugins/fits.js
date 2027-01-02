@@ -1,6 +1,6 @@
 // What a newer program of the screens must be made for: the native part of an install, as one short sum. The install carries it (with-renew.js), the paper of a newer program carries
 // it (app-renew.mjs), and the phone takes only what has the same one (modules/renew). So nothing that comes by itself can need, or change, what the app may do on his phone.
-// Native: the app's own Swift, its config and its plugins, and the packages it is built with.
+// Native: the app's own Swift, its config, its plugins and its letters, and the packages it is built with.
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
@@ -9,7 +9,7 @@ const under = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) 
 
 module.exports = (root) => {
   const at = (...p) => path.join(root, ...p), own = fs.readdirSync(at('modules')).flatMap((m) => [at('modules', m, 'expo-module.config.json'), ...under(at('modules', m, 'ios'))]);
-  const files = [at('app.json'), at('package-lock.json'), ...under(at('plugins')), ...own].map((f) => [path.relative(root, f).split(path.sep).join('/'), f]).sort(([a], [b]) => (a < b ? -1 : 1));
+  const files = [at('app.json'), at('package-lock.json'), ...under(at('plugins')), ...under(at('assets/letters')), ...own].map((f) => [path.relative(root, f).split(path.sep).join('/'), f]).sort(([a], [b]) => (a < b ? -1 : 1));
   const sum = crypto.createHash('sha256');
   for (const [name, f] of files) sum.update(`${name}\0${fs.readFileSync(f, 'utf8').replace(/\r/g, '')}\0`);
   return sum.digest('hex').slice(0, 16);

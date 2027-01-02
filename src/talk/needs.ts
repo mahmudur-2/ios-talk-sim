@@ -20,7 +20,7 @@ export type NeedToHer =
   | { type: 'no'; id: string }
   | { type: 'history'; before?: string; limit: number }                                    // 12
   | { type: 'dropped'; id: string }                                                        // 13: the phone has dropped what the wipe named
-  | { type: 'reminders'; rings: string[] };                                                // these his phone rings by itself (push/later.ts)
+  | { type: 'reminders'; rings: string[]; device?: string; shown?: string[] };             // these his phone rings by itself, and these it has shown him in the last day (push/later.ts)
 
 // her -> phone
 export type NeedFromHer =

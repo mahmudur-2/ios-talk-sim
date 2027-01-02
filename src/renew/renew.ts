@@ -15,7 +15,7 @@ export type Renews = { facts: () => Facts | null; turn: (on: boolean) => void; w
 // door: the way to her, null while there is none; talks: a talk is open
 export function makeRenew(native: Native | null, o: { door: () => Door | null; talks: () => boolean; clock?: Clock }): Renews {
   const clock = o.clock ?? realClock, all = new Set<() => void>(), tell = () => all.forEach((f) => f());
-  let off: (() => void) | null = null, stood = false;
+  let off: (() => void) | null = null, shown = false, stood = false;
   const again = (ms: number) => { off?.(); off = clock(ms, () => void look()); };
   async function look() {
     const door = o.door();
@@ -29,12 +29,16 @@ export function makeRenew(native: Native | null, o: { door: () => Door | null; t
     facts: () => native?.facts() ?? null,
     turn: (on) => { native?.turn(on); tell(); if (on) again(FIRST_MS); },
     watch: (f) => { all.add(f); return () => { all.delete(f); }; },
-    // he has the app before him, or not any more. The first time its first screen is there: two seconds on the glass, and nothing of it fell
+    // he has the app before him, or not any more. The first time its first screen is there: it stands after two seconds on the glass, or when he leaves before that. Who starts a talk and locks
+    // his phone at once has seen it, and a start that did not count would throw a good one out the next time
     front: (on) => {
       off?.(); off = null;
-      if (!native || !on) return;
-      if (!stood) { off = clock(SHOWN_MS, () => { stood = true; native.well(); tell(); again(FIRST_MS - SHOWN_MS); }); return; }
-      again(FIRST_MS);
+      if (!native) return;
+      const stands = () => { stood = true; native.well(); tell(); };
+      if (!on) { if (shown && !stood) stands(); return; }
+      shown = true;
+      if (stood) again(FIRST_MS);
+      else off = clock(SHOWN_MS, () => { stands(); again(FIRST_MS - SHOWN_MS); });
     },
   };
 }

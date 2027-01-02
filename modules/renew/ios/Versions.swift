@@ -3,7 +3,7 @@
 // - A newer one counts only whole: its paper bears the signature, every file has the length and the sum that the paper says, and it is made for the native part of this install.
 // - It changes over only at a fresh start. Each new one has two starts to reach its first screen (well()); then it is thrown out and never taken again. The last one that stood
 //   stays on the phone, and the one of the install cannot be lost. So the way back needs no net, no server and no PC.
-// - One that stood and falls twice in a day goes back as well, and so does one that he starts anew three times in three minutes: he sees something that we do not.
+// - One that stood and falls twice in a day goes back as well, and so does one that he starts anew three times in three minutes on its first day: he sees something that we do not.
 // Foundation and CryptoKit alone: a Mac tries all of it without a phone (modules/renew/test/main.swift).
 import CryptoKit
 import Foundation
@@ -35,6 +35,7 @@ final class Versions: @unchecked Sendable {
   private let home: URL, own: URL, made: Double, fits: String, key: Data, get: Get
   private let lock = NSLock(), fm = FileManager.default
   private var kept = Kept(), runs: One?, started = false, looking = false
+  private var goes = false                 // it fell, and the app is on its way to the one that stood
 
   // home: the folder for what comes; own: where the install has its program; made, fits: of the install; key: the public half of the key on his PC
   init(home: URL, own: URL, made: Double, fits: String, key: Data, get: @escaping Get) {
@@ -45,6 +46,7 @@ final class Versions: @unchecked Sendable {
   // the program of this start; nil: the one of the install. React Native asks more than once in a start and gets the same answer
   func start(_ time: Double = Date().timeIntervalSince1970) -> URL? {
     lock.withLock {
+      goes = false
       if !started { started = true; read(); choose(time) }
       return runs.map(file)
     }
@@ -67,10 +69,13 @@ final class Versions: @unchecked Sendable {
     }
   }
 
-  // the program fell, or it showed nothing. false: it is the one of the install, and everything goes as ever. true: start() now names the one to go on with
-  func fell(_ time: Double = Date().timeIntervalSince1970) -> Bool {
+  // the program fell, or it showed nothing. usual: it is the one of the install, and everything goes as with any app. on: start() now names the one to go on with. already: the app is on its
+  // way there, and until start() is asked again all that is heard is still of the one that fell
+  enum Fall { case usual, on, already }
+  func fell(_ time: Double = Date().timeIntervalSince1970) -> Fall {
     lock.withLock {
-      guard let it = runs else { return false }
+      if goes { return .already }
+      guard let it = runs else { return .usual }
       if it == kept.next {
         if kept.tries >= 2 { throwsOut(it); kept.next = nil; kept.tries = 0 }     // else it has one more try, at the next fresh start
       } else {
@@ -78,8 +83,9 @@ final class Versions: @unchecked Sendable {
         if kept.falls.count >= 2 { back() }
       }
       runs = kept.now
+      goes = true
       _ = save()
-      return true
+      return .on
     }
   }
 
@@ -107,7 +113,8 @@ final class Versions: @unchecked Sendable {
     kept.falls = kept.falls.filter { time - $0 < 86_400 }
     if kept.tries >= 2, let next = kept.next { throwsOut(next); kept.next = nil; kept.tries = 0 }
     kept.starts = kept.next == nil ? kept.starts.filter { time - $0 < 180 } + [time] : []      // a start that tries a newer one says nothing about this one
-    if kept.falls.count >= 2 || kept.starts.count >= 3 { back(); kept.starts = [] }
+    let young = time * 1000 - (kept.since ?? 0) < 86_400_000                      // later on he starts it anew for other reasons: her server does not answer, say
+    if kept.falls.count >= 2 || (young && kept.starts.count >= 3) { back(); kept.starts = [] }
     if !kept.off, kept.next != nil { kept.tries += 1 }
     guard save(), !kept.off else { return }                                       // a try that cannot be noted is none
     runs = kept.next ?? kept.now

@@ -212,7 +212,7 @@ test('without needs the stub is as before: no list on a line, no needs in /count
   const p = await phone();
   await sleep(100);
   assert.deepEqual(p.got, []);
-  assert.deepEqual(await get('/counts'), { status: 200, json: { lines: 1, refused: 0, unanswered: 0, busy: 0, wayBacks: 0, programs: 0, turns: [] } });
+  assert.deepEqual(await get('/counts'), { status: 200, json: { lines: 1, refused: 0, unanswered: 0, busy: 0, wayBacks: 0, programs: 0, looks: 0, turns: [] } });
   for (const r of ['/abilities?list=x', '/wipe?lines=all', '/job?id=t1&status=done']) assert.equal((await get(r)).status, 404, r);
   // before: 404 too, while only a plan named it. Her server asks for his yes since Dec 29, so the stub does it always (flow F12)
   assert.equal((await get('/ask?action=x&target=y')).status, 200);

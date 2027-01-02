@@ -17,14 +17,13 @@ concurrency:
 
 jobs:
   # Four simulators at once, each with its share of the flows (the step that runs them says which): one after the other they took more than an hour. Each part builds the app itself, so no
-  # machine waits for another. The run is green when parts 1 to 3 are; part 4 has the tries, which do not count.
+  # machine waits for another. The run is green when all four are.
   maestro:
     runs-on: macos-26
     strategy:
       fail-fast: false   # a red part does not stop the others: what they say is worth as much
       matrix:
         part: [1, 2, 3, 4]
-    continue-on-error: ${{ matrix.part == 4 }}
     timeout-minutes: 90
     env:
       PART: ${{ matrix.part }}
@@ -55,6 +54,24 @@ jobs:
         with:
           node-version: 24
           cache: npm
+
+      # It starts now and has its first minutes, in which it is slow, behind it while the app is built: on Jan 2 a boot after the build took two to seven minutes, and the first flow after it up to 17.
+      - name: Start an iPhone simulator
+        run: |
+          # Prefer an "iPhone 16", else any iPhone; newest iOS runtime first.
+          udid=$(xcrun simctl list devices available --json | node -e '
+            const devices = JSON.parse(require("fs").readFileSync(0, "utf8")).devices;
+            const version = (key) => (key.match(/iOS-([\d-]+)$/) || [, "0"])[1].split("-").map(Number);
+            const newer = (a, b) => { const x = version(a), y = version(b); for (let i = 0; i < 3; i++) if ((y[i] || 0) !== (x[i] || 0)) return (y[i] || 0) - (x[i] || 0); return 0; };
+            const phones = Object.keys(devices).filter((k) => /iOS-/.test(k)).sort(newer)
+              .flatMap((k) => devices[k].filter((d) => d.isAvailable !== false && /^iPhone/.test(d.name)));
+            const pick = phones.find((d) => d.name === "iPhone 16") || phones[0];
+            if (!pick) throw new Error("no available iPhone simulator");
+            console.error(`simulator ${pick.name} ${pick.udid}`);
+            console.log(pick.udid);
+          ')
+          xcrun simctl boot "$udid"
+          echo "PHONE=$udid" >> "$GITHUB_ENV"
 
       - name: Install dependencies
         run: npm ci
@@ -99,30 +116,18 @@ jobs:
           scheme=$(basename "$ws" .xcworkspace)
           xcodebuild -workspace "$ws" -scheme "$scheme" -configuration Release \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath build build
+            -derivedDataPath build ARCHS=arm64 ONLY_ACTIVE_ARCH=YES COMPILER_INDEX_STORE_ENABLE=NO build   # only the chip of this Mac: both of them took twice as long
           app=$(find build/Build/Products/Release-iphonesimulator -maxdepth 1 -type d -name '*.app' -print -quit)
           [ -n "$app" ] || { echo "no .app in the build output"; exit 1; }
           echo "APP_PATH=$app" >> "$GITHUB_ENV"
 
-      - name: Three newer programs of the app's screens for F15, signed with a made-up key
-        if: matrix.part == 3
+      - name: Four newer programs of the app's screens for F15, signed with a made-up key
+        if: matrix.part == 4
         run: node .maestro/renew.mjs "$RUNNER_TEMP/app"
 
-      - name: Boot an iPhone simulator and install the app
+      - name: Wait for the simulator and install the app
         run: |
-          # Prefer an "iPhone 16", else any iPhone; newest iOS runtime first.
-          udid=$(xcrun simctl list devices available --json | node -e '
-            const devices = JSON.parse(require("fs").readFileSync(0, "utf8")).devices;
-            const version = (key) => (key.match(/iOS-([\d-]+)$/) || [, "0"])[1].split("-").map(Number);
-            const newer = (a, b) => { const x = version(a), y = version(b); for (let i = 0; i < 3; i++) if ((y[i] || 0) !== (x[i] || 0)) return (y[i] || 0) - (x[i] || 0); return 0; };
-            const phones = Object.keys(devices).filter((k) => /iOS-/.test(k)).sort(newer)
-              .flatMap((k) => devices[k].filter((d) => d.isAvailable !== false && /^iPhone/.test(d.name)));
-            const pick = phones.find((d) => d.name === "iPhone 16") || phones[0];
-            if (!pick) throw new Error("no available iPhone simulator");
-            console.error(`simulator ${pick.name} ${pick.udid}`);
-            console.log(pick.udid);
-          ')
-          xcrun simctl boot "$udid"
+          udid="$PHONE"
           xcrun simctl bootstatus "$udid" -b
           # Maestro's known issue: iOS Password AutoFill stops inputText in a secure field. Its CI fix, after the boot.
           for f in data/Library/UserConfigurationProfiles/EffectiveUserSettings.plist \
@@ -154,7 +159,7 @@ jobs:
           MAESTRO_CLI_NO_ANALYTICS: 1
         run: maestro --version
 
-      - name: Start the stub of her door, then run the flows of slice 1 (F8 first, F6 as a try, F7 last) and the way back (F9)
+      - name: Start the stub of her door, then run the flows of this part (F8 first, for it keeps the door)
         env:
           # The XCUITest driver can be slow to start on the public-repo Macs.
           MAESTRO_DRIVER_STARTUP_TIMEOUT: 600000
@@ -193,21 +198,22 @@ jobs:
           echo "DOOR=kept" >> "$GITHUB_ENV"
           # The shares, about the same minutes each. F4 holds the touches on her bar and her seat, so it comes first; F7 is the last of its share, for the app's folder is looked through after it.
           if [ "$PART" = 1 ]; then
-            for f in f4 f11 f1; do flow "$f" "$f" || red=1; done
+            for f in f4 f11 f1 f17; do flow "$f" "$f" || red=1; done
           elif [ "$PART" = 2 ]; then
             for f in f12 f2 f3; do flow "$f" "$f" || red=1; done
           elif [ "$PART" = 3 ]; then
             for f in f5 f9; do flow "$f" "$f" || red=1; done
-            # F13 and F14 are new (Jan 2): until they were green here once they are tries, and what they say is read by eye
-            for f in f13 f14; do flow "$f" "$f" || echo "== $f is red, and does not count yet"; done
             flow f7 f7 || red=1
           else
-            # F6 is a try: two tries at most; when both fail, F6 is left out of the run, and that is not a red.
-            for t in 1 2; do
-              echo "== F6, try $t"
-              if flow f6 "f6-try-$t"; then f6="green in try $t"; break; fi
-            done
-            echo "F6: ${f6:-left out: the tool did not drive Spotlight in two tries (the claim stays P2)}"
+            for f in f13 f14; do flow "$f" "$f" || red=1; done
+            # F6 is a try that was never green here (the tool does not drive Spotlight, and the claim stays P2): only a run that somebody starts by hand takes the minutes for it, two tries at most
+            if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+              for t in 1 2; do
+                echo "== F6, try $t"
+                if flow f6 "f6-try-$t"; then f6="green in try $t"; break; fi
+              done
+              echo "F6: ${f6:-red in two tries, and it does not count}"
+            fi
           fi
           exit $red
 
@@ -224,9 +230,49 @@ jobs:
           echo "sound-files: $n"
           [ "$n" = 0 ]
 
-      # F15 leaves the simulator with a newer program than the one that was built here, so it comes after all else of its part
+      # F10 is a try: the pull in the middle of a sheet runs on an iPhone's own scrolling, and no other check has that. It comes after every flow that counts, it has
+      # two tries, and it can make this run neither red nor longer than the minutes it is given here.
+      - name: F10, a try that does not count (the pull in the middle of a sheet)
+        if: ${{ !cancelled() && env.DOOR == 'kept' && matrix.part == 4 }}
+        continue-on-error: true
+        timeout-minutes: 10
+        env:
+          MAESTRO_DRIVER_STARTUP_TIMEOUT: 120000
+          MAESTRO_CLI_NO_ANALYTICS: 1
+        run: |
+          . "$RUNNER_TEMP/flow.sh"
+          for t in 1 2; do
+            echo "== F10, try $t"
+            if flow f10 "f10-try-$t"; then echo "F10: green in try $t"; exit 0; fi
+          done
+          echo "F10: red in two tries, and it does not count; what stands above says why"
+
+      # No browser can show how her words grow with the phone's letters: Home in the largest setting, as a picture of the run. It judges nothing.
+      - name: A picture of Home in the phone's largest letters
+        if: ${{ !cancelled() && matrix.part == 4 }}
+        continue-on-error: true
+        run: |
+          id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP_PATH/Info.plist")
+          xcrun simctl ui booted content_size accessibility-extra-extra-extra-large
+          xcrun simctl launch --terminate-running-process booted "$id"
+          sleep 12
+          mkdir -p "$RUNNER_TEMP/letters"
+          xcrun simctl io booted screenshot "$RUNNER_TEMP/letters/home.png"
+          xcrun simctl ui booted content_size large
+
+      - name: Keep that picture as a file of the run
+        if: ${{ !cancelled() && matrix.part == 4 }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: largest-letters
+          path: ${{ runner.temp }}/letters
+          retention-days: 7
+          if-no-files-found: warn
+
+      # F15 leaves the simulator with a newer program than the one that was built here, so it comes after all else of its part, F10 and the picture in the largest letters too
       - name: F15, the app renews its own screens, and finds the way back by itself from one that is broken
-        if: ${{ !cancelled() && env.DOOR == 'kept' && matrix.part == 3 }}
+        if: ${{ !cancelled() && env.DOOR == 'kept' && matrix.part == 4 }}
         env:
           MAESTRO_DRIVER_STARTUP_TIMEOUT: 600000
           MAESTRO_CLI_NO_ANALYTICS: 1
@@ -266,22 +312,20 @@ jobs:
           cat "$RUNNER_TEMP/stub.log" || true
           curl -fsS "http://127.0.0.1:$STUB_PORT/counts" || echo "the stub does not answer"
 
-      # F10 is a try: the pull in the middle of a sheet runs on an iPhone's own scrolling, and no other check has that. It comes after every flow that counts, it has
-      # two tries, and it can make this run neither red nor longer than the minutes it is given here.
-      - name: F10, a try that does not count (the pull in the middle of a sheet)
-        if: ${{ !cancelled() && env.DOOR == 'kept' && matrix.part == 4 }}
+      # What an iPhone does with a reminder whose minute came while it was off, nobody here knows: the picture shows it, and it judges nothing. After F17, for the phone has his yes to notices then
+      - name: A try that does not count, the iPhone is off at the minute of a reminder
+        if: ${{ !cancelled() && env.DOOR == 'kept' && matrix.part == 1 }}
         continue-on-error: true
-        timeout-minutes: 10
-        env:
-          MAESTRO_DRIVER_STARTUP_TIMEOUT: 120000
-          MAESTRO_CLI_NO_ANALYTICS: 1
+        timeout-minutes: 8
         run: |
-          . "$RUNNER_TEMP/flow.sh"
-          for t in 1 2; do
-            echo "== F10, try $t"
-            if flow f10 "f10-try-$t"; then echo "F10: green in try $t"; exit 0; fi
-          done
-          echo "F10: red in two tries, and it does not count; what stands above says why"
+          id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP_PATH/Info.plist"); at="http://127.0.0.1:$STUB_PORT"; to="$RUNNER_TEMP/flows/off/takeScreenshot"; mkdir -p "$to"
+          curl -fsS "$at/reset"; curl -fsS "$at/remind?in=50&says=The%20phone%20was%20off."; echo
+          xcrun simctl launch --terminate-running-process booted "$id"
+          curl -fsS "$at/wait?rings=1"; echo
+          sleep 2; xcrun simctl shutdown "$PHONE"; sleep 60
+          xcrun simctl boot "$PHONE"; xcrun simctl bootstatus "$PHONE" -b; sleep 30
+          xcrun simctl io booted screenshot "$to/off.png"
+          xcrun simctl launch booted "$id"; sleep 15; curl -fsS "$at/counts"; echo
 
       - name: Keep the tool's folder of every red flow as a file of the run
         if: ${{ !cancelled() }}
@@ -293,7 +337,7 @@ jobs:
           if-no-files-found: ignore
 
       # the tool writes them into the folder takeScreenshot of that flow; those of a red flow lie in its own folder, above
-      - name: Keep the pictures that a green flow took of the glass (F11, F12, F13, F14, F15)
+      - name: Keep the pictures that a green flow took of the glass (F11 to F17)
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -318,28 +362,6 @@ jobs:
           echo "intent-list ok: TalkIntent is named in: $(basename -a $hits | tr '\n' ' ')"
           grep -ohE 'Talk (to|with)[^"]*' "$dirs"/* | sort -u | sed 's/^/intent-list note: phrase: /' || echo "intent-list note: no phrase \"Talk to/with\" in the data"
           echo "intent-list: PASS"
-
-      # No browser can show how her words grow with the phone's letters: Home in the largest setting, as a picture of the run. It judges nothing.
-      - name: A picture of Home in the phone's largest letters
-        if: ${{ !cancelled() && matrix.part == 4 }}
-        continue-on-error: true
-        run: |
-          id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP_PATH/Info.plist")
-          xcrun simctl ui booted content_size accessibility-extra-extra-extra-large
-          xcrun simctl launch --terminate-running-process booted "$id"
-          sleep 12
-          mkdir -p "$RUNNER_TEMP/letters"
-          xcrun simctl io booted screenshot "$RUNNER_TEMP/letters/home.png"
-
-      - name: Keep that picture as a file of the run
-        if: ${{ !cancelled() && matrix.part == 4 }}
-        continue-on-error: true
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: largest-letters
-          path: ${{ runner.temp }}/letters
-          retention-days: 7
-          if-no-files-found: warn
 
       - name: Shut the simulator down
         if: always()

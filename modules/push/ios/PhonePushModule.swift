@@ -4,7 +4,7 @@
 // - PhonePushModule exposes mayRing(), enable(), disable(), currentToken(), takeOpened() and events ("token", "error", "notice").
 // - Nothing prompts the user or contacts APNs until JavaScript explicitly calls enable() (src/push/rings.ts: her server can ring, and this build may).
 // - Nothing is sent over the network from here; the raw token goes only to JavaScript, which sends it only to her door.
-// - later(), never() and waiting() are notices that this phone gives by itself at an hour: for them no key of Apple, no server and no net is needed. iOS asks him at the first one.
+// - later(), never() and own() are notices that this phone gives by itself at an hour: for them no key of Apple, no server and no net is needed. iOS asks him at the first one.
 //   They ring also while the app is open; a tap on one opens the app and does nothing else.
 import ExpoModulesCore
 import Foundation
@@ -89,6 +89,16 @@ enum OwnNotices {
   private static let lock = NSLock()
 
   static var all: [String: Double] { UserDefaults.standard.dictionary(forKey: key) as? [String: Double] ?? [:] }
+
+  // by this word her server knows one device of his from another. It is made up here, and says nothing about the phone
+  static var device: String {
+    lock.withLock {
+      if let here = UserDefaults.standard.string(forKey: key + "-device") { return here }
+      let new = UUID().uuidString.lowercased()
+      UserDefaults.standard.set(new, forKey: key + "-device")
+      return new
+    }
+  }
 
   static func turn(_ change: (inout [String: Double]) -> Void) {
     lock.withLock {
@@ -288,8 +298,17 @@ public class PhonePushModule: Module {
       OwnNotices.turn { all in ids.forEach { all[$0] = nil } }
     }
 
-    AsyncFunction("waiting") { (promise: Promise) in
-      UNUserNotificationCenter.current().getPendingNotificationRequests { all in promise.resolve(all.map { $0.identifier }) }
+    // waiting: those that iOS holds and has not given yet. shown: those of the last day whose hour is over, and that iOS has given: none while he lets this app give no notices
+    AsyncFunction("own") { (promise: Promise) in
+      let center = UNUserNotificationCenter.current()
+      center.getNotificationSettings { his in
+        let sees = his.authorizationStatus == .authorized && (his.alertSetting == .enabled || his.lockScreenSetting == .enabled || his.notificationCenterSetting == .enabled)
+        center.getPendingNotificationRequests { all in
+          let waiting = Set(all.map { $0.identifier }), now = Date().timeIntervalSince1970 * 1000
+          let shown = OwnNotices.all.filter { $0.value <= now && $0.value > now - 86_400_000 && !waiting.contains($0.key) }.keys
+          promise.resolve(["device": OwnNotices.device, "waiting": Array(waiting), "shown": sees ? Array(shown) : []] as [String: Any])
+        }
+      }
     }
 
     Function("currentToken") { () -> String? in

@@ -18,7 +18,7 @@
 //   ({"turn":1,"step":"sentences"}) once all of it is sent, 409 when no turn waits. A stop (or a closed line) drops the steps that
 //   wait and ends the turn at once with its done (with /hold-done on, the done step stays and waits for /go).
 // - The script of the flows (FLOWS-SLICE-1 section 5): GET /reset, /hear, /quiet, /fail, /deaf, /drop, /refuse, /busy, /brain, /hold-done,
-//   /mark, /wait, /counts (the routes below). Each answers JSON; 409 when the thing asked cannot happen now (or never can).
+//   /remind, /mark, /wait, /counts (the routes below). Each answers JSON; 409 when the thing asked cannot happen now (or never can).
 // - POST /companion/way-back with the two token headers: his way back, as her server has it. It answers that it goes, and counts it.
 // - POST /companion/toss with the two token headers: what he gives her, as her server takes it (a retry with the same key is not a second toss).
 //   GET /counts shows each one: its kind, its name, his words with it, whether it is private, and how large it was; never what was in it.
@@ -26,7 +26,9 @@
 // - GET and POST /companion/brain with the same headers: who thinks for her, and his choice (brain-stub.ts). GET /brain?on=1: her first line names it from then on, and the
 //   open lines hear so at once. /counts then also holds "brain": what he chose, each as it came.
 // - GET /companion/app/now and /companion/app/<sum> with the same headers: a newer program of the app's own screens, as app-renew.mjs makes it. GET /app?lays=<name>: the folder of that
-//   name in STUB_APP lies there from now on (none: nothing does). /counts: "programs", how many of its files were fetched.
+//   name in STUB_APP lies there from now on (none: nothing does). /counts: "programs", how many of its files were fetched; "looks", how often the phone asked what lies there.
+// - GET /remind?in=<seconds>&says=<words>: the one reminder that is ahead of him. Her first line names `reminders` from then on, and the list comes right behind it; the open lines hear both at once.
+//   /counts then also holds "rings": what the phone answered, each as it came. /wait?rings=, shown=: of its last answer; due=: the reminders whose hour is five seconds over.
 // - GET /counts: {"lines","refused","unanswered","busy","wayBacks","turns":[...]}, for each turn her sentence lines (made), the pieces of sound
 //   it sent (the cue apart), the sentences reported played (her meaning: the ids of its played lines, each counted once), and
 //   whether his stop (or a closed line) ended it; and badPlayed, cue, ended, ear, start, frames, wrongSize, late, afterMark (TurnCount).
@@ -46,7 +48,7 @@ import type { Duplex } from 'node:stream';
 import { makeBrainStub } from './brain-stub.ts';
 import { MAX_FRAME, PROTOCOL } from './lines.ts';
 import type { ErrorCode, FromHer, ToHer } from './lines.ts';
-import type { HistoryLine, JobStatus, NeedFromHer, NeedToHer, TossKind, Why } from './needs.ts';
+import type { HistoryLine, JobStatus, NeedFromHer, NeedToHer, Ring, TossKind, Why } from './needs.ts';
 
 // the made-up words: his line on the sound road, the name of her ear, her sentences (her own tests' S1 and S2; S2 is 20 words)
 export const H1 = 'how is the kiln', EAR = 'made-up-ear';
@@ -76,7 +78,7 @@ type Step = { name: string; run: () => void };
 type Turn = { readonly listening: boolean; text(l: Heard): void; end(): void; stop(dropped?: boolean): void; played(id: number): void; frame(bytes: number): void;
   hear(slow: boolean): void; quiet(): void; fail(code: string): void };
 type Reply = [code: number, body: object];
-const COUNTS = ['frames', 'framesAfterMark', 'played', 'playedAfterMark', 'turns', 'lines', 'programs'];
+const COUNTS = ['frames', 'framesAfterMark', 'played', 'playedAfterMark', 'turns', 'lines', 'programs', 'looks', 'rings', 'shown', 'due'];
 // with `needs`: her made-up thread (l1 to l7, his and hers in turn), the kinds of a toss and its size limit, the ask's default time
 export const HISTORY: HistoryLine[] = Array.from({ length: 7 }, (_, i) => ({ id: `l${i + 1}`, who: i % 2 ? 'her' : 'his', text: `made-up line ${i + 1}`,
   at: Date.UTC(2026, 0, 1, 12, i), ...(i % 2 ? { model: 'made-up-model' } : {}) }));
@@ -93,10 +95,11 @@ export type NeedCounts = {
 export function makeStub({ clientId, clientSecret, step = false, needs = false, app, waitMs = WAIT_MS, log = () => {} }: { clientId: string; clientSecret: string; step?: boolean; needs?: boolean; app?: string; waitMs?: number; log?: (l: string) => void }) {
   const turns: TurnCount[] = [], asked: { text: string; heard: object; timeZone: string }[] = [];
   const open = new Map<Duplex, () => void>(), waiting = new Set<() => void>();   // open: each line and what closes it; waiting: the /wait not yet answered
-  const c = { lines: 0, refused: 0, unanswered: 0, busy: 0, wayBacks: 0, programs: 0 };
+  const c = { lines: 0, refused: 0, unanswered: 0, busy: 0, wayBacks: 0, programs: 0, looks: 0 };
   let holder: Turn | null = null, waits: Step[] = [];   // holder: the turn that holds her (busy); waits: in step mode, its steps that wait for GET /go
   let deaf = 0, refuse = false, busyOn = false, holdDone = false, marked = false, names = needs;   // names: each line hears first what she can do
   let brain = makeBrainStub(), brainOn = false, chose: unknown[] = [], lays = '';   // lays: the newer program that lies there
+  let ahead: Ring[] | null = null, rings: Extract<NeedToHer, { type: 'reminders' }>[] = [];   // her reminders, and what the phone answered
   // with `needs`: what each open line is told through; her asks; the lines that a wipe took; one counter for the ids it makes
   const fresh = (): NeedCounts => ({ abilities: ['talk'], noes: 0, yes: [], tosses: [], wipes: [], pushTokens: [], jobs: [] });
   const tell = new Map<Duplex, (j: NeedFromHer) => void>(), asks = new Map<string, { action: string; target: string; until: number; over: boolean }>();
@@ -119,15 +122,15 @@ export function makeStub({ clientId, clientSecret, step = false, needs = false, 
   const no = (error: string): Reply => [409, { error }];
   const flag = (v: string | null) => (v === '1' ? true : v === '0' ? false : null);
   const listening = () => (holder?.listening ? holder : null);
-  const hello = (): NeedFromHer => ({ type: 'hello', abilities: [...(names ? need.abilities : ['talk']), ...(brainOn ? ['brain'] : [])] });
+  const hello = (): NeedFromHer => ({ type: 'hello', abilities: [...(names ? need.abilities : ['talk']), ...(brainOn ? ['brain'] : []), ...(ahead ? ['reminders'] : [])] });
   const routes: Record<string, (q: URLSearchParams) => Reply | Promise<Reply>> = {
-    '/counts': () => [200, { ...c, turns, ...(asks.size ? { asks: { yes: need.yes, noes: need.noes } } : {}), ...(chose.length ? { brain: chose } : {}), ...(needs ? { needs: need } : need.tosses.length ? { tosses: need.tosses } : {}) }],
+    '/counts': () => [200, { ...c, turns, ...(asks.size ? { asks: { yes: need.yes, noes: need.noes } } : {}), ...(chose.length ? { brain: chose } : {}), ...(rings.length ? { rings } : {}), ...(needs ? { needs: need } : need.tosses.length ? { tosses: need.tosses } : {}) }],
     '/go': () => { const next = waits.shift(); if (!next) return no('no turn waits'); next.run(); return [200, { turn: turns.length, step: next.name }]; },
     '/reset': () => {
       holder = null; waits = []; deaf = 0; refuse = busyOn = holdDone = marked = brainOn = false; names = needs;
-      brain = makeBrainStub(); chose = []; lays = '';
+      brain = makeBrainStub(); chose = []; lays = ''; ahead = null; rings = [];
       for (const close of open.values()) close();
-      turns.length = 0; asked.length = 0; Object.assign(c, { lines: 0, refused: 0, unanswered: 0, busy: 0, wayBacks: 0, programs: 0 });
+      turns.length = 0; asked.length = 0; Object.assign(c, { lines: 0, refused: 0, unanswered: 0, busy: 0, wayBacks: 0, programs: 0, looks: 0 });
       for (const timer of jobTimers) clearTimeout(timer);
       jobTimers.clear();
       need = fresh(); asks.clear(); wiped.clear(); keys.clear(); idKeys.clear();
@@ -148,6 +151,13 @@ export function makeStub({ clientId, clientSecret, step = false, needs = false, 
     '/refuse': (q) => { const v = flag(q.get('on')); if (v === null) return no('on: 1 or 0'); refuse = v; return [200, { refuse }]; },
     '/busy': (q) => { const v = flag(q.get('on')); if (v === null) return no('on: 1 or 0'); busyOn = v; return [200, { busy: busyOn }]; },
     '/brain': (q) => { const v = flag(q.get('on')); if (v === null) return no('on: 1 or 0'); brainOn = v; for (const say of tell.values()) say(hello()); return [200, { brain: v }]; },
+    '/remind': (q) => {
+      const s = Number(q.get('in')), says = q.get('says') ?? 'Time for the made-up thing.';
+      if (!(s > 0)) return no('in: seconds');
+      ahead = [{ id: `r${++made}`, at: Date.now() + s * 1000, title: 'Her', body: says }];
+      for (const say of tell.values()) { say(hello()); say({ type: 'reminders', all: ahead }); }
+      return [200, { id: ahead[0].id, at: ahead[0].at }];
+    },
     '/hold-done': (q) => { const v = flag(q.get('on')); if (v === null) return no('on: 1 or 0'); holdDone = v; return [200, { holdDone }]; },
     '/mark': () => { marked = true; return [200, {}]; },
     // 200 when the count has reached n (frames and played: of turn t, else of the newest turn), 408 after waitMs
@@ -157,7 +167,9 @@ export function makeStub({ clientId, clientSecret, step = false, needs = false, 
       if (!name || !Number.isInteger(n) || (t !== null && !(Number.isInteger(t) && t >= 1))) return no(`one of ${COUNTS.join(', ')}=<n>, and turn=<t> or none`);
       const value = () => {
         if (name === 'turns') return turns.length;
-        if (name === 'lines' || name === 'programs') return c[name];
+        if (name === 'lines' || name === 'programs' || name === 'looks') return c[name];
+        if (name === 'rings' || name === 'shown') return rings.at(-1)?.[name]?.length ?? 0;
+        if (name === 'due') return (ahead ?? []).filter((r) => Date.now() - r.at > 5000).length;
         const x = turns[(t ?? turns.length) - 1];
         return !x ? 0 : name === 'frames' ? x.frames : name === 'played' ? x.played : name === 'framesAfterMark' ? x.afterMark.frames : x.afterMark.played;
       };
@@ -287,6 +299,7 @@ export function makeStub({ clientId, clientSecret, step = false, needs = false, 
     const name = (req.url ?? '').slice('/companion/app/'.length), key = req.headers['cf-access-client-id'] === clientId && req.headers['cf-access-client-secret'] === clientSecret;
     const file = key && lays && /^(?:now|[0-9a-f]{64})$/.test(name) ? `${app}/${lays}/${name === 'now' ? 'now.json' : name}` : '', there = !!file && fs.existsSync(file);
     if (there && name !== 'now') c.programs++;
+    if (key && name === 'now') c.looks++;
     log(`program: ${name.slice(0, 12)} of ${lays || 'none'}: ${there ? 200 : key ? 404 : 403}`);
     if (!there) return res.writeHead(key ? 404 : 403, { 'content-type': 'application/json' }).end('{"error":"not found"}');
     res.writeHead(200, { 'content-type': name === 'now' ? 'application/json' : 'application/octet-stream', 'cache-control': 'no-store' }).end(fs.readFileSync(file));
@@ -333,7 +346,8 @@ export function makeStub({ clientId, clientSecret, step = false, needs = false, 
     socket.on('close', () => { clearInterval(ping); open.delete(socket); tell.delete(socket); turn?.stop(true); });
     const say = (j: NeedFromHer) => frame(1, Buffer.from(JSON.stringify(j)));
     tell.set(socket, say);
-    if (names || brainOn) say(hello());
+    if (names || brainOn || ahead) say(hello());
+    if (ahead) say({ type: 'reminders', all: ahead });
     if (needs) {                                           // after her list, each wipe word that the phone has not dropped yet
       for (const w of need.wipes) if (!w.dropped) say({ type: 'wipe', id: w.id, lines: w.lines });
     }
@@ -359,6 +373,7 @@ export function makeStub({ clientId, clientSecret, step = false, needs = false, 
       let j: ToHer | NeedToHer | null = null;
       try { j = JSON.parse(data); } catch { return; }
       if (j && (['yes', 'no'].includes(j.type) || (needs && ['history', 'dropped'].includes(j.type)))) return answerNeed(j as NeedToHer);
+      if (j?.type === 'reminders') { rings.push(j); return log(`voice: rings ${j.rings.join(' ') || 'none'}, has shown ${j.shown?.join(' ') || 'none'}`); }
       if (j?.type === 'heard') turn?.text(j);
       else if (j?.type === 'end') (turn ?? last)?.end();
       else if (j?.type === 'stop') (turn ?? last)?.stop(!Number.isInteger(j.played));

@@ -34,7 +34,7 @@ public enum Renew {
 
   private static var guarded = false
 
-  // the program to start with; nil: the one of the install
+  // the program to start with; nil: the one of the install, and that one falls as any app does
   public static func bundle() -> URL? {
     let url = versions.start()
     if url != nil, !guarded {
@@ -42,20 +42,20 @@ public enum Renew {
       RCTSetFatalHandler { _ in Renew.goesOn() }
       RCTSetFatalExceptionHandler { _ in Renew.goesOn() }
       watch(SHOWS_S)
+    } else if url == nil, guarded {
+      guarded = false
+      RCTSetFatalHandler(nil)
+      RCTSetFatalExceptionHandler(nil)
     }
     return url
   }
 
-  // it fell: the app starts its program anew, with the one that stood. The one of the install falls as any app does
+  // it fell: the app starts its program anew, with the one that stood. From the run loop and not from a block of the main queue: the modules of the one that fell are taken down on that queue,
+  // and Expo has seen a reload wait for itself there (AppContext.reloadAppAsync)
   private static func goesOn() {
-    guard versions.fell() else { return }
-    DispatchQueue.main.async {
-      if !versions.fetched {
-        RCTSetFatalHandler(nil)
-        RCTSetFatalExceptionHandler(nil)
-      }
-      RCTTriggerReloadCommandListeners("renew: back to the one that stood")
-    }
+    guard versions.fell() == .on else { return }
+    RunLoop.main.perform(inModes: [.common]) { RCTTriggerReloadCommandListeners("renew: back to the one that stood") }
+    CFRunLoopWakeUp(CFRunLoopGetMain())
   }
 
   // only the seconds on the glass count: an app that iOS lays to rest shows nothing, and that is no fault

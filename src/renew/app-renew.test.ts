@@ -35,15 +35,15 @@ test('the app knows two public halves: his, and one that everybody can sign with
   assert.ok(swift.indexOf(tries) < swift.indexOf('#else') && swift.indexOf(his) > swift.indexOf('#else'));
 });
 
-test('the sum of the native part: the same for the same files whatever their line ends, another one when the app’s own Swift, a plugin, its config or its packages change', () => {
+test('the sum of the native part: the same for the same files whatever their line ends, another one when the app’s own Swift, a plugin, its config, a letter or its packages change', () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'renew-fits-'));
   try {
-    for (const d of ['modules', 'plugins']) fs.cpSync(path.join(root, d), path.join(tmp, d), { recursive: true });
+    for (const d of ['modules', 'plugins', 'assets/letters']) fs.cpSync(path.join(root, d), path.join(tmp, d), { recursive: true });
     for (const f of ['app.json', 'package-lock.json']) fs.copyFileSync(path.join(root, f), path.join(tmp, f));
     const sum = fits(root); assert.match(sum, /^[0-9a-f]{16}$/); assert.equal(fits(tmp), sum);
     const turn = (f: string, by: (s: string) => string) => { const p = path.join(tmp, f), s = fs.readFileSync(p, 'utf8'); fs.writeFileSync(p, by(s)); const now = fits(tmp); fs.writeFileSync(p, s); return now; };
     assert.equal(turn('app.json', (s) => s.replace(/\r?\n/g, '\r\n')), sum);
-    for (const f of ['app.json', 'package-lock.json', 'plugins/with-renew.js', 'modules/renew/ios/Versions.swift', 'modules/sound/expo-module.config.json']) assert.notEqual(turn(f, (s) => `${s} `), sum, f);
+    for (const f of ['app.json', 'package-lock.json', 'plugins/with-renew.js', 'modules/renew/ios/Versions.swift', 'modules/sound/expo-module.config.json', 'assets/letters/Geist-Regular.ttf']) assert.notEqual(turn(f, (s) => `${s} `), sum, f);
     assert.equal(turn('modules/renew/index.ts', (s) => `${s} `), sum, 'JavaScript renews itself');
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
@@ -58,6 +58,6 @@ test('her server hands it out to this phone alone, and nothing else of the folde
     assert.equal((await get('/app?lays=good'))[0], 200); assert.equal((await get('/app?lays=other'))[0], 409);
     assert.deepEqual(await get('/companion/app/now'), [200, it.now.toString()]); assert.deepEqual(await get(`/companion/app/${sum}`), [200, 'a program']);
     assert.equal((await get('/companion/app/now', {}))[0], 403); assert.equal((await get('/companion/app/now.json'))[0], 404); assert.equal((await get(`/companion/app/${'0'.repeat(64)}`))[0], 404);
-    assert.equal(JSON.parse((await get('/wait?programs=1'))[1]).programs, 1);
+    assert.equal(JSON.parse((await get('/wait?programs=1'))[1]).programs, 1); assert.equal(JSON.parse((await get('/wait?looks=2'))[1]).looks, 2, 'asked twice by his keys');
   } finally { await stub.close(); fs.rmSync(tmp, { recursive: true, force: true }); }
 });

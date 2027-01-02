@@ -53,7 +53,7 @@ async function stubOn(t: TestContext, waitMs?: number) {
 
 test('the sound road and /counts: her cue on the first turn of a line only; end after frames: H1; frames, wrongSize, late, badPlayed; /go and its 409', async (t) => {
   const { get, counts, phone } = await stubOn(t), p = await phone();
-  assert.deepEqual(await counts(), { lines: 1, refused: 0, unanswered: 0, busy: 0, wayBacks: 0, programs: 0, turns: [] });
+  assert.deepEqual(await counts(), { lines: 1, refused: 0, unanswered: 0, busy: 0, wayBacks: 0, programs: 0, looks: 0, turns: [] });
   assert.deepEqual(await get('/go'), { status: 409, json: { error: 'no turn waits' } });
   p.start();
   await p.state('listening');
@@ -304,7 +304,7 @@ test('/reset: the counts and the switches back to zero; every line closed', asyn
   await phone();                                             // refused
   assert.deepEqual(await get('/reset'), { status: 200, json: {} });
   assert.equal(await p.closed, 1000, 'closed with a close frame');
-  assert.deepEqual(await counts(), { lines: 0, refused: 0, unanswered: 0, busy: 0, wayBacks: 0, programs: 0, turns: [] });
+  assert.deepEqual(await counts(), { lines: 0, refused: 0, unanswered: 0, busy: 0, wayBacks: 0, programs: 0, looks: 0, turns: [] });
   const q = await phone();
   assert.equal(q.opened, true, 'refuse is off');
   q.start();

@@ -111,14 +111,14 @@ test('whatever her side names, this build opens only what stands on its own list
   assert.equal(homeSays(r.her.now()), null, 'nor does she say what she holds');
   r.say({ type: 'hello', abilities: ['history'] });
   assert.deepEqual(r.her.now().can, ['history'], 'the list opens nothing that she does not name');
-  assert.deepEqual([...OPENS], ['talk', 'history', 'toss', 'push', 'brain'], 'toss: the plus in his writing line, and what stands behind it; brain: who thinks for her, under her name; push: she rings his locked phone, and the glass shows nothing of it');
+  assert.deepEqual([...OPENS], ['talk', 'history', 'toss', 'push', 'reminders', 'brain'], 'toss: the plus in his writing line, and what stands behind it; brain: who thinks for her, under her name; push and reminders: his locked phone rings, and the glass shows nothing of it');
   const app = fs.readFileSync('App.tsx', 'utf8');
   assert.match(app, /makeHer\(\{[\s\S]*\bopens: OPENS\b[\s\S]*\}\);/, 'and the app gives its list');
   assert.match(app, /\bopens: OPENS\.filter\(\(a\) => a !== 'push' \|\| mayRing\(PhonePush\)\)/, 'without the ring, where iOS does not let this build ring');
 });
 
 test('nothing says too early that she cannot do it yet: with a way home she has a breath from the start, once, to name what this build can open; without one nothing is waited for', async () => {
-  const none = rig({ door: null }), locked = rig({ door: 'locked' }), sleeps = rig({ kept: { opened: true } }), quick = rig(), built = rig({ opens: OPENS }), all = 'talk think see make', own = 'talk history toss push brain', unsure = () => [none, locked, sleeps, quick, built].map((r) => r.her.now().unsure.join(' '));
+  const none = rig({ door: null }), locked = rig({ door: 'locked' }), sleeps = rig({ kept: { opened: true } }), quick = rig(), built = rig({ opens: OPENS }), all = 'talk think see make', own = 'talk history toss push reminders brain', unsure = () => [none, locked, sleeps, quick, built].map((r) => r.her.now().unsure.join(' '));
   assert.deepEqual(unsure(), [all, all, all, all, own], 'her door is being read; a build that opens no place says from the start that they are closed');
   await wait();
   assert.deepEqual(unsure(), ['', '', all, all, own]);

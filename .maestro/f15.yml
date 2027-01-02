@@ -1,7 +1,7 @@
 # F15: the app renews its own screens (modules/renew). Her server has a newer program of them, signed: the phone takes it while it runs and begins with it at the next fresh start,
-# and the page with her door says so. Then a broken one lies there, and then one that shows nothing: each time the app stands again by itself, in the same start, with the one that
-# stood before, and nobody has to do anything for it.
-# The three programs are made on the runner (.maestro/renew.mjs) and signed with a made-up key that only a simulator takes. Made-up values only, given by the workflow with -e (STUB).
+# and the page with her door says so. Then a broken one lies there, then one that shows nothing, and then one that falls after it stood: each time the app stands again by itself, in the same
+# start, with the one that stood before, and nobody has to do anything for it.
+# The four programs are made on the runner (.maestro/renew.mjs) and signed with a made-up key that only a simulator takes. Made-up values only, given by the workflow with -e (STUB).
 # It is the last flow of its part: the simulator goes on with the newer program after it.
 appId: com.example.appspike
 ---
@@ -139,6 +139,13 @@ appId: com.example.appspike
       id: "name"
       text: 'Home answers\.'
     timeout: 45000
+- stopApp
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/counts"
+- evalScript: ${output.looks = output.j.looks}
 - launchApp:
     stopApp: true
     clearState: false
@@ -148,8 +155,14 @@ appId: com.example.appspike
       id: "name"
       text: 'Home answers\.'
     timeout: 30000
-- waitForAnimationToEnd:
-    timeout: 9000
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "${'/wait?looks=' + (output.looks + 1)}"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F15 c: the phone has asked once more"
 - runScript:
     file: stub.js
     env:
@@ -211,3 +224,67 @@ appId: com.example.appspike
       text: 'Renewed \w+ \d+, .*Pictures open\.'
     timeout: 10000
 - takeScreenshot: stood
+
+# e. One that stands like every good one and falls ten seconds later, with all of the app running: the app begins it anew by itself, it falls a second time that day, and the app goes back to the
+# one that stood before it. He does nothing for it (the empty one of d has its second try first, so the first start here takes fifteen seconds more). Each start of the program opens a line to her, so the stub counts them: the one that falls twice, and the one that stays.
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/app?lays=late"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F15 e: one that falls later lies there"
+- launchApp:
+    stopApp: true
+    clearState: false
+    clearKeychain: false
+- extendedWaitUntil:
+    visible:
+      id: "name"
+      text: 'Home answers\.'
+    timeout: 60000
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/wait?programs=4"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F15 e: the phone has fetched it"
+- stopApp
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/counts"
+- evalScript: ${output.lines = output.j.lines}
+- launchApp:
+    stopApp: true
+    clearState: false
+    clearKeychain: false
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "${'/wait?lines=' + (output.lines + 3)}"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "F15 e: it fell twice, and the app stood up twice by itself"
+- extendedWaitUntil:
+    visible:
+      id: "name"
+      text: 'Home answers\.'
+    timeout: 30000
+- tapOn:
+    id: "name"
+    waitToSettleTimeoutMs: 500
+- tapOn:
+    id: "about-door"
+    waitToSettleTimeoutMs: 500
+- extendedWaitUntil:
+    visible:
+      id: "settings.build"
+      text: 'Build renewed'
+    timeout: 10000
+- takeScreenshot: back

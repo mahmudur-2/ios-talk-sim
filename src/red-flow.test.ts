@@ -48,7 +48,7 @@ test('a red flow says its red step, the parts on the glass with the chosen one, 
 
 test('every flow of the cloud runs with a folder of its own, and a red one is kept and read before the next one starts the app anew', () => {
   const yml = fs.readFileSync(path.join(root, '.github', 'workflows', 'ios-sim.yml'), 'utf8').replaceAll('\r\n', '\n'), ran = [...yml.matchAll(/^ +(?:for f in ([\w ]+); do |if |)flow (?:"\$f"|(\w+)) /gm)].flatMap((m) => (m[1] ?? m[2]).split(' '));
-  assert.deepEqual(ran, ['f8', 'f4', 'f11', 'f1', 'f12', 'f2', 'f3', 'f5', 'f9', 'f13', 'f14', 'f7', 'f6', 'f10']);   // before Jan 2: one after the other on one simulator, more than an hour. Now four of them, each with its share after F8, which keeps the door
+  assert.deepEqual(ran, ['f8', 'f4', 'f11', 'f1', 'f17', 'f12', 'f2', 'f3', 'f5', 'f9', 'f7', 'f13', 'f14', 'f6', 'f10', 'f15']);   // before Jan 2: one after the other on one simulator, more than an hour. Now four of them, each with its share after F8, which keeps the door
   assert.deepEqual([...ran].sort(), fs.readdirSync(path.join(root, '.maestro')).filter((f) => f.endsWith('.yml')).map((f) => f.slice(0, -4)).sort());
   assert.match(yml, /maestro test [\s\S]{0,300}--debug-output "\$RUNNER_TEMP\/flows\/\$2"[^\n]+ && return 0\n[^\n]+red-flows[^\n]+\n +node \.maestro\/red\.mjs "\$RUNNER_TEMP\/red-flows\/\$2" "\$exe"/);
   assert.match(yml, /path: \$\{\{ runner\.temp \}\}\/red-flows\n/);
@@ -76,11 +76,12 @@ test('no touch of a flow waits for her light to stand still, and a flow that nee
   assert.match(yml, /- name: F10, [^\n]+\n        if: \$\{\{ !cancelled\(\) && env\.DOOR == 'kept' && matrix\.part == 4 \}\}\n/);
 });
 
-test('the cloud runs the flows on four simulators at once: every flow that counts stands in a part that counts, and only the tries stand in the one that does not', () => {
+test('the cloud runs the flows on four simulators at once: every one of them counts, and only the two tries do not', () => {
   const yml = fs.readFileSync(path.join(root, '.github', 'workflows', 'ios-sim.yml'), 'utf8').replaceAll('\r\n', '\n'), from = yml.indexOf('          if [ "$PART" = 1 ]; then'), shares = yml.slice(from, yml.indexOf('\n          exit $red', from)).split(/\n          (?:elif|else)/);
-  assert.match(yml, /\n        part: \[1, 2, 3, 4\]\n    continue-on-error: \$\{\{ matrix\.part == 4 \}\}\n/); assert.match(yml, /\n      PART: \$\{\{ matrix\.part \}\}\n/); assert.match(yml, /\n      fail-fast: false /);
-  assert.equal(shares.length, 4); assert.deepEqual(shares.map((s) => [...s.matchAll(/flow f6 /g)].length), [0, 0, 0, 1]); assert.ok(!/red=1/.test(shares[3]), 'a try never makes a run red');
-  assert.match(shares[2], /\n            flow f7 f7 \|\| red=1\n?$/, 'F7 is the last of its share'); assert.deepEqual([...yml.matchAll(/flow (?:"\$f"|(\w+)) [^\n]*\|\| echo /g)].length, 1, 'only the two new ones are tries in a part that counts'); assert.match(yml, /- name: F7, no file of her sound[^\n]+\n        if: \$\{\{ !cancelled\(\) && matrix\.part == 3 \}\}\n/);
+  assert.match(yml, /\n        part: \[1, 2, 3, 4\]\n    timeout-minutes: /, 'no part is allowed to be red'); assert.match(yml, /\n      PART: \$\{\{ matrix\.part \}\}\n/); assert.match(yml, /\n      fail-fast: false /);
+  assert.equal(shares.length, 4); assert.deepEqual(shares.map((s) => [...s.matchAll(/flow f6 /g)].length), [0, 0, 0, 1]); assert.ok(shares.every((s) => /\|\| red=1/.test(s)));
+  assert.match(shares[3], /\n            if \[ "\$GITHUB_EVENT_NAME" = workflow_dispatch \]; then\n              for t in 1 2; do\n[^\n]+\n                if flow f6 "f6-try-\$t"; then f6=[^\n]+\n              done\n/, 'F6 was never green here: a try, and only in a run that somebody starts by hand');
+  assert.match(shares[2], /\n            flow f7 f7 \|\| red=1\n?$/, 'F7 is the last of its share'); assert.ok(!/flow (?:"\$f"|\w+) [^\n]*\|\| echo /.test(yml), 'what a flow says is never only printed'); assert.match(yml, /- name: F7, no file of her sound[^\n]+\n        if: \$\{\{ !cancelled\(\) && matrix\.part == 3 \}\}\n/);
   for (const name of ['red-flows', 'glass']) assert.ok(yml.includes(`\n          name: ${name}-\${{ matrix.part }}\n`), `${name}: four parts cannot keep a file under one name`);
 });
 
