@@ -1,0 +1,184 @@
+name: letters
+
+# Does the app stand on the glass in every size of letters that an iPhone has? It is built for the simulator and started in each of them, with pictures at fixed seconds and a look at what it does.
+# Started by hand, for the commit that is given (ref), or the newest. Like ios-sim: no account, no secret, a made-up door.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: the commit to look at
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  letters:
+    runs-on: macos-26
+    timeout-minutes: 70
+    env:
+      PART: 0
+      EXPO_NO_TELEMETRY: 1
+      STUB_PORT: 8787
+      STUB_ID: made-up-cloud-client.access
+      STUB_SECRET: made-up-cloud-secret
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false   # the run's token is not kept on the runner's disk for later steps
+
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Start an iPhone simulator
+        run: |
+          # Prefer an "iPhone 16", else any iPhone; newest iOS runtime first.
+          udid=$(xcrun simctl list devices available --json | node -e '
+            const devices = JSON.parse(require("fs").readFileSync(0, "utf8")).devices;
+            const version = (key) => (key.match(/iOS-([\d-]+)$/) || [, "0"])[1].split("-").map(Number);
+            const newer = (a, b) => { const x = version(a), y = version(b); for (let i = 0; i < 3; i++) if ((y[i] || 0) !== (x[i] || 0)) return (y[i] || 0) - (x[i] || 0); return 0; };
+            const phones = Object.keys(devices).filter((k) => /iOS-/.test(k)).sort(newer)
+              .flatMap((k) => devices[k].filter((d) => d.isAvailable !== false && /^iPhone/.test(d.name)));
+            const pick = phones.find((d) => d.name === "iPhone 16") || phones[0];
+            if (!pick) throw new Error("no available iPhone simulator");
+            console.error(`simulator ${pick.name} ${pick.udid}`);
+            console.log(pick.udid);
+          ')
+          xcrun simctl boot "$udid"
+          echo "PHONE=$udid" >> "$GITHUB_ENV"
+
+      - name: Make the native iOS project
+        run: npx expo prebuild --platform ios
+
+      - name: Build for the simulator (signed to run locally, no Apple account)
+        run: |
+          # Xcode's own simulator signing, as `expo run:ios` builds it: no team, no certificate. The Keychain takes the
+          # app's access group from its entitlements; a build with CODE_SIGNING_ALLOWED=NO has none, and Save is refused.
+          # settings.build shows the short commit id of the run: the bundle step inside xcodebuild writes it into the app.
+          export EXPO_PUBLIC_BUILD="${GITHUB_SHA::7}"
+          ws=$(ls -d ios/*.xcworkspace | head -1)
+          scheme=$(basename "$ws" .xcworkspace)
+          xcodebuild -workspace "$ws" -scheme "$scheme" -configuration Release \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build ARCHS=arm64 ONLY_ACTIVE_ARCH=YES COMPILER_INDEX_STORE_ENABLE=NO build   # only the chip of this Mac: both of them took twice as long
+          app=$(find build/Build/Products/Release-iphonesimulator -maxdepth 1 -type d -name '*.app' -print -quit)
+          [ -n "$app" ] || { echo "no .app in the build output"; exit 1; }
+          echo "APP_PATH=$app" >> "$GITHUB_ENV"
+
+      - name: Wait for the simulator and install the app
+        run: |
+          udid="$PHONE"
+          xcrun simctl bootstatus "$udid" -b
+          # Maestro's known issue: iOS Password AutoFill stops inputText in a secure field. Its CI fix, after the boot.
+          for f in data/Library/UserConfigurationProfiles/EffectiveUserSettings.plist \
+                   data/Containers/Shared/SystemGroup/systemgroup.com.apple.configurationprofiles/Library/ConfigurationProfiles/UserSettings.plist; do
+            p="$HOME/Library/Developer/CoreSimulator/Devices/$udid/$f"
+            if [ -f "$p" ]; then plutil -replace restrictedBool.allowPasswordAutoFill.value -bool NO "$p" && echo "AutoFill off: $f" || echo "AutoFill not changed: $f"
+            else echo "AutoFill: no $f"; fi
+          done
+          # Apple's push service has no account on these machines and tries again without a breath, up to 6,000 lines of log a second from the first minute to the last: beside it one start of the app
+          # took 40 s on Jan 2, and a flow was red for that alone. No flow needs it: her reminders are the phone's own notices. It judges nothing; where it will not stop, the flows run beside it as before.
+          loud() { echo "the simulator's log, lines in 5 s: $(xcrun simctl spawn "$udid" log stream --timeout 5s --style compact 2>/dev/null | wc -l)"; }
+          loud
+          xcrun simctl spawn "$udid" launchctl disable system/com.apple.apsd || true
+          xcrun simctl spawn "$udid" launchctl bootout system/com.apple.apsd && echo "push service: stopped" || echo "push service: still there"
+          sleep 2; loud
+          xcrun simctl install booted "$APP_PATH"
+          # The app is started with the microphone allowed: no prompt when a talk opens the phone's sound.
+          xcrun simctl privacy booted grant microphone "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP_PATH/Info.plist")"
+
+      - name: Install Maestro
+        env:
+          MAESTRO_VERSION: 2.12.1
+          GH_TOKEN: ${{ github.token }}   # for the gh download only; the Maestro file first runs in the next step, without it
+        run: |
+          # The release zip, not the installer script (it exits 0 on a corrupt download).
+          curl -fsSL --retry 5 --retry-delay 10 --retry-all-errors -o "$RUNNER_TEMP/maestro.zip" "https://github.com/mobile-dev-inc/maestro/releases/download/cli-${MAESTRO_VERSION}/maestro.zip" \
+            || { echo "web download failed; trying the API asset route"; rm -f "$RUNNER_TEMP/maestro.zip";
+                 gh release download "cli-${MAESTRO_VERSION}" -R mobile-dev-inc/maestro -p maestro.zip -O "$RUNNER_TEMP/maestro.zip"; }
+          unzip -q "$RUNNER_TEMP/maestro.zip" -d "$HOME/.maestro-dist"
+          bin=$(find "$HOME/.maestro-dist" -type f -path '*/bin/maestro' | head -1)
+          [ -n "$bin" ] || { echo "no bin/maestro in the release zip"; exit 1; }
+          echo "$(dirname "$bin")" >> "$GITHUB_PATH"
+
+      - name: Start the stub of her door, then F8, for it keeps the door
+        env:
+          # The XCUITest driver can be slow to start on the public-repo Macs.
+          MAESTRO_DRIVER_STARTUP_TIMEOUT: 600000
+          MAESTRO_CLI_NO_ANALYTICS: 1
+        run: |
+          # The simulator shares the runner's 127.0.0.1. The stub runs in the background, in step mode, while Maestro runs.
+          STUB_APP="$RUNNER_TEMP/app" npm run stub -- "$STUB_PORT" "$STUB_ID" "$STUB_SECRET" step > "$RUNNER_TEMP/stub.log" 2>&1 &
+          # Maestro (and so the app) starts only once the stub answers: 60 s at most, else the step fails with the stub's log.
+          s=0
+          until curl -fsS "http://127.0.0.1:$STUB_PORT/counts" 2>/dev/null; do
+            s=$((s + 1)); [ "$s" -lt 60 ] || { echo "the stub did not answer in 60 s"; cat "$RUNNER_TEMP/stub.log"; exit 1; }
+            sleep 1
+          done
+          echo; echo "stub: answers after $s s of waiting"
+          # One flow with the tool's own folder of it: its steps, what stood on the glass at a red step, the simulator's own log. The folder of a red one is kept as
+          # a file of the run, and what it says about the red step is printed at once, before the next flow starts the app anew (.maestro/red.mjs).
+          exe=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP_PATH/Info.plist")
+          flow() {   # the flow, then the name of its folder
+            maestro test -e STUB="http://127.0.0.1:$STUB_PORT" -e STUB_ID="$STUB_ID" -e STUB_SECRET="$STUB_SECRET" -e BUILD="${GITHUB_SHA::7}" \
+              --debug-output "$RUNNER_TEMP/flows/$2" --test-output-dir "$RUNNER_TEMP/flows/$2" ".maestro/$1.yml" && return 0
+            mkdir -p "$RUNNER_TEMP/red-flows"; mv "$RUNNER_TEMP/flows/$2" "$RUNNER_TEMP/red-flows/$2"
+            node .maestro/red.mjs "$RUNNER_TEMP/red-flows/$2" "$exe" || echo "what this red flow left behind could not be read"
+            return 1
+          }
+          { declare -p exe; declare -f flow; } > "$RUNNER_TEMP/flow.sh"   # F10 has a step of its own, below, and takes both from there
+          red=0
+          # One Maestro call per flow, in this order: F8 saves the door, so it comes first; F4 holds the touches on her bar and her seat, so it speaks next. A call with several
+          # files prints only a "[Passed]/[Failed] name" line per flow (its command lines go to Maestro's debug folder), so a red step cannot be read.
+          flow f8 f8 || red=1
+          # An iPhone offers a password of its own where two hidden lines stand one under the other, and writes into both: so F8 lost the first part of the key on Dec 27.
+          # The simulator says each panel that comes, whatever the setting above asks. It judges nothing; what it did to the lines, F8 sees.
+          panel=$(grep -rhA1 'controllerClass = .*StrongPassword' "$RUNNER_TEMP/flows/f8" "$RUNNER_TEMP/red-flows/f8" 2>/dev/null | grep -c ViewDidAppear || true)
+          echo "the phone's own password panel over her door, lines of the simulator: $panel"
+          # no line of the app has reached the stub: F8 has kept no door, and without one every other flow is red for that alone
+          if curl -fsS "http://127.0.0.1:$STUB_PORT/counts" | grep -q '"lines":0'; then echo "F8 has kept no door: the other flows are left out"; exit 1; fi
+          echo "DOOR=kept" >> "$GITHUB_ENV"
+          exit $red
+
+      - name: The app in each size of letters
+        if: ${{ !cancelled() }}
+        run: |
+          id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP_PATH/Info.plist"); at="http://127.0.0.1:$STUB_PORT"; to="$RUNNER_TEMP/letters"; mkdir -p "$to"
+          # a picture of the empty ground is a small file, one with her light in it a large one
+          look() {   # size of letters, a name for the pictures, seconds between the change of size and the start
+            curl -fsS "$at/reset" > /dev/null || true
+            xcrun simctl ui booted content_size "$1"; sleep "$3"
+            t=$(date +%s); pid=$(xcrun simctl launch --terminate-running-process booted "$id" | sed 's/.*: //')
+            for s in 3 3 5 8; do
+              sleep "$s"; n=$(( $(date +%s) - t )); xcrun simctl io booted screenshot "$to/$2-$n.png" > /dev/null 2>&1 || true
+              echo "$2 ($1): after $n s $(( $(stat -f %z "$to/$2-$n.png" 2>/dev/null || echo 0) / 1024 )) KB, cpu $(ps -o %cpu=,time= -p "$pid" 2>/dev/null || echo gone)"
+            done
+            sample "$pid" 2 -file "$to/$2.txt" > /dev/null 2>&1 || true
+            [ -s "$to/$2.txt" ] && sed -n '/Call graph/,/Total number/p' "$to/$2.txt" | grep -v '^$' | head -28 | cut -c1-170
+          }
+          look large usual 0
+          look accessibility-extra-extra-extra-large largest 0
+          look large usual-again 0
+          look accessibility-extra-extra-extra-large largest-again 15
+          look extra-extra-extra-large large3 0
+          look accessibility-medium access1 0
+          look extra-large large1 0
+          xcrun simctl ui booted content_size large
+
+      - name: Keep the pictures
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: letters
+          path: ${{ runner.temp }}/letters
+          retention-days: 7
+          if-no-files-found: warn

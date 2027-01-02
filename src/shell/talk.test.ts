@@ -1343,7 +1343,7 @@ test('MAJOR typed text never lost on busy or disconnect, and standalone End with
     door: DOOR,
     connect: () => {
       const s: Sock = {
-        binaryType: '', onopen: null, onmessage: null, onerror: null, onclose: null, sent: [], bins: [], closed: false, up: false,
+        binaryType: '', onopen: null, onmessage: null, onerror: null, onclose: null, sent: [], bins: [], closed: false, up: false, locked: false,
         send(d: string | ArrayBuffer) { if (typeof d === 'string') s.sent.push(JSON.parse(d)); else s.bins.push(d); },
         close() { s.closed = true; s.onclose?.(); },
       };
