@@ -18,6 +18,8 @@
 // signed and sent without that part: everything else is the same, and no card comes.
 // "sounds", where there is one: a folder with her own voice for a reminder on the locked phone (her-1.wav and so on, modules/push). Her voice never goes into the public cloud: its files are laid into the
 // app here, in the moment it is signed. Without them the iPhone rings with its own sound.
+// "hears", where there is one: a folder with what the phone needs to hear her name by itself (hark-a-... and hark-b-..., modules/sound/ios/Hark.swift). Her name stands in it, and the second of the two
+// models says no licence of its own: so they too are laid in only here. Without them the app does not offer it.
 // The second app has its own .local/device-next.json with its own "name", "bundleId" and "profile"; all else is the first one's. The lists of
 // what is kept and what was sent (kept.txt, sent.txt; kept-next.txt, sent-next.txt, beside the builds) are each app's own: no build of the second
 // app can be sent as the daily one, whatever is forgotten or mistyped, and "back" goes back in that app alone.
@@ -164,6 +166,8 @@ export function lays(ipa, files) {
   return Buffer.concat([...body, all, tail]);
 }
 
+const laid = (folder, like) => (folder && fs.existsSync(folder) ? fs.readdirSync(folder).filter((f) => like.test(f)) : []).map((f) => [f, fs.readFileSync(path.join(folder, f))]);
+
 async function send(which, next) {
   const cfg = config(['key', 'profile', 'name', 'bundleId', 'zsign', 'zsignSha256', 'builds'], next);
   const commit = pick(ledger(cfg.kept), ledger(cfg.sent), which);
@@ -175,12 +179,12 @@ async function send(which, next) {
     const ipa = path.join(tmp, 'signed.ipa');
     fs.writeFileSync(ent, entitlements(cfg.profile, cfg.bundleId));
     let unsigned = path.join(cfg.builds, commit, 'unsigned.ipa');
-    const hers = cfg.sounds && fs.existsSync(cfg.sounds) ? fs.readdirSync(cfg.sounds).filter((f) => /^her-[\w-]+\.wav$/.test(f)) : [];
-    if (hers.length) {
+    const hers = laid(cfg.sounds, /^her-[\w-]+\.wav$/), hears = laid(cfg.hears, /^hark-[ab]-[\w-]+\.(txt|json|onnx)$/);
+    if (hers.length || hears.length) {
       const fuller = path.join(tmp, 'unsigned.ipa');
-      fs.writeFileSync(fuller, lays(fs.readFileSync(unsigned), Object.fromEntries(hers.map((f) => [f, fs.readFileSync(path.join(cfg.sounds, f))]))));
+      fs.writeFileSync(fuller, lays(fs.readFileSync(unsigned), Object.fromEntries([...hers, ...hears])));
       unsigned = fuller;
-      console.log(`device: her own voice is in it, ${hers.length} sounds`);
+      console.log(`device: her own voice is in it, ${hers.length} sounds${hears.length ? `; and what hears her name, ${hears.length} files` : ''}`);
     }
     exec(cfg.zsign, signs({ ...cfg, ent, ipa, unsigned }), { stdio: 'inherit' });
     const { version } = JSON.parse(fs.readFileSync(path.join(dir, 'app.json'), 'utf8')).expo;

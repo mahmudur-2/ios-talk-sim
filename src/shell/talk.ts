@@ -43,6 +43,8 @@
 // - Words of his that no turn will have (the line dropped, or the ear was shut, while a sound of his had just begun): N14, until she hears him again.
 // - She thinks on (deepPending on her done): her promise was that this answer comes later, so End then stops nothing of that turn.
 import type { Outside } from '../outside/port.ts';
+import { saysName } from '../sound/hark.ts';
+import type { Called } from '../sound/hark.ts';
 import type { Sound, SoundEvent } from '../sound/port.ts';
 import type { MicReport, Road } from '../sound/roads.ts';
 import { MAX_FRAME, MAX_TEXT } from '../talk/lines.ts';
@@ -114,6 +116,7 @@ export function makeTalk(o: {
   historyLimit?: number;
   fetch?: WayBackFetch;
   front?: boolean;
+  name?: string;      // hers: what a talk that the phone began by itself has to begin with (sound/hark.ts)
   behind?: boolean;   // his own yes to a microphone that stays open for his cut-in while the app is in the background; without it, it closes there
 }) {
   const clock = o.clock ?? realClock;
@@ -297,7 +300,7 @@ export function makeTalk(o: {
   function settle() {
     gate();
     if (talk === 'on' && !gone && (!rests() || pending !== null) && turn === 'none' && !playing.length && !retry && (cutIn?.yours() ?? true) &&
-      line.start({ mode: 'here', timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, out, ear: 'keyboard', rate: RATE, cutIn: linked && !!cutIn?.has() })) {
+      line.start({ mode: 'here', timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, out, ear: 'keyboard', rate: RATE, cutIn: linked && !!cutIn?.has(), ...(named ? { named } : {}) })) {
       turn = 'asked';
       if (!linked && firstAt !== null) row = thinkRow = 0;                 // her answer before this one was heard to its end
       spoke = firstAt !== null; letters = 'no';
@@ -352,11 +355,13 @@ export function makeTalk(o: {
     settle();
   }
 
-  async function open() {   // T1
-    if (!front) { kept = now(); return; }   // T10: a talk never opens while the app is not in front; the press acts when it is (PRESS_MS)
+  let named: Called | null = null, sure = true, owes = false;   // named: the phone heard her name and began this talk; sure: her ear at home wrote it down too; owes: his thread was not asked for yet
+  async function open(by: Called | null = null) {   // T1
+    if (!front && !by) { kept = now(); return; }   // T10: a talk never opens while the app is not in front; the press acts when it is (PRESS_MS)
     if (o.canTalk && !o.canTalk()) { note = 'Finish or cancel the voice note before starting a talk.'; draw(); return; }
     retry?.(); retry = undefined;
     restorePending();
+    named = by; sure = !by;
     talk = 'opening'; note = '';
     draw();
     if (opening) return;                   // Talk, End, Talk: the sound still opens for the first press, and this one takes it
@@ -427,23 +432,25 @@ export function makeTalk(o: {
     }
     if (e.code === 'empty' && (lost !== null ? !twice : cutTurn)) { twice = lost !== null; cutTurn = false; return; }   // a noise stopped her: she listens on; or her ear was shut before he said a word: the talk waits
     if (e.code === 'empty' && gone) return;                   // his phone gave no sound of his: that is not his quiet
-    if (e.code === 'empty' || e.code === 'plan_limit' || (e.code !== 'busy' && ++fails >= FAILS)) return close(e.code !== 'empty' ? ERRORS[e.code] ?? N6 : mind ? '' : turns > 1 ? N12 : N1);
+    if (e.code === 'empty' || e.code === 'plan_limit' || (e.code !== 'busy' && ++fails >= FAILS)) return close(!sure ? '' : e.code !== 'empty' ? ERRORS[e.code] ?? N6 : mind ? '' : turns > 1 ? N12 : N1);
     if (e.code !== 'busy') failed = ERRORS[e.code] ?? N6;
     note = e.code === 'busy' ? N2 : failed;   // T9: the start goes out again after the growing wait
     retry = clock(Math.min(MAX_WAIT_MS, FIRST_WAIT_MS * 2 ** (e.code === 'busy' ? busy++ : fails - 1)), () => { retry = undefined; settle(); });
   }
 
+  // the newest of his thread, at each new line. Not on a phone that somebody else may have called her on: it is asked for when he has unlocked it
+  function asksThread() {
+    owes = named?.locked === true;
+    loadingHistory = !owes && line.need({ type: 'history', limit: historyLimit });
+    historySync = loadingHistory ? 'latest' : 'none';
+    drawThread();
+  }
+  const isHis = () => { if (named) named = { locked: false }; if (owes) asksThread(); };
+
   function handleNeed(e: NeedFromHer) {
     if (e.type === 'hello') {
       abilities = [...e.abilities];
-      if (line.need({ type: 'history', limit: historyLimit })) {
-        loadingHistory = true;
-        historySync = 'latest';
-      } else {
-        loadingHistory = false;
-        historySync = 'none';
-      }
-      drawThread();
+      asksThread();
     } else if (e.type === 'history') {
       const isLatest = historySync === 'latest';
       historySync = 'none';
@@ -602,6 +609,8 @@ export function makeTalk(o: {
       } else if (e.type === 'heard') {
         const other = talk === 'on' && unheard !== null && tidy(e.text) !== tidy(unheard) ? unheard : null;   // his line crossed the words that she had just heard: it is his again
         unheard = null;
+        // the phone misheard, or somebody on TV has a name like hers: it is over before she says a word
+        if (talk === 'on' && !sure) { sure = true; if (!saysName(e.text, o.name ?? '')) { close(''); return draw(); } }
         if (e.text) o.onHeard?.();
         const road = quieter();                               // a typed line is heard too: the sound of that turn is the room's, not his voice
         if (talk === 'on' && road && turnOrigin === 'spoken') own.set(road, learn(own.get(road) ?? 0, sent));
@@ -691,6 +700,9 @@ export function makeTalk(o: {
 
   return {
     talk: press,
+    // the phone heard her name (sound/hark.ts). Only where no talk is open; the rest of his sentence comes with the sound
+    called(by: Called) { if (talk === 'off') void open(by); },
+    unlocked: isHis,
     // T4 + one mind: inside a talk, the final of ear "keyboard" on the turn in which she listens, or on her next one (see the head);
     // with no voice talk open, starts a single silent turn on the same /companion/voice line without opening the mic
     send(text: string) {
@@ -784,6 +796,7 @@ export function makeTalk(o: {
     // T10: the app came to the front or left it; an open talk goes on either way
     front(on: boolean) {
       front = on;
+      if (on) isHis();                                                      // nobody gets in here without unlocking the phone
       if (!on && !o.behind && cutIn && !cutIn.has()) cutIn.reset();   // she talks on, with the microphone closed
       if (talk === 'on') settle();
       if (on) { line.wake(); if (gone) o.sound.wake?.(); }

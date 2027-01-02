@@ -18,7 +18,7 @@ import { WORDS } from '../look/words.ts';
 import { pressTransform } from '../look/motion.ts';
 import type { Phone } from '../phone/port.ts';
 import { Ask } from './Ask.tsx';
-import { carried, FOLDS, goesBack, isThing, seatDoes, SHEETS } from './back.ts';
+import { carried, FOLDS, goesBack, seatDoes, SHEETS } from './back.ts';
 import { Bar } from './bar/Bar.tsx';
 import type { BarLook } from './bar/Bar.tsx';
 import { pillBottomOffset, slotCentres } from './bar/geometry.ts';
@@ -82,7 +82,7 @@ function Screen({ her, phone, at: first = 'home', over: lies = null, writing: wr
   // moment, bring the line back with them
   const had = useRef(now.draft);
   useEffect(() => { if (now.open && now.ear !== 'shut') setWriting(false); }, [now.open, now.ear]);
-  useEffect(() => { if (now.open && !writing && now.draft && !had.current) { setOver((was) => (isThing(was) ? null : was)); setWriting(true); } had.current = now.draft; }, [now.open, now.draft, writing]);
+  useEffect(() => { if (now.open && !writing && now.draft && !had.current) { setOver((was) => (carried(was, true) ? null : was)); setWriting(true); } had.current = now.draft; }, [now.open, now.draft, writing]);
   // what he sent here out of another app stands in his line, so the line is there, whatever lay here
   const gifts = now.given.length, gave = useRef(0);
   useEffect(() => { if (gifts > gave.current && !writing) { setOver(null); setWriting(true); } gave.current = gifts; }, [gifts, writing]);

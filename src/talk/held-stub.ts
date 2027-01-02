@@ -45,7 +45,7 @@ export const THINGS: readonly Made[] = [
   },
 ];
 
-// what she draws for him in the middle of a talk ("show me"): a page too, it lies in Think, and it says when it was done (at)
+// what she draws for him in the middle of a talk ("show me"): a page too, it lies in Think, and it says when she began it (at)
 export const DRAWING: Made = {
   id: 'S1', kind: 'made', lives: 'think', stands: 'done', tint: 2, title: 'How a kiln cools', line: 'Fast at first, and then slower with every hour.', came: came('9:12 AM', 'show me how a kiln cools'),
   picture: 'look.jpg', body: { sight: { picture: 'look.jpg', high: HIGH } }, open: { file: 'page.html', what: 'page' }, result: { says: 'Drawn for you.' },

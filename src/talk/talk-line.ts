@@ -63,7 +63,7 @@ export type TalkEvent =
   | ({ type: 'sound' } & Piece)
   | { type: 'too-big' };                                          // a line over MAX_FRAME was not sent
 
-export type StartOptions = { mode: Mode; timeZone: string; out: Out; ear: string; rate?: number; tap?: boolean; cutIn?: boolean };   // rate: of his sound frames; tap: he ends the turn himself (a typed turn); cutIn: he cut her off, and this is his turn
+export type StartOptions = { mode: Mode; timeZone: string; out: Out; ear: string; rate?: number; tap?: boolean; cutIn?: boolean; named?: { locked: boolean } };   // rate: of his sound frames; tap: he ends the turn himself (a typed turn); cutIn: he cut her off, and this is his turn. named: the phone heard her name and began this talk by itself; locked: nobody has unlocked the phone since, so others can hear
 export type TalkLineOptions = { address: string; clientId: string; clientSecret: string; connect: Connect; on: (e: TalkEvent) => void; clock?: Clock; away?: () => boolean };
 
 // https://<host> -> wss://<host>/companion/voice
@@ -160,7 +160,7 @@ export function makeTalkLine(o: TalkLineOptions) {
     close() { wanted = false; retry?.(); retry = undefined; ws?.close(); },
     // false: the line is not open, or a turn of this line runs (her contract: one turn at a time)
     start(s: StartOptions) {
-      if (live || !put({ type: 'start', mode: s.mode, timeZone: s.timeZone, out: s.out, rate: s.rate, tap: s.tap, ...(s.cutIn ? { voice: true, live: true } : {}) })) return false;
+      if (live || !put({ type: 'start', mode: s.mode, timeZone: s.timeZone, out: s.out, rate: s.rate, tap: s.tap, ...(s.cutIn ? { voice: true, live: true } : {}), ...(s.named ? { named: true, locked: s.named.locked } : {}) })) return false;
       turn++; live = true; final = false; stopped = false; ears = 'wait'; ear = s.ear; said = ''; partial = ''; head = null; forget();
       dead?.(); dead = clock(DEAD_MS, dies);
       return true;

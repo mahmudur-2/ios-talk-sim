@@ -20,7 +20,7 @@ export function thoughtOf(things: readonly Thing[], reminds: readonly Ring[], no
   return { on: [...stand(mine, 'now'), ...stand(mine, 'waiting')], ahead: reminds.filter((r) => r.at > now), found: stand(mine, 'yes', 'ready', 'done') };
 }
 
-// What he asked to see in a talk ("show me"): a drawing of hers, or a text to copy. It lies in Think, and it says when it was done. fresh: one that he has not had before him and that was done since this talk began (since; 0: no talk
+// What he asked to see in a talk ("show me"): a drawing of hers, or a text to copy. It lies in Think, and it says when she began it. fresh: one that he has not had before him and that was begun since this talk began (since; 0: no talk
 // is open), the newest first. New to the phone alone would not do: a line that comes back, or a long list from which something goes, brings old ones too. LATE_MS: two clocks, and the word before the press
 const LATE_MS = 10_000;
 export function drawnOf(things: readonly Thing[], knew: readonly string[], since: number) {

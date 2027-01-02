@@ -15,6 +15,7 @@
         "LSSupportsOpeningDocumentsInPlace": false,
         "NSMicrophoneUsageDescription": "The microphone carries your voice to your own server while a talk is open.",
         "NSAlarmKitUsageDescription": "So I can wake you, even when your phone is on silent.",
+        "NSCalendarsFullAccessUsageDescription": "So I can tell you what is on your calendar when you ask. I change nothing there.",
         "NSCameraUsageDescription": "The camera takes a picture that you hand over to your own server.",
         "NSPhotoLibraryAddUsageDescription": "A picture that was made for you goes into your photos when you save it.",
         "CADisableMinimumFrameDurationOnPhone": true
@@ -23,6 +24,7 @@
     "plugins": [
       "expo-secure-store",
       "./plugins/with-sound.js",
+      "./plugins/with-hark.js",
       "./plugins/with-talk-intent.js",
       ["./plugins/with-first-frame.js", { "light": "#06070a", "dark": "#06070a" }],
       ["expo-font", { "fonts": ["./assets/letters"] }],
