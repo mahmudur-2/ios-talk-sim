@@ -90,6 +90,7 @@ export const name = { sign: 11, gap: 5, line: 1.4, drop: 1 } as const;          
 export const names = { top: 8, line: 32, rise: 6, apart: 40, back: 30, rest: 22, stays: 500 } as const;   // apart, back: ms from line to line, as they come and as they leave; stays: ms before they fold
 export const looks = { face: 34, apart: 44, fills: 0.88, ring: 1.5, off: 3, under: 10, words: 18, dot: 6, dotGap: 8, foot: 124 } as const;   // the row of her eight looks. apart: from middle to middle; fills: how much of its circle a body fills
 // foldsMs: a sheet that fell is gone after this
+export const shut = { area: 44, round: 30, sign: 12, line: 1.6 } as const;      // the way out of the page about her, at its top right corner
 export const door = { foldsMs: 420, field: 44, between: 18, wayBack: 26 } as const;
 export const slide = { height: 56, knob: 48, edge: 4, trail: 0.3, shows: 8, start: 4, near: 40, out: 56, holdMs: 700, pill: 32 } as const;   // his yes. shows: the trail stands there after so many px; start: so far a finger moves before the slide is its own; near: so close to its end the knob goes home by itself, under his finger; out: pulled back so far, it comes out again; holdMs: the check stands before the result; pill: his yes where nothing of his leaves
 // a thing that waits for his yes, over the bar. most: six lines of her words, then they scroll; room: the height of the slide, also where a sentence stands in its place

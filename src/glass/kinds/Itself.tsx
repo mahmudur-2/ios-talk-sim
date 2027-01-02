@@ -62,7 +62,7 @@ export function Itself({ thing: x, file, from, gone }: { thing: Thing; file: str
         </Animated.View>
       </Animated.View>
       <Animated.View pointerEvents="box-none" style={[styles.foot, { bottom: low, transform: [{ translateY: -up }], transitionProperty: 'transform', transitionDuration: page.comesMs }]}>
-        <Animated.View pointerEvents="box-none" style={[styles.foot, styles.rows, shows]}>
+        <Animated.View pointerEvents="box-none" style={[styles.rows, shows]}>
           {html === null ? <Animated.View style={[pill, appear(page.comesMs)]}><Words testID="page-away" as="night" text={THING.pageAway} max={size.words - 2 * press.pad} still onHandle={again} /></Animated.View> : null}
           <Press testID="page-back" label={WORDS.back} onPress={back} style={pill}><T as="night" colour="ink">{WORDS.back}</T></Press>
         </Animated.View>

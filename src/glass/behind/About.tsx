@@ -1,10 +1,11 @@
 // The page about her: a sheet to the full height, her small light at its top. How she looks, three sentences of hers that open, and at its foot
-// one line that says how home is; that line is the way to her door.
+// one line that says how home is; that line is the way to her door. It fills the whole screen, so the way out stands at its top right corner, for who does not know that a pull or her light leads back too.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
-import { door as doorSize, looks, page, sheet } from '../../look/measures.ts';
-import { ABOUT } from '../../look/words.ts';
+import Svg, { Path } from 'react-native-svg';
+import { door as doorSize, looks, page, sheet, shut } from '../../look/measures.ts';
+import { ABOUT, WORDS } from '../../look/words.ts';
 import { lost } from '../her.ts';
 import { GlassHere, useFoot, useGlass, useHer } from '../here.ts';
 import type { Glass } from '../here.ts';
@@ -24,7 +25,7 @@ export function About() {
   const steps = { opacity: door ? 0 : 1, transitionProperty: 'opacity', transitionDuration: door ? page.quickMs : page.comesMs } as const;
   return (
     <>
-      <Sheet from={0} bare under={door} testID="about" turn={by.open} onPast={(edge) => { if (edge !== 'start') return; if (by.open) by.turn(null); else glass.lay(null); }} head={<View style={{ height: page.earlier - sheet.pad }} />} foot={
+      <Sheet from={0} bare under={door} testID="about" turn={by.open} onPast={(edge) => { if (edge !== 'start') return; if (by.open) by.turn(null); else glass.lay(null); }} head={<View style={{ height: page.earlier - sheet.pad }}><Shut onPress={() => glass.lay(null)} /></View>} foot={
         <Animated.View style={[{ alignItems: 'flex-start' }, steps]}>
           <Press testID="about-door" label={ABOUT.door} small onPress={() => { if (now.open) her.end(); glass.lay('about-door'); }} style={{ flexDirection: 'row', alignItems: 'center', gap: looks.dotGap }}>
             <View style={{ width: looks.dot, height: looks.dot, borderRadius: looks.dot / 2, backgroundColor: answers ? c.ok : c.sub }} />
@@ -38,3 +39,16 @@ export function About() {
     </>
   );
 }
+
+function Shut({ onPress }: { onPress: () => void }) {
+  const { c } = useLook(), { size } = useGlass();
+  return (
+    <Press testID="about-close" label={WORDS.close} onPress={onPress} box={[styles.shutAt, { top: size.top - sheet.pad }]} style={styles.shut}>
+      <View style={[styles.round, { backgroundColor: c.soft }]}><Svg width={shut.sign} height={shut.sign} viewBox="0 0 12 12"><Path d="M2 2L10 10M10 2L2 10" stroke={c.sub} strokeWidth={shut.line} strokeLinecap="round" /></Svg></View>
+    </Press>
+  );
+}
+const styles = StyleSheet.create({
+  shutAt: { position: 'absolute', right: (shut.round - shut.area) / 2 }, shut: { width: shut.area, height: shut.area, alignItems: 'center', justifyContent: 'center' },
+  round: { width: shut.round, height: shut.round, borderRadius: shut.round / 2, alignItems: 'center', justifyContent: 'center' },
+});

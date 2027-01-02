@@ -69,6 +69,15 @@ appId: com.example.appspike
     text: "Not Now"
     optional: true
     waitToSettleTimeoutMs: 500
+- runFlow:   # and when it came right under that stroke and took it (a slow machine, Jan 2): the page is still up, and the stroke comes once more
+    when:
+      visible:
+        id: "about"
+    commands:
+      - swipe:
+          start: 15%, 12%
+          end: 15%, 85%
+          waitToSettleTimeoutMs: 500
 - assertVisible:
     id: "name"
     text: 'Home answers\.'
