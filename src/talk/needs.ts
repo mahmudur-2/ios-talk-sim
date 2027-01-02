@@ -18,6 +18,7 @@ export type Ring = { id: string; at: number; title: string; body: string };     
 export type NeedToHer =
   | { type: 'yes'; id: string; action: string; target: string; how: 'slide' | 'faceid' }   // 10: action and target as the card showed them
   | { type: 'no'; id: string }
+  | { type: 'act'; n: number; on: string; does: string; with?: string }                    // his touch on a thing she holds; the same act with the same n counts once
   | { type: 'history'; before?: string; limit: number }                                    // 12
   | { type: 'dropped'; id: string }                                                        // 13: the phone has dropped what the wipe named
   | { type: 'reminders'; rings: string[]; device?: string; shown?: string[] };             // these his phone rings by itself, and these it has shown him in the last day (push/later.ts)
@@ -31,7 +32,8 @@ export type NeedFromHer =
   | { type: 'history'; lines: HistoryLine[]; more: boolean }                               // 12: oldest first
   | { type: 'wipe'; id: string; lines: string[] | 'all' }                                  // 13
   | { type: 'job'; id: string; key?: string; status: JobStatus; lineId?: string; summary: string; at?: number }    // 15: job result back to the phone
-  | { type: 'reminders'; all: Ring[] };                                                    // all that are still ahead, the next one first; always the whole list
+  | { type: 'reminders'; all: Ring[] }                                                     // all that are still ahead, the next one first; always the whole list
+  | { type: 'holds'; things: unknown[] };                                                  // what she holds, all of it, the newest first (shell/held.ts reads each one)
 
 const WHYS: readonly Why[] = ['changed', 'used', 'late', 'unknown'];
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -115,6 +117,8 @@ export function parseNeed(data: string): NeedFromHer | null {
         ...(j.at !== undefined ? { at: j.at } : {}),
       };
     }
+    case 'holds':
+      return Array.isArray(j.things) ? { type: 'holds', things: j.things } : null;
     default:
       return null;
   }

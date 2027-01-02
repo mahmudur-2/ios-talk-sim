@@ -18,6 +18,7 @@ import { appear, rise, run } from '../move.ts';
 import { Picture } from '../Picture.tsx';
 import { Scroll } from '../Scroll.tsx';
 import { Words } from '../Words.tsx';
+import { Dim } from '../kinds/Foot.tsx';
 import { Bullet } from './Bullet.tsx';
 import { kept } from './days.ts';
 import { layersOf } from './layers.ts';
@@ -74,10 +75,10 @@ export function Holds() {
 function Line({ thing: x, calm, top }: { thing: Thing; calm: () => boolean; top: boolean }) {
   const { open } = useGlass(), { c } = useLook(), high = HANDS.older.line * useGrown(), step = x.stands === 'now' ? x.steps?.[0] : undefined;
   return (
-    <Press testID={`line-${x.id}`} label={x.line} onPress={() => { if (calm()) open(x.id); }} style={[styles.line, top ? { borderTopWidth: 1, borderColor: c.line } : null]}>
+    <Dim on={x.touch === 'sent'}><Press testID={`line-${x.id}`} label={x.line} onPress={() => { if (calm()) open(x.id); }} style={[styles.line, top ? { borderTopWidth: 1, borderColor: c.line } : null]}>
       <View style={[styles.point, { height: high }]}><Bullet tint={x.tint} size={holds.point} /></View>
       <View style={styles.rest}><Even as="older" text={x.line} beside={holds.point + holds.pointGap} />{step ? <Animated.View key={step} style={[styles.step, appear(page.comesMs)]}><T as="quiet">{step}</T></Animated.View> : null}</View>
-    </Press>
+    </Press></Dim>
   );
 }
 // a reminder whose hour has come
@@ -96,18 +97,18 @@ function Due({ reminder: r, top }: { reminder: Reminder; top: boolean }) {
 function Done({ thing: x, calm }: { thing: Thing; calm: () => boolean }) {
   const { open } = useGlass(), { c } = useLook();
   return (
-    <Press testID={`line-${x.id}`} label={x.line} onPress={() => { if (calm()) open(x.id); }} style={styles.done}>
-      {x.picture ? <Picture name={x.picture} width={holds.picture} height={holds.picture} /> : null}
+    <Dim on={x.touch === 'sent'}><Press testID={`line-${x.id}`} label={x.line} onPress={() => { if (calm()) open(x.id); }} style={styles.done}>
+      {x.picture ? <Picture name={x.picture} width={holds.picture} height={holds.picture} whole={x.kind === 'made' ? Math.round(holds.picture * x.body.sight.high) : undefined} /> : null}
       <View style={styles.rest}>
         <Even as="more" text={x.line} beside={x.picture ? holds.picture + holds.pictureGap : 0} />
         {x.result ? (
           <View style={styles.result}>
-            <View style={styles.check}>{x.stands === 'failed' ? <View style={{ width: holds.bar[0], height: holds.bar[1], borderRadius: 1, backgroundColor: c.bad }} /> : <Svg width={holds.check} height={holds.check} viewBox="0 0 12 12"><Path d="M2 6.4L4.8 9.1L10 3.2" stroke={c.ok} strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" fill="none" /></Svg>}</View>
+            <View style={styles.check}>{x.stands === 'failed' || x.touch === 'not' ? <View style={{ width: holds.bar[0], height: holds.bar[1], borderRadius: 1, backgroundColor: c.bad }} /> : <Svg width={holds.check} height={holds.check} viewBox="0 0 12 12"><Path d="M2 6.4L4.8 9.1L10 3.2" stroke={c.ok} strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" fill="none" /></Svg>}</View>
             <T as="caption" style={styles.rest}>{x.result.says}</T>
           </View>
         ) : null}
       </View>
-    </Press>
+    </Press></Dim>
   );
 }
 

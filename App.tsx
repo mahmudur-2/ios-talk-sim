@@ -8,6 +8,7 @@ import { AppState, Dimensions, Image, Keyboard, Linking } from 'react-native';
 import { PhoneLook } from './modules/look/index.ts';
 import PhoneMedia from './modules/media/index.ts';
 import PhoneOutside from './modules/outside/index.ts';
+import { PhonePageView } from './modules/page/index.ts';
 import PhonePush from './modules/push/index.ts';
 import PhoneRenew from './modules/renew/index.ts';
 import PhoneSound from './modules/sound/index.ts';
@@ -54,6 +55,7 @@ let there = false;                                       // the first picture st
 const front = () => renews.front(there && AppState.currentState === 'active');
 AppState.addEventListener('change', (s) => { her.front(s === 'active'); front(); if (s !== 'active') kept.flush(); });
 
+const Leaf = PhonePageView;                              // a page of hers, whole; null where this build has no such part
 const phone: Phone = {
   look: { now: looks.read, keep: looks.save },
   keyboard: (covers) => {
@@ -64,7 +66,8 @@ const phone: Phone = {
   settings: () => { void Linking.openSettings(); },
   copy: (words) => PhoneLook?.copy(words),
   pick: makePick(PhoneMedia),
-  picture: (name, width, height) => <Image source={{ uri: name }} style={{ width, height }} />,      // this build draws one kind: the small picture of what he gives her, which is its own address
+  picture: (name, width, height) => <Image source={{ uri: name }} style={{ width, height }} />,      // each is its own address: the small picture of what he gives her lies on the phone, and one of hers holds its bytes (Her.file)
+  ...(Leaf ? { leaf: (html, foot, there) => <Leaf style={{ flex: 1 }} html={html} insets={[0, foot]} onThere={there} /> } : {}),
   ...(PhoneRenew ? { renews } : {}),
   build: process.env.EXPO_PUBLIC_BUILD || 'none',        // the build's short commit id, given by the workflow at build time
 };

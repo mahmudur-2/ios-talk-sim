@@ -8,9 +8,10 @@ import { teachOf } from './teach.ts';
 import { handleFor, other, saying, twoOf } from './sentence.ts';
 
 test('Teach in the first build: with today\'s abilities all she can do and all her ends; with nothing named she promises nothing', () => {
-  // before: 'talk' and 'history'. Since Jan 2 she takes a picture or a file too: one line more of what she can do, and one end less
-  assert.deepEqual(teachOf(['talk', 'history', 'toss', 'reminders']), { can: TEACH.can[1], ends: TEACH.ends[1].filter((l) => l.until !== 'toss' && l.until !== 'reminders') });
-  assert.deepEqual(teachOf(['talk', 'history']), { can: TEACH.can[1].filter((l) => l.by !== 'toss' && l.by !== 'reminders'), ends: TEACH.ends[1] });
+  // before: 'talk' and 'history'. Since Jan 2 she takes a picture or a file too, her hands make and change things, and his phone rings her reminders: three lines more of what she can do, and three ends less
+  const NEW = ['toss', 'holds', 'reminders'];
+  assert.deepEqual(teachOf(['talk', 'history', ...NEW]), { can: TEACH.can[1], ends: TEACH.ends[1].filter((l) => !NEW.includes(l.until)) });
+  assert.deepEqual(teachOf(['talk', 'history']), { can: TEACH.can[1].filter((l) => !NEW.includes(l.by)), ends: TEACH.ends[1] });
   assert.deepEqual(teachOf([]), { can: [], ends: TEACH.ends[1] });
   assert.deepEqual(teachOf(['history']).can, [], 'without a talk there is no way to any of it');
   assert.deepEqual(teachOf(['talk']).can.some((l) => l.by === 'history'), false);

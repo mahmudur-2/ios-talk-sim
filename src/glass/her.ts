@@ -1,7 +1,6 @@
 // What the screens know of her: one object. A start file makes it, the app's with her real line and the phone's own sound, the mockup's with
 // a pretend one. No screen asks which. Everything it says comes from the talk (shell/talk.ts) and from what she holds (contract/things.ts);
 // it adds only the sentence for a note, and what the phone alone may keep: her door, his unsent words, and that she still owes an answer.
-import { NOTHING } from '../contract/things.ts';
 import type { Act, Held, Side } from '../contract/things.ts';
 import { page } from '../look/measures.ts';
 import { PLACES } from '../look/places.ts';
@@ -17,6 +16,8 @@ import type { Given, NotGiven } from '../phone/port.ts';
 import { makeTalkGate } from '../shell/boot.ts';
 import { makeBrain } from '../shell/brain.ts';
 import type { BrainFetch, Stand } from '../shell/brain.ts';
+import { makeHeld } from '../shell/held.ts';
+import type { FileFetch } from '../shell/held.ts';
 import { addressOk, tidyDoor } from '../shell/shell.ts';
 import type { Door } from '../shell/shell.ts';
 import * as core from '../shell/talk.ts';
@@ -74,6 +75,8 @@ export type Her = {
   write: (text: string) => boolean;                      // false: it did not go out; the note says why, and his words stay. What he gives her goes first, and then true says only that it is on its way
   give: (it: Given | NotGiven) => void;                  // he has picked something: it stands with his words. Or his phone could not give it, and her note says why
   takeOut: (id: string) => void;                         // he takes it out again, also while it is on its way
+  // a picture or a page of a thing, by the name that stands in it: the picture as an address that holds it, the page as its text. At once where it is here already; null: it did not come. Without this a name is for the start file to draw
+  file?: (name: string) => string | Promise<string | null>;
   show?: (given: Given, to?: string) => Promise<string | null>;   // he shows her a picture without a word, and she makes it a thing: its id, or null when it did not reach her. to: the guide that waits for his next picture
   // his voice note, while he writes: it begins when he holds the sign, and goes to her or away when he lets go. The sign stands where she names `note` and
   // this is here (his level meanwhile: hear)
@@ -90,8 +93,8 @@ export type Her = {
   close: () => void;                                     // this one is over: her line is closed and nothing waits any more
 };
 // what the phone keeps for her: her door (the Keychain), his unsent words, that she owes him an answer, and that this door has opened before (then its
-// address is right, and a door that stays shut means home is away), and the day he first had her
-export type Keeps = { door: { read: () => Promise<Door | null>; save: (d: Door) => Promise<unknown> }; words?: { read: () => string; write: (s: string) => void }; owes?: { read: () => boolean; write: (on: boolean) => void }; opened?: { read: () => boolean; write: (on: boolean) => void }; since?: { read: () => number; write: (at: number) => void } };
+// address is right, and a door that stays shut means home is away), the day he first had her, and which of her things Home has told him of (shell/held.ts)
+export type Keeps = { door: { read: () => Promise<Door | null>; save: (d: Door) => Promise<unknown> }; words?: { read: () => string; write: (s: string) => void }; owes?: { read: () => boolean; write: (on: boolean) => void }; opened?: { read: () => boolean; write: (on: boolean) => void }; since?: { read: () => number; write: (at: number) => void }; told?: { read: () => string; write: (ids: string) => void } };
 
 const FRESH_MS = 3 * 24 * 60 * 60_000, NONE: readonly Given[] = [];
 const KEYS = Object.keys(NOTES) as (keyof typeof NOTES)[];
@@ -103,7 +106,8 @@ const like = (a: unknown, b: unknown): boolean => Object.is(a, b) || (!!a && !!b
 export const same = (a: Now, b: Now): boolean => (Object.keys(b) as (keyof Now)[]).every((k) => (k === 'can' || k === 'earlier' || k === 'unsure' ? like(a[k], b[k]) : Object.is(a[k], b[k])));
 
 // opens: what this build can open; what her side names is cut down to it (look/places.ts OPENS). Not given: all of it, as in the mockup
-export function makeHer(o: { name: string; opens?: readonly string[]; keeps: Keeps; connect: Connect; sound: Sound; outside: Outside; side?: Side; mute?: boolean; front?: boolean; fetch?: BrainFetch; give?: Give; ringer?: NativeLater; awayMs?: number; takesAnyway?: boolean }): Her {
+// side: a pretend one, as in the mockup. Not given: the real one, over her line (shell/held.ts)
+export function makeHer(o: { name: string; opens?: readonly string[]; keeps: Keeps; connect: Connect; sound: Sound; outside: Outside; side?: Side; mute?: boolean; front?: boolean; fetch?: BrainFetch; files?: FileFetch; give?: Give; ringer?: NativeLater; awayMs?: number; takesAnyway?: boolean }): Her {
   let since = o.keeps.since?.read() ?? 0;                                  // when he first had her on this phone (0: this build does not keep it)
   if (o.keeps.since && !since) { since = Date.now(); o.keeps.since.write(since); }
   const seen = new Set<(n: Now) => void>(), ears = new Set<Hear>(), gate = makeTalkGate();
@@ -119,8 +123,9 @@ export function makeHer(o: { name: string; opens?: readonly string[]; keeps: Kee
   const gone = () => away && view.line === 'closed', note = () => wordOfIt() || (view.note === core.N17 && opened ? '' : noteOf(view.note)) || (gone() && talk?.isVoiceOpen() && !o.takesAnyway ? HOME.away : '');   // what he says into an open talk then goes nowhere
   // who thinks for her is home's word at an address of its own (shell/brain.ts), shown where she names it: a sentence under her name
   const brain = makeBrain({ door: () => door, fetch: o.fetch, onChange: () => tell() }), can = () => (thread.abilities ?? []).filter((a) => o.opens?.includes(a) ?? true);
+  const held = o.side ? null : makeHeld({ door: () => door, send: (j) => talk?.sendNeed(j) ?? false, told: o.keeps.told, fetch: o.files }), side: Side = o.side ?? held!;
   let laid: { of: Held; by: Stand; is: Held } | null = null;               // the same thing for as long as neither has changed (same)
-  const holds = (): Held => { const of = o.side?.now() ?? NOTHING, by = brain.now(); if (!can().includes(BRAIN)) return of; if (laid?.of !== of || laid.by !== by) laid = { of, by, is: { ...of, minds: herMinds(of.minds, by) } }; return laid.is; };
+  const holds = (): Held => { const of = side.now(), by = brain.now(); if (!can().includes(BRAIN)) return of; if (laid?.of !== of || laid.by !== by) laid = { of, by, is: { ...of, minds: herMinds(of.minds, by) } }; return laid.is; };
   const now = (): Now => last ??= {
     door: doorIs, home: view.line, away: gone(), keeps: o.takesAnyway ?? false, can: can(), unsure: thread.abilities || lost({ door: doorIs }) ? [] : may, open: talk?.isVoiceOpen() ?? false, ear: !o.mute ? 'none' : talk?.isMuted() ? 'shut' : 'open', thinksOn: talk?.thinksOn() ?? false,
     news: owes && waitsToTell(thread.items), late, state: view.state, his: view.his, her: view.her, note: note(), ask: yes.now(),
@@ -147,7 +152,7 @@ export function makeHer(o: { name: string; opens?: readonly string[]; keeps: Kee
   const owe = (on: boolean) => { if (on !== owes) { owes = on; o.keeps.owes?.write(on); } };
   const spoken = () => { if (late && !stood) return; late = ''; owe(talk?.thinksOn() ?? false); };
   const sound = coat(o.sound, { his: (l) => ears.forEach((e) => e.his(l)), hers: (v) => ears.forEach((e) => e.hers(v)) });
-  const unSide = o.side?.watch(tell);
+  const unSide = side.watch(tell);
 
   // What he gives her goes up before his line, one thing after the other: it stands in her next answer, so his line follows in the moment she has all of it. What did not get there stays in his line, and
   // his words with it
@@ -171,14 +176,14 @@ export function makeHer(o: { name: string; opens?: readonly string[]; keeps: Kee
   }
 
   function opens(d: Door) {
-    talk?.close(); yes.close(); halts(); brain.forget(); ofIt = null;
+    talk?.close(); yes.close(); halts(); brain.forget(); held?.forget(); ofIt = null;
     door = d; doorIs = 'kept'; view = core.FIRST_VIEW; thread = FIRST_THREAD; talk = null;
     talk = core.makeTalk({
       door: d, connect: o.connect, sound, outside: o.outside, front, fetch: o.fetch,
       show: (v) => { view = v; tell(); },
       onHeard: spoken,                                                     // he has said a word to her: she has told him
       onThread: (t) => { const hello = t.abilities !== thread.abilities; thread = t; tell(); if (hello && can().includes(BRAIN)) void brain.look(); if (hello && t.abilities && !t.abilities.includes('reminders')) later?.none(); },
-      onNeed: (e) => { yes.receive(e); if (e.type === 'reminders') later?.has(e.all); if (e.type === 'late') { late = late && !stood ? `${late}\n${e.text}` : e.text; stood = false; owe(true); tell(); } },
+      onNeed: (e) => { yes.receive(e); held?.receive(e); if (e.type === 'reminders') later?.has(e.all); if (e.type === 'late') { late = late && !stood ? `${late}\n${e.text}` : e.text; stood = false; owe(true); tell(); } },
       onRestoreText: (text) => { says(draft.trim() ? `${text}\n${draft}` : text); tell(); },          // before what he has begun to write since: neither is lost
     });
     gate.attach(talk);
@@ -205,10 +210,10 @@ export function makeHer(o: { name: string; opens?: readonly string[]; keeps: Kee
     },
     give: (it) => { if ('not' in it) sayOfIt(GIVES.not[it.not]); else { given = [...given, it]; ofIt = null; } tell(); },
     takeOut: (id) => { halts(); ofIt = null; given = given.filter((x) => x.id !== id); tell(); },
-    ...(o.side?.show ? { show: o.side.show } : {}),
+    ...(side.show ? { show: side.show } : {}), ...(side.file ? { file: side.file } : {}),
     saw: () => { if (!late || stood || !front) return; stood = true; owe(talk?.thinksOn() ?? false); tell(); },
     older: () => { talk?.loadEarlier(); },
-    act: (a) => { if (a.on !== BRAIN) return o.side?.act({ ...a, n: ++acts }); const { thinks } = brain.now(), to = thinks && changeOf(thinks, a); if (to) void brain.choose(to); },
+    act: (a) => { if (a.on !== BRAIN) return side.act({ ...a, n: ++acts }); const { thinks } = brain.now(), to = thinks && changeOf(thinks, a); if (to) void brain.choose(to); },
     answers: (on, to) => { if (on) yes.yes(to); else yes.no(to); },
     keepDoor: async (typed) => {
       const d = tidyDoor({ ...typed, ...(door?.push ? { push: true } : {}) });
@@ -223,7 +228,7 @@ export function makeHer(o: { name: string; opens?: readonly string[]; keeps: Kee
     wayBack: () => { void talk?.wayBack(); },
     thinks: (open) => { if (!open) brain.read(); else if (can().includes(BRAIN)) void brain.look(); },
     front: (on) => { front = on; talk?.front(on); tell(); },
-    close: () => { seen.clear(); halts(); yes.close(); brain.forget(); talk?.close(); talk = null; if (waits) clearTimeout(waits); clearTimeout(breath); unSide?.(); },
+    close: () => { seen.clear(); halts(); yes.close(); brain.forget(); unSide(); held?.forget(); talk?.close(); talk = null; if (waits) clearTimeout(waits); clearTimeout(breath); },
   };
 }
 export const DOOR_WORDS = { address: ABOUT.wrongAddress, key: ABOUT.missingKey, phone: ABOUT.notKept } as const;

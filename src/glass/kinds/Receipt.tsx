@@ -5,6 +5,7 @@ import type { ComponentRef, ReactNode } from 'react';
 import { View } from 'react-native';
 import type { Receipt as Done, Thing } from '../../contract/things.ts';
 import { press, receipt, sheet, slide, thing } from '../../look/measures.ts';
+import { closedTo } from '../../look/places.ts';
 import { RECEIPT, THING } from '../../look/words.ts';
 import { useGlass, useHer } from '../here.ts';
 import { Button, T } from '../look.tsx';
@@ -30,10 +31,10 @@ export function Receipt({ id }: { id: string }) {
 const Title = ({ text }: { text: string }) => <Words testID="receipt-title" as="inside" text={text} max={useGlass().size.width - 2 * sheet.side} left still />;
 
 function Blocks({ thing: x, r }: { thing: Thing; r: Done }) {
-  const { go, open, size } = useGlass(), wide = size.width - 2 * sheet.side, inset = thing.check + thing.checkGap;
+  const { go, open, size } = useGlass(), { can } = useHer().now, wide = size.width - 2 * sheet.side, inset = thing.check + thing.checkGap;
   const line = (says: string, i: number) => <View key={i} style={{ marginTop: receipt.line }}><Words as="quiet" colour="ink" text={says} max={wide} left still /></View>;
   const block = (label: string, lines: ReactNode) => <View style={{ marginTop: receipt.block }}><T as="label" accessibilityRole="header">{label}</T>{lines}</View>;
-  const there = () => { if (x.lives) go(x.lives); open(x.id); };
+  const there = () => { if (x.lives && !closedTo(can).includes(x.lives)) go(x.lives); open(x.id); };
   return (
     <View>
       {block(RECEIPT.did, r.did.slice(0, 3).map(line))}

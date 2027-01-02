@@ -25,7 +25,7 @@ export function homeSays(n: Now): HomeSays | null {
   if (n.note) return { text: n.note, quiet: true, ...to };
   if (n.away) return { text: n.keeps ? `${HOME.away} ${HOME.awayKeeps}` : HOME.away };
   if (n.home === 'closed' || n.ask) return null;                          // ask: something waits on him, and the card over the bar says what
-  if (n.can.includes('holds')) return { text: HOME.nothing };             // she named what she holds, and nothing in it waits
+  if (n.can.includes('holds')) return n.holds.things.some((x) => x.stands === 'yes' || x.stands === 'ready') ? null : { text: HOME.nothing };      // she named what she holds, and nothing in it waits (or he put it off, and then nothing is said)
   const last = n.earlier.lines.filter((l) => l.who === 'her').at(-1);
   return last ? { text: last.text, quiet: true, free: true } : null;
 }

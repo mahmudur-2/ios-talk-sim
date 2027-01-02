@@ -17,7 +17,7 @@
 //   and idle; her slow answer (1) to (3) one sentence each, (4) done and idle. GET /go answers 200 with the step it ran
 //   ({"turn":1,"step":"sentences"}) once all of it is sent, 409 when no turn waits. A stop (or a closed line) drops the steps that
 //   wait and ends the turn at once with its done (with /hold-done on, the done step stays and waits for /go).
-// - The script of the flows (FLOWS-SLICE-1 section 5): GET /reset, /hear, /quiet, /fail, /deaf, /drop, /refuse, /busy, /brain, /hold-done,
+// - The script of the flows (FLOWS-SLICE-1 section 5): GET /reset, /hear, /quiet, /fail, /deaf, /drop, /refuse, /busy, /brain, /holds, /hold-done,
 //   /remind, /mark, /wait, /counts (the routes below). Each answers JSON; 409 when the thing asked cannot happen now (or never can).
 // - POST /companion/way-back with the two token headers: his way back, as her server has it. It answers that it goes, and counts it.
 // - POST /companion/toss with the two token headers: what he gives her, as her server takes it (a retry with the same key is not a second toss).
@@ -25,6 +25,9 @@
 // - GET /hello?list=talk,toss: her list of what she can do, to each open line at once and first on each later one (until /reset).
 // - GET and POST /companion/brain with the same headers: who thinks for her, and his choice (brain-stub.ts). GET /brain?on=1: her first line names it from then on, and the
 //   open lines hear so at once. /counts then also holds "brain": what he chose, each as it came.
+// - GET /holds?on=1: her first line names `holds` from then on, and right behind it comes what she holds (held-stub.ts: seven made-up things, one of them a page); the open lines hear both at once. His
+//   touch on a thing (`act`) is answered with the new list; /holds?no=<why>: the next one does nothing, and the thing says why. GET /companion/thing/<id>/look.jpg and /page.html with the same headers:
+//   the two files of the one that is a page, for as long as it stands in the list. /counts then also holds "holds": his touches, each as it came.
 // - GET /companion/app/now and /companion/app/<sum> with the same headers: a newer program of the app's own screens, as app-renew.mjs makes it. GET /app?lays=<name>: the folder of that
 //   name in STUB_APP lies there from now on (none: nothing does). /counts: "programs", how many of its files were fetched; "looks", how often the phone asked what lies there.
 // - GET /remind?in=<seconds>&says=<words>: the one reminder that is ahead of him. Her first line names `reminders` from then on, and the list comes right behind it; the open lines hear both at once.
@@ -46,6 +49,8 @@ import fs from 'node:fs';
 import http from 'node:http';
 import type { Duplex } from 'node:stream';
 import { makeBrainStub } from './brain-stub.ts';
+import { LOOK } from './held-look.ts';
+import { makeHeldStub, PAGE } from './held-stub.ts';
 import { MAX_FRAME, PROTOCOL } from './lines.ts';
 import type { ErrorCode, FromHer, ToHer } from './lines.ts';
 import type { HistoryLine, JobStatus, NeedFromHer, NeedToHer, Ring, TossKind, Why } from './needs.ts';
@@ -100,6 +105,7 @@ export function makeStub({ clientId, clientSecret, step = false, needs = false, 
   let deaf = 0, refuse = false, busyOn = false, holdDone = false, marked = false, names = needs;   // names: each line hears first what she can do
   let brain = makeBrainStub(), brainOn = false, chose: unknown[] = [], lays = '';   // lays: the newer program that lies there
   let ahead: Ring[] | null = null, rings: Extract<NeedToHer, { type: 'reminders' }>[] = [];   // her reminders, and what the phone answered
+  let held = makeHeldStub(), heldOn = false;
   // with `needs`: what each open line is told through; her asks; the lines that a wipe took; one counter for the ids it makes
   const fresh = (): NeedCounts => ({ abilities: ['talk'], noes: 0, yes: [], tosses: [], wipes: [], pushTokens: [], jobs: [] });
   const tell = new Map<Duplex, (j: NeedFromHer) => void>(), asks = new Map<string, { action: string; target: string; until: number; over: boolean }>();
@@ -122,13 +128,14 @@ export function makeStub({ clientId, clientSecret, step = false, needs = false, 
   const no = (error: string): Reply => [409, { error }];
   const flag = (v: string | null) => (v === '1' ? true : v === '0' ? false : null);
   const listening = () => (holder?.listening ? holder : null);
-  const hello = (): NeedFromHer => ({ type: 'hello', abilities: [...(names ? need.abilities : ['talk']), ...(brainOn ? ['brain'] : []), ...(ahead ? ['reminders'] : [])] });
+  const hello = (): NeedFromHer => ({ type: 'hello', abilities: [...(names ? need.abilities : ['talk']), ...(brainOn ? ['brain'] : []), ...(heldOn ? ['holds'] : []), ...(ahead ? ['reminders'] : [])] });
+  const holds = (): NeedFromHer => ({ type: 'holds', things: [...held.things()] });
   const routes: Record<string, (q: URLSearchParams) => Reply | Promise<Reply>> = {
-    '/counts': () => [200, { ...c, turns, ...(asks.size ? { asks: { yes: need.yes, noes: need.noes } } : {}), ...(chose.length ? { brain: chose } : {}), ...(rings.length ? { rings } : {}), ...(needs ? { needs: need } : need.tosses.length ? { tosses: need.tosses } : {}) }],
+    '/counts': () => [200, { ...c, turns, ...(asks.size ? { asks: { yes: need.yes, noes: need.noes } } : {}), ...(chose.length ? { brain: chose } : {}), ...(held.acts().length ? { holds: held.acts() } : {}), ...(rings.length ? { rings } : {}), ...(needs ? { needs: need } : need.tosses.length ? { tosses: need.tosses } : {}) }],
     '/go': () => { const next = waits.shift(); if (!next) return no('no turn waits'); next.run(); return [200, { turn: turns.length, step: next.name }]; },
     '/reset': () => {
-      holder = null; waits = []; deaf = 0; refuse = busyOn = holdDone = marked = brainOn = false; names = needs;
-      brain = makeBrainStub(); chose = []; lays = ''; ahead = null; rings = [];
+      holder = null; waits = []; deaf = 0; refuse = busyOn = holdDone = marked = brainOn = heldOn = false; names = needs;
+      brain = makeBrainStub(); chose = []; lays = ''; held = makeHeldStub(); ahead = null; rings = [];
       for (const close of open.values()) close();
       turns.length = 0; asked.length = 0; Object.assign(c, { lines: 0, refused: 0, unanswered: 0, busy: 0, wayBacks: 0, programs: 0, looks: 0 });
       for (const timer of jobTimers) clearTimeout(timer);
@@ -157,6 +164,13 @@ export function makeStub({ clientId, clientSecret, step = false, needs = false, 
       ahead = [{ id: `r${++made}`, at: Date.now() + s * 1000, title: 'Her', body: says }];
       for (const say of tell.values()) { say(hello()); say({ type: 'reminders', all: ahead }); }
       return [200, { id: ahead[0].id, at: ahead[0].at }];
+    },
+    '/holds': (q) => {
+      const v = flag(q.get('on')), why = q.get('no');
+      if (v === null && !why) return no('on: 1 or 0, or no=<why>');
+      if (why) held.no(why);
+      if (v !== null) { heldOn = v; for (const say of tell.values()) { say(hello()); if (v) say(holds()); } }
+      return [200, { holds: heldOn }];
     },
     '/hold-done': (q) => { const v = flag(q.get('on')); if (v === null) return no('on: 1 or 0'); holdDone = v; return [200, { holdDone }]; },
     '/mark': () => { marked = true; return [200, {}]; },
@@ -295,6 +309,14 @@ export function makeStub({ clientId, clientSecret, step = false, needs = false, 
       answer(brain.post(j));
     });
   }
+  // GET /companion/thing/<id>/<file>: the token headers as on the line; only what stands in her list at this moment, and never kept
+  function thing(req: http.IncomingMessage, res: http.ServerResponse) {
+    const [, id, file] = /^\/companion\/thing\/([\w-]{1,40})\/(look\.jpg|page\.html)$/.exec(req.url ?? '') ?? [], key = req.headers['cf-access-client-id'] === clientId && req.headers['cf-access-client-secret'] === clientSecret;
+    const there = key && heldOn && held.things().some((x) => x.id === id && x.kind === 'made');
+    log(`thing: ${id ?? 'none'} ${file ?? ''}: ${there ? 200 : key ? 404 : 403}`);
+    if (!there) return res.writeHead(key ? 404 : 403, { 'content-type': 'application/json' }).end('{"error":"not found"}');
+    res.writeHead(200, { 'content-type': file === 'look.jpg' ? 'image/jpeg' : 'text/html; charset=utf-8', 'cache-control': 'no-store' }).end(file === 'look.jpg' ? Buffer.from(LOOK, 'base64') : PAGE);
+  }
   // GET /companion/app/...: the token headers as on the line
   function program(req: http.IncomingMessage, res: http.ServerResponse) {
     const name = (req.url ?? '').slice('/companion/app/'.length), key = req.headers['cf-access-client-id'] === clientId && req.headers['cf-access-client-secret'] === clientSecret;
@@ -307,6 +329,7 @@ export function makeStub({ clientId, clientSecret, step = false, needs = false, 
   }
   const server = http.createServer((req, res) => {
     if (req.method === 'GET' && req.url?.startsWith('/companion/app/')) return void program(req, res);
+    if (req.method === 'GET' && req.url?.startsWith('/companion/thing/')) return void thing(req, res);
     if (req.method === 'POST' && req.url === '/companion/toss') return toss(req, res);
     if (needs && (req.method === 'POST' || req.method === 'DELETE') && req.url === '/companion/push') return pushToken(req, res);
     if (req.method === 'POST' && req.url === '/companion/way-back') return wayBack(req, res);
@@ -347,7 +370,8 @@ export function makeStub({ clientId, clientSecret, step = false, needs = false, 
     socket.on('close', () => { clearInterval(ping); open.delete(socket); tell.delete(socket); turn?.stop(true); });
     const say = (j: NeedFromHer) => frame(1, Buffer.from(JSON.stringify(j)));
     tell.set(socket, say);
-    if (names || brainOn || ahead) say(hello());
+    if (names || brainOn || heldOn || ahead) say(hello());
+    if (heldOn) say(holds());
     if (ahead) say({ type: 'reminders', all: ahead });
     if (needs) {                                           // after her list, each wipe word that the phone has not dropped yet
       for (const w of need.wipes) if (!w.dropped) say({ type: 'wipe', id: w.id, lines: w.lines });
@@ -373,6 +397,7 @@ export function makeStub({ clientId, clientSecret, step = false, needs = false, 
     function message(data: string) {
       let j: ToHer | NeedToHer | null = null;
       try { j = JSON.parse(data); } catch { return; }
+      if (j?.type === 'act') { if (!heldOn) return; held.act(j); for (const tells of tell.values()) tells(holds()); return; }
       if (j && (['yes', 'no'].includes(j.type) || (needs && ['history', 'dropped'].includes(j.type)))) return answerNeed(j as NeedToHer);
       if (j?.type === 'reminders') { rings.push(j); return log(`voice: rings ${j.rings.join(' ') || 'none'}, has shown ${j.shown?.join(' ') || 'none'}`); }
       if (j?.type === 'heard') turn?.text(j);
@@ -532,5 +557,5 @@ if (import.meta.main) {
   if (!port || !clientId || !clientSecret || modes.some((m) => m !== 'step' && m !== 'needs')) { console.log('usage: node src/talk/door-stub.ts <port> <client id> <client secret> [step] [needs]   (made-up values only)'); process.exit(2); }
   const step = modes.includes('step'), needs = modes.includes('needs');
   const stub = makeStub({ clientId, clientSecret, step, needs, ...(process.env.STUB_APP ? { app: process.env.STUB_APP } : {}), log: (l) => console.log(l) });
-  stub.server.listen(Number(port), '127.0.0.1', () => console.log(`door stub: listening on http://127.0.0.1:${port}${step ? ', step mode' : ''} (the talk line /companion/voice, the counts GET /counts, the next step GET /go, the flows' script GET /reset /hear /quiet /fail /deaf /drop /refuse /busy /brain /app /hold-done /mark /wait${needs ? '; with needs: GET /abilities /ask /wipe, POST /companion/toss' : ''})`));
+  stub.server.listen(Number(port), '127.0.0.1', () => console.log(`door stub: listening on http://127.0.0.1:${port}${step ? ', step mode' : ''} (the talk line /companion/voice, the counts GET /counts, the next step GET /go, the flows' script GET /reset /hear /quiet /fail /deaf /drop /refuse /busy /brain /holds /app /hold-done /mark /wait${needs ? '; with needs: GET /abilities /ask /wipe, POST /companion/toss' : ''})`));
 }

@@ -55,24 +55,6 @@ jobs:
           node-version: 24
           cache: npm
 
-      # It starts now and has its first minutes, in which it is slow, behind it while the app is built: on Jan 2 a boot after the build took two to seven minutes, and the first flow after it up to 17.
-      - name: Start an iPhone simulator
-        run: |
-          # Prefer an "iPhone 16", else any iPhone; newest iOS runtime first.
-          udid=$(xcrun simctl list devices available --json | node -e '
-            const devices = JSON.parse(require("fs").readFileSync(0, "utf8")).devices;
-            const version = (key) => (key.match(/iOS-([\d-]+)$/) || [, "0"])[1].split("-").map(Number);
-            const newer = (a, b) => { const x = version(a), y = version(b); for (let i = 0; i < 3; i++) if ((y[i] || 0) !== (x[i] || 0)) return (y[i] || 0) - (x[i] || 0); return 0; };
-            const phones = Object.keys(devices).filter((k) => /iOS-/.test(k)).sort(newer)
-              .flatMap((k) => devices[k].filter((d) => d.isAvailable !== false && /^iPhone/.test(d.name)));
-            const pick = phones.find((d) => d.name === "iPhone 16") || phones[0];
-            if (!pick) throw new Error("no available iPhone simulator");
-            console.error(`simulator ${pick.name} ${pick.udid}`);
-            console.log(pick.udid);
-          ')
-          xcrun simctl boot "$udid"
-          echo "PHONE=$udid" >> "$GITHUB_ENV"
-
       - name: Install dependencies
         run: npm ci
 
@@ -102,6 +84,25 @@ jobs:
           # modules/renew/ios/Versions.swift is the app's own choice: what is taken, when it changes over, and the way back.
           swiftc -O modules/renew/ios/Versions.swift modules/renew/test/main.swift -o "$RUNNER_TEMP/renew-offline"
           "$RUNNER_TEMP/renew-offline"
+
+      # It starts now and has its first minutes, in which it is slow, behind it while the app is built: on Jan 2 a boot after the build took two to seven minutes, and the first flow after it up to 17.
+      # Not sooner: beside it the types and the tests take five minutes and not one.
+      - name: Start an iPhone simulator
+        run: |
+          # Prefer an "iPhone 16", else any iPhone; newest iOS runtime first.
+          udid=$(xcrun simctl list devices available --json | node -e '
+            const devices = JSON.parse(require("fs").readFileSync(0, "utf8")).devices;
+            const version = (key) => (key.match(/iOS-([\d-]+)$/) || [, "0"])[1].split("-").map(Number);
+            const newer = (a, b) => { const x = version(a), y = version(b); for (let i = 0; i < 3; i++) if ((y[i] || 0) !== (x[i] || 0)) return (y[i] || 0) - (x[i] || 0); return 0; };
+            const phones = Object.keys(devices).filter((k) => /iOS-/.test(k)).sort(newer)
+              .flatMap((k) => devices[k].filter((d) => d.isAvailable !== false && /^iPhone/.test(d.name)));
+            const pick = phones.find((d) => d.name === "iPhone 16") || phones[0];
+            if (!pick) throw new Error("no available iPhone simulator");
+            console.error(`simulator ${pick.name} ${pick.udid}`);
+            console.log(pick.udid);
+          ')
+          xcrun simctl boot "$udid"
+          echo "PHONE=$udid" >> "$GITHUB_ENV"
 
       - name: Make the native iOS project
         run: npx expo prebuild --platform ios

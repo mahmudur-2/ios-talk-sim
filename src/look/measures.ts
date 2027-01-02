@@ -114,6 +114,11 @@ export const draft = { face: 28, gap: 10, under: 10 } as const;
 export const heard = { paragraph: 14, label: 22, line: 12, words: 8, apart: 18 } as const;
 export const deeper = { sign: 22, area: 44, over: 16, level: 16, wide: 150, high: 56, down: 34, pad: 10, most: 6, head: 8, arrow: 0.6, spread: 1.25, pinch: 0.8 } as const;
 export const idea = { reason: 14, number: 22, turns: 20 } as const;
+// a thing she made. made: so much of a long page shows in the sheet; itself: the page over the whole screen (back: how high the word is that leads back, pulls: so far it gives way to a finger that pulls it from the left edge, rises: px it comes from where it has
+// no picture); change: before and after (mark: how strongly the new words are marked; high: no picture is taller)
+export const made = { high: 340 } as const;
+export const itself = { back: 44, gap: 12, pulls: 0.35, rises: 24 } as const;
+export const change = { under: 6, between: 14, apart: 12, mark: 0.22, high: 360 } as const;
 export const receipt = { block: 20, line: 6, who: 20, handle: 14, when: 76, step: 8 } as const;
 
 // See. sight: a picture with her light on its spot (dims: the rest of the picture keeps this much; off: the ring stands so far outside the part; point: her light on its way; restMs: before she

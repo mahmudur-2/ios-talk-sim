@@ -71,7 +71,7 @@ function Screen({ her, phone, at: first = 'home', over: lies = null, writing: wr
   const [over, setOver] = useState<Over>(lies), [laid, setLaid] = useState<Over>(lies), [writing, setWriting] = useState(writes), [asks, setAsks] = useState<string>(), [lines, setLines] = useState(1), [keys, setKeys] = useState(0);
   const waits = useRef(false);                                               // her door lies over the line he was writing
   const [words, setWords] = useState(''), lay = useCallback((o: Over, all = '') => { setOver((was) => (o === null && was === 'about-door' ? 'about' : o)); setWords(all); }, []);
-  const [names, setNames] = useState(false), [landed, setLanded] = useState(true), [needs, need] = useState(0), [goes, setGoes] = useState<(words: string) => void>(), [lent, put] = useState<HerSpot | null>(null);          // names: the four names are back while a talk goes on, for one touch (back.ts)
+  const [names, setNames] = useState(false), [landed, setLanded] = useState(true), [needs, need] = useState(0), [goes, setGoes] = useState<(words: string) => void>(), [lent, put] = useState<HerSpot | null>(null), [paged, covers] = useState(false);          // names: the four names are back while a talk goes on, for one touch (back.ts); paged: a page she made fills the screen
   useEffect(() => { setNow(her.now()); return her.watch(setNow); }, [her]);
   useEffect(() => phone.keyboard(setKeys), [phone]);
   useEffect(() => { her.writes(writing); }, [her, writing]);
@@ -95,7 +95,7 @@ function Screen({ her, phone, at: first = 'home', over: lies = null, writing: wr
   useEffect(() => her.hear({ his: (n) => { his.value = n; }, hers: (v) => { voice.value = v; } }), [her, his, voice]);
   const shows: LightState = now.away ? 'away' : now.state === 'idle' ? 'rest' : now.state;
   useEffect(() => { state.value = stateIndex(shows); }, [shows, state]);
-  useEffect(() => { dim.value = withTiming(now.open && now.ear === 'shut' ? 0.55 : 1, { duration: 200 }); }, [now.open, now.ear, dim]);
+  useEffect(() => { dim.value = withTiming(paged && !now.open ? 0 : now.open && now.ear === 'shut' ? 0.55 : 1, { duration: 200 }); }, [now.open, now.ear, paged, dim]);
 
   // where she is: on the page at one of three spots, or in her seat (seat 1), in a place and, while a talk is open, under a page of hers (rides); corner: while he writes in a place the pill is a field, and she waits at the top right
   // on a short phone, or over a sentence that needs the room, she is smaller, before anything lies on anything; her upper edge stays where it is
@@ -149,7 +149,7 @@ function Screen({ her, phone, at: first = 'home', over: lies = null, writing: wr
 
   // on Home a finger pulls the page: up to what she holds, down to the earlier talk. She follows at half its speed, and the finger may begin on her. Above a sheet
   // it takes the sheet down with her, and the sheet falls as from its own head
-  const { rewind } = t.motion, holds = now.can.includes('holds'), pulls = at === 'home' && over === null && !writing, lifts = over !== null && over !== 'stand' && !FOLDS.includes(over);
+  const { rewind } = t.motion, holds = now.can.includes('holds'), pulls = at === 'home' && over === null && !writing, lifts = over !== null && over !== 'stand' && !FOLDS.includes(over) && !paged;
   const drag = useMemo(() => lifts
     ? Gesture.Pan().hitSlop({ top: 0, height: sheet.from }).activeOffsetY(12).failOffsetX([-24, 24]).onUpdate((e) => { pull.value = Math.max(0, e.translationY); })
       .onEnd((e) => { pull.value = run(0, rewind, page.pull, still); if (e.translationY > sheet.letGo || e.velocityY > sheet.flick) scheduleOnRN(lay, null); })
@@ -165,7 +165,7 @@ function Screen({ her, phone, at: first = 'home', over: lies = null, writing: wr
   const write = useCallback((on: boolean, words?: string, to?: (words: string) => void) => { setWriting(on); setAsks(words); setGoes(() => to); if (!on) setLines(1); }, []);   // an open talk goes on: his line is its next turn
   const earlier = useCallback(() => { if (Math.abs(pull.value) <= 2 && her.now().earlier.lines.length) lay('earlier'); }, [her, pull, lay]);      // a pull that began on her words is no touch, and before their first talk there is nothing to open
   const glass: Whole = useMemo(() => ({
-    at, go, over, lay, earlier, whole: words, open, writing, write, asks, goes, talk, phone, landed, pull, need, fly, put, caption,
+    at, go, over, lay, earlier, whole: words, open, writing, write, asks, goes, talk, phone, landed, pull, need, fly, put, covers, caption,
     size: { width, height, top, safe, keys, under: spot === 'small' ? page.written : under + page.under, line: spot === 'small' ? page.written : under + page.talk, above: pill + bar.height + bar.fieldLine * (writing ? lines - 1 : 0) + page.talk + (writing && keys ? keys + bar.overKeys - pill : 0) + (asking ? asksHigh + page.gap : 0) + endsHigh, foot: rides ? pill + bar.height + page.gap : 0, words: Math.min(page.words, width - 2 * page.side) },
   }), [at, go, over, lay, earlier, words, open, writing, write, asks, goes, talk, phone, landed, pull, fly, caption, width, height, top, safe, keys, lines, spot, under, pill, rides, asking, asksHigh, endsHigh]);
   const { exchange, turned } = useExchange(now, at, writing), both = useMemo(() => ({ her, now, exchange, turned }), [her, now, exchange, turned]);
@@ -174,7 +174,7 @@ function Screen({ her, phone, at: first = 'home', over: lies = null, writing: wr
     bubble: c.accent, ink: c.onAccent, rest: laidOn(thin(c.ink, bar.restInkAlpha[mode]), l.ground), strong: c.ink, ground: l.ground, rim: d.rim[mode], edge: d.edge[mode], shadow: d.shadow[mode], signal: c.signal, foot: over === 'answer' || isThing(over) ? l.ground : over === 'about' ? c.page : l.foot, letters: d.letters, press: pressTransform(t.motion.press, true, still),
   }), [c, d, t, mode, still, over, l.ground, l.foot]);
   const signals = useMemo(() => now.holds.things.flatMap((x) => (x.stands === 'yes' && x.lives ? [x.lives] : [])), [now.holds]), talks = now.open && !writing && (!names || rides);
-  const born = useBorn(now.holds.things, { said: now.his !== '' && over === null, his: [width / 2, at === 'home' ? glass.size.line + page.talk / 2 : height - glass.size.above - page.talk / 2], names: !talks && !writing && over === null, home: !sits, fly, answers: (id) => setAnswers({ id }) });
+  const born = useBorn(now.holds.things, { said: now.his !== '' && over === null, his: [width / 2, at === 'home' ? glass.size.line + page.talk / 2 : height - glass.size.above - page.talk / 2], names: !talks && !writing && over === null, home: !sits, fly, shut: closedTo(now.can), answers: (id) => setAnswers({ id }) });
   const points = usePoints(now.holds.things, now.news, laid, [...born, ...flights.flatMap((f) => (f.of ? [f.of] : []))]);
 
   // where a finger meets her. A pull that began on her is no touch. Over what lies on the page she is the way back (back.ts). While he writes, a touch on her leads back to talking: she stops for it, or hears him (again)
@@ -201,8 +201,10 @@ function Screen({ her, phone, at: first = 'home', over: lies = null, writing: wr
           </Animated.View>
           {laid === null ? null : typeof laid === 'string' ? createElement(OVERS[laid]) : laid.receipt ? <Receipt id={laid.thing} /> : <Open id={laid.thing} />}
           {writing ? <Pressable accessibilityLabel={WORDS.close} style={StyleSheet.absoluteFill} onPress={() => write(false)} /> : null}
-          {rides ? <Pressable testID="above" accessible={false} style={styles.above} onPress={() => { if (Math.abs(pull.value) <= 2) lay(null); }} /> : null}
-          {hers}
+          <View pointerEvents={paged ? 'none' : 'box-none'} style={StyleSheet.absoluteFill}>
+            {rides ? <Pressable testID="above" accessible={false} style={styles.above} onPress={() => { if (Math.abs(pull.value) <= 2) lay(null); }} /> : null}
+            {hers}
+          </View>
         </View></GestureDetector>
         <Ask on={asking} foot={pill + bar.height + page.gap + endsHigh} onHigh={setAsksHigh} />
         <Bar width={width} safe={safe} look={look} at={at} closed={closedTo(now.can)} signals={signals} answers={answers} still={still} aside={over !== null && !FOLDS.includes(over) && !rides} fades={at !== 'home' || over !== null}

@@ -1,11 +1,11 @@
 // What she holds for him, as she says it: how everything stands, never what changed, so a lost message leaves nothing wrong. The phone keeps
 // no copy. Four laws: every word in here is hers; what she does not send is not drawn; the order of a list is hers; a right she does not write
-// out does not exist. Today her side at home sends none of it (the pretend one does); the app shows it once she names the ability `holds`.
+// out does not exist. The app shows it once she names the ability `holds`; what comes of it today is what her hands made (shell/held.ts reads it).
 import type { Given } from '../phone/port.ts';
 
 export const VERSION = 1;
 
-// ---- what every part is made of. [Square brackets] in a sentence make a handle: words he can touch
+// ---- what every part is made of. [Square brackets] in a sentence make a handle: words he can touch (a bracket that is none: literal, in glass/handles.ts)
 export type Five = 1 | 2 | 3 | 4 | 5;
 // a word he can answer with. opens: the thing or the place it leads to; without it, it goes to her as an act that does its id. At most two stand together
 export type Answer = { id: string; words: string; opens?: string };
@@ -62,13 +62,15 @@ type Base = {
   came: { how: 'said' | 'wrote' | 'shared' | 'showed'; when: string; words: string; picture?: string; entry?: string };   // entry: the id of his line in the talk
   title: string;
   picture?: string;                                      // the thing itself, small
+  open?: { file: string; what: 'page' | 'file' };        // ... and whole: a page that fills the screen (glass/kinds/Itself.tsx), or another file
   called?: string;                                       // its name on a shelf, where the title alone (it may be her answer) would say too little
   shelf?: string;                                        // on the shelf of its place: what it is, and when
   older?: true;                                          // there it lies folded away, under the older ones
   proof?: { says: string; more: readonly string[] };
   steps?: readonly string[];                             // what truly happened last, the newest first
   asks?: Ask; answers?: readonly Answer[];               // an answer with the id `later` folds the thing and changes nothing
-  result?: { says: string; undo?: Back };                // what became of it; the caption under a done or a failed thing
+  result?: { says: string; undo?: Back };                // what became of it; the caption under a done or a failed thing. While it still asks: why his yes did nothing
+  touch?: 'sent' | 'not' | 'away';                       // no word of hers, the phone's own: his touch on it is on its way; it did nothing, and `result` says why; it did not reach home
   wonders?: string;                                      // her one question once it is done (may she do this kind alone?); its answers are `answers`
   receipt?: Receipt;
   night?: string;                                        // under which of his nights it stands among what is done. Done, with neither a night nor a result: it only lies in its place, and nothing she did
@@ -103,7 +105,7 @@ export const NOTHING: Held = { says: null, things: [] };
 
 // An act of his. Each gets a number on the phone, so it arrives once. on: the id of what he touched ('home': her sentence there). does: the id of an
 // answer of hers, or one of these words
-//   a thing        yes (to what it asks) · undo · choose (with: the number of the other pick, a version, a look) · yours, leave (on: a line she heard) ·
+//   a thing        seen (it lies open before him) · yes (to what it asks) · undo · choose (with: the number of the other pick, a version, a look) · yours, leave (on: a line she heard) ·
 //                  circle (with: where, and what bothers him) · keep, back (its receipt) · gone (let go)
 //   a line         choose (with: the words) · touch (a handle without choices) · gone
 //   an ability     seen · move (on: the rule; with: may, asks, never) · try · gone
@@ -115,5 +117,6 @@ export type Act = { on: string; does: string; with?: string };
 // her side of all this, as the screens get it: the real one speaks over the line, the pretend one plays the day
 export type Side = {
   now: () => Held; watch: (f: (h: Held) => void) => () => void; act: (a: Act & { n: number }) => void;
+  file?: (name: string) => string | Promise<string | null>;       // what a picture's name, or a page's, stands for: see Her.file (glass/her.ts)
   show?: (given: Given, to?: string) => Promise<string | null>;   // see Her.show (glass/her.ts)
 };

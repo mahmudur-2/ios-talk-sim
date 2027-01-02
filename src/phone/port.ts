@@ -27,6 +27,8 @@ export type Phone = {
   glance?: () => Promise<boolean>;                                      // Face ID, after a slide for money, for deleting and for a person: true when it was he. Without it such a yes cannot be given here
   hand?: (text: string, to?: string) => Promise<boolean>;              // Apple's own sheet with her words in it: true when he sent them
   page?: (address: string) => void;                                    // a page of the web, in Apple's own sheet
+  // a page that she made, as large as its place: it runs, loads nothing and leads nowhere. foot: so much of it lies under what stands at the screen's foot, and can be scrolled out from there; there: it is drawn
+  leaf?: (html: string, foot: number, there: () => void) => ReactNode;
   renews?: Renews;                                                     // it renews its own screens: what he reads of it at the foot of her door, and the word that turns it off
   build: string;
 };

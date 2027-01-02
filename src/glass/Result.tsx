@@ -2,7 +2,7 @@
 import { View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
-import { looks, page, thing } from '../look/measures.ts';
+import { holds, looks, page, thing } from '../look/measures.ts';
 import { THING } from '../look/words.ts';
 import { useGlass } from './here.ts';
 import { useLook } from './look.tsx';
@@ -15,11 +15,12 @@ export function Check({ high = 21 }: { high?: number }) {
   return <View style={{ height: high, justifyContent: 'center' }}><Svg width={thing.check} height={thing.check} viewBox="0 0 14 14"><Path d="M2.5 7.6L5.6 10.7L11.5 3.9" stroke={c.ok} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" fill="none" /></Svg></View>;
 }
 
-export function Result({ says, onUndo, testID }: { says: string; onUndo?: () => void; testID?: string }) {
-  const { size } = useGlass();
+// bad: it is none to be glad of, or his touch did nothing: a short line stands there, and no check
+export function Result({ says, bad, onUndo, testID }: { says: string; bad?: boolean; onUndo?: () => void; testID?: string }) {
+  const { size } = useGlass(), { c } = useLook(), [wide, high] = holds.bar;
   return (
     <Animated.View style={[{ flexDirection: 'row', gap: looks.dotGap }, appear(page.comesMs)]}>
-      <Check />
+      {bad ? <View style={{ height: 21, width: thing.check, justifyContent: 'center' }}><View style={{ width: wide, height: high, borderRadius: high / 2, backgroundColor: c.bad }} /></View> : <Check />}
       <Words testID={testID} as="quiet" colour="ink" text={onUndo ? `${says}  [${THING.undo}]` : says} max={size.words - 30} left still onHandle={onUndo} />
     </Animated.View>
   );

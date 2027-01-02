@@ -30,6 +30,7 @@ export type Glass = {
   need: (px: number) => void;                                          // Home's words are so high: where that is too much for the screen, she gives way. 0: nothing stands there
   fly: Fly;                                                            // the one point that travels (Fly.tsx): fly(from, to, tint), done when it has landed
   put: (spot: HerSpot | null) => void;                                 // the stand has places of its own for her light: it says where she is, and null when she goes back
+  covers: (on: boolean) => void;                                       // a page she made lies over the whole screen (kinds/Itself.tsx): her small light goes out, and no finger there is for what lies under it
   caption?: string;                                                    // one quiet line under her name, from the start file
   // the screen, in px. under: where her sentence begins on Home; line: where his line stands; above: from the screen's foot to 24 px over the bar;
   // foot: so much of a page's foot the bar takes while a talk goes on over it

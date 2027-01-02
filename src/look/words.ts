@@ -41,6 +41,8 @@ export const CLOSED = {
   see: ['I can’t look yet.', 'It opens when home can take a picture from you.', 'I can look now. Show me something.'],
   make: ['I can’t make things yet.', 'It opens when I have hands at home.', 'I have hands now. Tell me what should exist.'],
 } as const;
+// Make, while it is closed but her hands work already
+export const MAKE_MEANWHILE = ['I can’t show my work in here yet.', 'Tell me on Home what should exist. What I made waits there: pull up.'] as const;
 
 // See, while it is closed but she takes a picture with his words already: "I can’t look yet" would not be true any more
 export const SEE_MEANWHILE = ['I can’t look from here yet.', 'Give it to me on Home: touch the pen, then the plus.'] as const;
@@ -52,6 +54,7 @@ export const TEACH = {
     { says: 'We talk, and you can cut me off.', by: 'talk' },
     { says: 'You write, and I write back.', by: 'talk' },
     { says: 'You give me a picture or a file, and I look at it.', by: 'toss' },
+    { says: 'I make and change things on your PC, and show them to you here.', by: 'holds' },
     { says: 'I keep our earlier talk.', by: 'history' },
     { says: 'I ring you when a reminder is due, also on your locked phone.', by: 'reminders' },
     { says: 'I look things up and tell you where I found them.', by: 'look_up' },
@@ -62,7 +65,7 @@ export const TEACH = {
   ]],
   ends: ['WHERE I END', [
     { says: 'I can’t look at a picture or a file yet. A road for them at home opens that.', until: 'toss' },
-    { says: 'I can’t make or change things yet. Hands at home open that.', until: 'make' },
+    { says: 'I can’t make or change things yet. Hands at home open that.', until: 'holds' },
     { says: 'I can’t bring you news on a locked phone yet. A door at home opens that.', until: 'push' },
     { says: 'I can’t ring you yet. Until then I tell you a reminder at your next word.', until: 'reminders' },
     { says: 'I can’t take a long talk yet. It opens when nothing you say can get lost on the way home.', until: 'think' },
@@ -147,7 +150,8 @@ export const GIVES = {
 export const THING = {
   undo: 'Undo', takeBack: 'Slide to take it back', receipt: '[The receipt]', picture: 'His picture', close: 'Close the picture', deeper: 'Go deeper', back: 'Go back',
   came: { said: 'You said', wrote: 'You wrote', shared: 'You shared', showed: 'You showed' }, to: 'To',
-  heard: 'What I heard in it', yours: 'Yours', leave: 'Leave it',
+  heard: 'What I heard in it', yours: 'Yours', leave: 'Leave it', away: 'I can’t reach home. Try again in a moment.', letGo: '[Let it go]',
+  page: 'Open the page', opens: '[Open the page]', pageAway: 'I can’t reach that page right now. [Try again]', before: 'Before', after: 'After',
 } as const;
 // What she did for it, and what he can do about that
 export const RECEIPT = { did: 'What I did', touched: 'What I touched', lies: 'Where it lies', proof: 'Proof', back: 'Take it back', keep: 'Keep this', steps: '[Show every step]', first: '[The receipt]' } as const;
@@ -157,6 +161,7 @@ export const HOLDS = {
   reminder: { done: 'Done', hour: 'In an hour' },
   more: ['and one more', 'and two more', 'and three more', 'and four more', 'and five more', 'and more'],
   gone: 'Let go. [Undo]',
+  show: 'Show me', later: 'Later', waits: 'It waits for your yes.',                                // Home, when there is something for him to see; the sentence over them is hers
 } as const;
 // After a mind's name, beside her name on Home, while it wakes
 export const MIND = { wakes: 'is waking' } as const;

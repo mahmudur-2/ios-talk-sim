@@ -7,14 +7,16 @@ import test from 'node:test';
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
+import { THINGS } from './held-stub.ts';
 import { PROTOCOL } from './lines.ts';
 import type { ToHer } from './lines.ts';
+import type { NeedToHer } from './needs.ts';
 import { FRAME_BYTES, H1, S1, makeStub } from './door-stub.ts';
 import type { TurnCount } from './door-stub.ts';
 
 const ID = 'made-up-id.access', SECRET = 'made-up-secret', ZONE = 'Europe/Lisbon';
-type Counts = { lines: number; refused: number; unanswered: number; busy: number; turns: TurnCount[]; brain?: unknown[] };
-type Got = { type?: string; state?: string; id?: number; text?: string; code?: string; made?: number; sent?: number; binary?: number; abilities?: string[] };
+type Counts = { lines: number; refused: number; unanswered: number; busy: number; turns: TurnCount[]; brain?: unknown[]; holds?: unknown[] };
+type Got = { type?: string; state?: string; id?: number; text?: string; code?: string; made?: number; sent?: number; binary?: number; abilities?: string[]; things?: { id: string; result?: { says: string } }[] };
 type RawSocket = { binaryType: string; send(d: string | Uint8Array): void; close(): void; addEventListener(type: 'open' | 'close' | 'message', f: (e: { data?: unknown; code?: number }) => void): void };
 const RAW = WebSocket as unknown as new (url: string, init: { protocols: string[]; headers: Record<string, string> }) => RawSocket;
 const FRAME = Buffer.alloc(FRAME_BYTES, 0x22);
@@ -35,6 +37,7 @@ async function stubOn(t: TestContext, waitMs?: number) {
   const get = async (p: string) => { const r = await fetch(`http://127.0.0.1:${port}${p}`); return { status: r.status, json: await r.json() }; };
   const counts = async () => (await get('/counts')).json as Counts;
   const brain = async (method: 'GET' | 'POST', body?: object, headers: Record<string, string> = { 'CF-Access-Client-Id': ID, 'CF-Access-Client-Secret': SECRET }) => { const r = await fetch(`http://127.0.0.1:${port}/companion/brain`, { method, headers, body: body && JSON.stringify(body) }); return { status: r.status, json: await r.json() }; };
+  const thing = async (file: string, headers: Record<string, string> = { 'CF-Access-Client-Id': ID, 'CF-Access-Client-Secret': SECRET }) => { const r = await fetch(`http://127.0.0.1:${port}/companion/thing/${file}`, { headers }); return [r.status, r.headers.get('content-type'), (await r.arrayBuffer()).byteLength > 0]; };
   async function phone() {
     const got: Got[] = [], s = new RAW(`ws://127.0.0.1:${port}/companion/voice`, { protocols: [PROTOCOL], headers: { 'CF-Access-Client-Id': ID, 'CF-Access-Client-Secret': SECRET } });
     s.binaryType = 'arraybuffer';
@@ -42,13 +45,13 @@ async function stubOn(t: TestContext, waitMs?: number) {
     const closed = new Promise<number | undefined>((r) => s.addEventListener('close', (e) => r(e.code)));
     raws.push(s);
     const opened = await Promise.race([new Promise<boolean>((r) => s.addEventListener('open', () => r(true))), closed.then(() => false)]);
-    const send = (j: ToHer) => s.send(JSON.stringify(j));
+    const send = (j: ToHer | NeedToHer) => s.send(JSON.stringify(j));
     const next = (ok: (l: Got) => boolean, from = 0) => until(() => { const i = got.findIndex((l, k) => k >= from && ok(l)); return i >= 0 ? i : undefined; }, `no fitting line came: ${got.map(name).join(', ')}`);
     return { opened, got, closed, send, next, state: (st: string, from = 0) => next((l) => l.type === 'state' && l.state === st, from),
       start: () => { const from = got.length; send({ type: 'start', mode: 'here', timeZone: ZONE, out: 'earbuds', rate: 16_000 }); return from; },
       frames: (n: number, f: Uint8Array = FRAME) => { for (let i = 0; i < n; i++) s.send(f); } };
   }
-  return { lines, get, counts, phone, brain };
+  return { lines, get, counts, phone, brain, thing };
 }
 
 test('the sound road and /counts: her cue on the first turn of a line only; end after frames: H1; frames, wrongSize, late, badPlayed; /go and its 409', async (t) => {
@@ -294,6 +297,28 @@ test('/companion/brain: who thinks for her, by the token headers alone; his choi
   for (const p of [a, b]) assert.deepEqual(p.got[await p.next((l) => l.type === 'hello')], { type: 'hello', abilities: ['talk', 'brain'] });
   await get('/reset');
   assert.deepEqual([(await counts()).brain, (await phone()).got], [undefined, []]);
+});
+
+test('/holds: her first line names it, and right behind it comes what she holds; his touch counts once under its number, and every line hears the new list; the two files of a page come by the token headers alone, for as long as it stands in the list', async (t) => {
+  const { get, counts, phone, thing } = await stubOn(t), a = await phone(), all = THINGS.map((x) => x.id);
+  assert.equal((await get('/holds')).status, 409);
+  assert.equal((await thing('H4/page.html'))[0], 404, 'she does not name it yet');
+  assert.deepEqual(await get('/holds?on=1'), { status: 200, json: { holds: true } });
+  const b = await phone(), from = [0, 0], lists = () => Promise.all([a, b].map(async (p, i) => { const at = await p.next((l) => l.type === 'holds', from[i]); from[i] = at + 1; return p.got[at].things!; })), first = await lists();
+  for (const [i, p] of [a, b].entries()) assert.deepEqual([p.got[from[i] - 2], first[i].map((x) => x.id)], [{ type: 'hello', abilities: ['talk', 'holds'] }, all]);
+  const act = async (n: number, on: string, does: 'yes' | 'undo' | 'back' | 'gone') => { a.send({ type: 'act', n, on, does }); const [x, y] = await lists(); assert.deepEqual(x, y); return x; }, says = (x: Got['things'], id: string) => x?.find((t) => t.id === id)?.result?.says;
+  assert.equal(says(await act(1, 'H6', 'yes'), 'H6'), 'It’s in.');
+  assert.equal(says(await act(1, 'H6', 'yes'), 'H6'), 'It’s in.');
+  assert.equal(says(await act(2, 'H6', 'undo'), 'H6'), 'Taken back.');
+  await get('/holds?no=Not%20today.');
+  assert.equal(says(await act(3, 'H6', 'back'), 'H6'), 'Not today.');
+  assert.deepEqual([await thing('H4/look.jpg'), await thing('H4/page.html')], [[200, 'image/jpeg', true], [200, 'text/html; charset=utf-8', true]]);
+  assert.deepEqual([(await thing('H4/page.html', {}))[0], (await thing('H6/page.html'))[0], (await thing('H4/other.html'))[0]], [403, 404, 404]);
+  assert.deepEqual((await act(4, 'H4', 'gone')).map((x) => x.id), all.filter((id) => id !== 'H4'));
+  assert.equal((await thing('H4/page.html'))[0], 404, 'it is gone with its thing');
+  assert.deepEqual((await counts()).holds, [{ n: 1, on: 'H6', does: 'yes' }, { n: 2, on: 'H6', does: 'undo' }, { n: 3, on: 'H6', does: 'back' }, { n: 4, on: 'H4', does: 'gone' }]);
+  await get('/reset');
+  assert.deepEqual([(await counts()).holds, (await phone()).got], [undefined, []]);
 });
 
 test('/reset: the counts and the switches back to zero; every line closed', async (t) => {
