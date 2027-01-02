@@ -18,8 +18,8 @@ import { appear, run } from './move.ts';
 
 // head, foot: what stays while the middle scrolls; he can drag the sheet by them. from: how far below the screen's top it begins; bare: the page's own ground.
 // stands: it takes the place of a sheet that is up already, so it does not rise, and only what it holds fades in. onPast: where a
-// pull in its middle leads somewhere else first. under: another sheet lies over it, so no finger is for it: one that comes beside that sheet takes that one down
-// (Glass.tsx). turn, follow: see Scroll
+// pull in its middle leads somewhere else first. under: another sheet, or a page she made, lies over it, so no finger is for it (one that comes beside that sheet takes that one down,
+// Glass.tsx), and VoiceOver reads what lies over it: of two that both say "only I" the phone read the lower one. turn, follow: see Scroll
 type Props = { children: ReactNode; head?: ReactNode; foot?: ReactNode; from?: number; bare?: boolean; stands?: boolean; under?: boolean; follow?: boolean; turn?: string | null; onPast?: (edge: Edge) => void; testID?: string };
 export function Sheet({ children, head, foot, from = sheet.from, bare, stands, under, follow, turn, onPast, testID }: Props) {
   const l = useLook(), { size, over, lay, pull } = useGlass(), high = size.height - from, y = useSharedValue(stands ? 0 : high), open = over !== null, { enter, move } = l.t.motion, fades = stands ? appear(page.comesMs) : null;
@@ -33,7 +33,7 @@ export function Sheet({ children, head, foot, from = sheet.from, bare, stands, u
   const edge = l.d.edge[l.mode] ?? l.d.rim[l.mode], ground = bare ? l.c.page : l.ground, r = from ? l.shape.sheet : 0;                  // to the full height it has no edge
   const room = useFoot();                                                  // what stands at its foot stands over the bar while a talk goes on over it
   return (
-    <Animated.View testID={testID} pointerEvents={under ? 'none' : 'auto'} accessibilityViewIsModal onAccessibilityEscape={close} style={[styles.sheet, { top: from, borderTopLeftRadius: r, borderTopRightRadius: r, backgroundColor: ground, borderTopWidth: from ? 1 : 0, borderTopColor: edge }, l.d.shadow[l.mode] ? ({ boxShadow: l.d.shadow[l.mode] } as ViewStyle) : null, slides]}>
+    <Animated.View testID={testID} pointerEvents={under ? 'none' : 'auto'} accessibilityViewIsModal={!under} accessibilityElementsHidden={!!under} importantForAccessibility={under ? 'no-hide-descendants' : 'auto'} onAccessibilityEscape={close} style={[styles.sheet, { top: from, borderTopLeftRadius: r, borderTopRightRadius: r, backgroundColor: ground, borderTopWidth: from ? 1 : 0, borderTopColor: edge }, l.d.shadow[l.mode] ? ({ boxShadow: l.d.shadow[l.mode] } as ViewStyle) : null, slides]}>
       <GestureDetector gesture={drag()}><Animated.View style={[styles.head, { paddingTop: sheet.pad }, fades]}>{head ?? <View style={{ height: 8 }} />}</Animated.View></GestureDetector>
       <Scroll ground={ground} follow={follow} turn={turn} onPast={onPast ?? pulled} inner={{ paddingHorizontal: sheet.side, paddingBottom: foot ? sheet.pad : room }}><Animated.View style={fades}>{children}</Animated.View></Scroll>
       {foot ? <GestureDetector gesture={drag()}><Animated.View style={[styles.head, { paddingTop: 12, paddingBottom: room, transitionProperty: 'paddingBottom', transitionDuration: page.comesMs }, fades]}>{foot}</Animated.View></GestureDetector> : null}

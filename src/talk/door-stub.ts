@@ -80,7 +80,7 @@ export type TurnCount = {
 type Start = Extract<ToHer, { type: 'start' }>;
 type Heard = Extract<ToHer, { type: 'heard' }>;
 type Step = { name: string; run: () => void };
-type Turn = { readonly listening: boolean; text(l: Heard): void; end(): void; stop(dropped?: boolean): void; played(id: number): void; frame(bytes: number): void;
+type Turn = { readonly listening: boolean; text(l: Heard): void; end(): void; stop(dropped?: boolean, left?: boolean): void; played(id: number): void; frame(bytes: number): void;
   hear(slow: boolean): void; quiet(): void; fail(code: string): void };
 type Reply = [code: number, body: object];
 const COUNTS = ['frames', 'framesAfterMark', 'played', 'playedAfterMark', 'turns', 'lines', 'programs', 'looks', 'rings', 'loud', 'shown', 'due'];
@@ -364,11 +364,11 @@ export function makeStub({ clientId, clientSecret, step = false, needs = false, 
     };
     const send = (j: FromHer) => frame(1, Buffer.from(JSON.stringify(j)));
     const ping = setInterval(() => frame(9, Buffer.alloc(0)), 25_000);
-    let turn: Turn | null = null, last: Turn | null = null, cued = false, buf = Buffer.alloc(0);   // last: the turn that ended; a late played or frame still counts for it
+    let turn: Turn | null = null, last: Turn | null = null, cued = false, left = false, buf = Buffer.alloc(0);   // last: the turn that ended; a late played or frame still counts for it. left: the phone itself closes this line
     open.set(socket, () => { frame(8, Buffer.from([1000 >> 8, 1000 & 255])); socket.end(); });
     socket.on('error', () => {});
     socket.on('end', () => { socket.end(); });              // the app was killed: Node keeps its half of such a socket open, and the turn of a dead app held her for good (her real server closes it)
-    socket.on('close', () => { clearInterval(ping); open.delete(socket); tell.delete(socket); turn?.stop(true); });
+    socket.on('close', () => { clearInterval(ping); open.delete(socket); tell.delete(socket); turn?.stop(true, left); });
     const say = (j: NeedFromHer) => frame(1, Buffer.from(JSON.stringify(j)));
     tell.set(socket, say);
     if (names || brainOn || heldOn || ahead) say(hello());
@@ -391,7 +391,7 @@ export function makeStub({ clientId, clientSecret, step = false, needs = false, 
         if (op === 1) message(data.toString());
         else if (op === 2) (turn ?? last)?.frame(n);
         else if (op === 9) frame(10, data);
-        else if (op === 8) { tell.delete(socket); open.delete(socket); frame(8, Buffer.alloc(0)); socket.end(); }
+        else if (op === 8) { left = true; tell.delete(socket); open.delete(socket); frame(8, Buffer.alloc(0)); socket.end(); }
       }
     });
 
@@ -510,10 +510,11 @@ export function makeStub({ clientId, clientSecret, step = false, needs = false, 
           if (!count.frames) { count.ear = 'sound'; return finish('empty'); }
           answer(H1, 'sound', sound, false);
         },
-        stop(dropped = false) {                              // idle at once; the turn ends at its done (in step mode at once: the steps that wait are dropped)
+        stop(dropped = false, left = false) {                              // idle at once; the turn ends at its done (in step mode at once: the steps that wait are dropped)
           his = true;
           if (over) return;
           stopped = count.stopped = true; mute = dropped;
+          if (left && listening && !count.frames) turns.splice(turns.indexOf(count), 1);   // the phone gave this line up before a sound of his was in it, and asks for the turn anew on its next one: no turn of his. A machine of the cloud stood still for 5 s there
           send({ type: 'state', state: 'idle' });
           if (listening) { listening = false; return finish(); }
           if (holder === self && waits.length) { if (holdDone) waits = waits.slice(-1); else { waits = []; finish(); } }

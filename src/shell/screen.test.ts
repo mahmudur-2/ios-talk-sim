@@ -157,6 +157,8 @@ test('whatever rises over a page can be left from wherever a thumb lies, one ste
   assert.match(root, /onPress=\{touched\}/); assert.doesNotMatch(root, /onLongPress/, 'a hold there is the same touch, told when the finger leaves');
   assert.match(root, /setOver\(\(was\) => \(o === null && was === 'about-door' \? 'about' : o\)\)/, 'her door goes back to the page it was opened from, and to no page that he did not open');
   assert.match(text(`${GLASS}/home/Home.tsx`), /if \(id\) g\.open\(id\); else if \(shows\?\.door\) lay\('door'\); else if \(shows\?\.phone\) g\.phone\.settings\(\);/);
+  // before: a page she made lay over its sheet, and VoiceOver read the sheet: two that lie side by side and both say "only I" (seen in the cloud: no word of the page, and no way back, was in the phone's tree)
+  assert.match(text(`${GLASS}/Sheet.tsx`), /accessibilityViewIsModal=\{!under\} accessibilityElementsHidden=\{!!under\}/); assert.match(text(`${GLASS}/kinds/Open.tsx`), /<Sheet testID="open" [^\n]*under=\{!!itself\}/);
   assert.match(text(`${GLASS}/behind/About.tsx`), /<Sheet [^\n]*under=\{door\}/, 'while her door lies over that page, a finger beside her light is for the door; the page under it took it before, and was left standing where the finger let go');
 });
 

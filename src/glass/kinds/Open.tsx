@@ -53,7 +53,7 @@ function Whole({ thing: x, stands }: { thing: Thing; stands: boolean }) {
   );
   return (
     <>
-      <Sheet testID="open" stands={stands} follow={proof || (calm && x.kind === 'deeper')} foot={feet(x) ? <Foot thing={x} /> : undefined}>{x.kind === 'deeper' ? <Spread thing={x}>{lines}</Spread> : lines}</Sheet>
+      <Sheet testID="open" stands={stands} under={!!itself} follow={proof || (calm && x.kind === 'deeper')} foot={feet(x) ? <Foot thing={x} /> : undefined}>{x.kind === 'deeper' ? <Spread thing={x}>{lines}</Spread> : lines}</Sheet>
       {large ? <Large from={large} gone={() => setLarge(null)} /> : null}
       {itself && file ? <Itself thing={x} file={file} from={itself.from} gone={() => setItself(null)} /> : null}
     </>

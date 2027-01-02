@@ -70,10 +70,10 @@ appId: com.example.appspike
 - assertTrue:
     condition: "${output.status == 200}"
     label: "F17 c: its minute is over"
-- takeScreenshot: locked
 - assertVisible:
     text: '.*Water the fern.*'
     optional: true
+- takeScreenshot: locked
 
 # d. He opens the app: it says that he has seen it.
 - pressKey: Home   # wake

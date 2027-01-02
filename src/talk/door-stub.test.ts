@@ -47,7 +47,7 @@ async function stubOn(t: TestContext, waitMs?: number) {
     const opened = await Promise.race([new Promise<boolean>((r) => s.addEventListener('open', () => r(true))), closed.then(() => false)]);
     const send = (j: ToHer | NeedToHer) => s.send(JSON.stringify(j));
     const next = (ok: (l: Got) => boolean, from = 0) => until(() => { const i = got.findIndex((l, k) => k >= from && ok(l)); return i >= 0 ? i : undefined; }, `no fitting line came: ${got.map(name).join(', ')}`);
-    return { opened, got, closed, send, next, state: (st: string, from = 0) => next((l) => l.type === 'state' && l.state === st, from),
+    return { opened, got, closed, send, next, leaves: () => s.close(), state: (st: string, from = 0) => next((l) => l.type === 'state' && l.state === st, from),
       start: () => { const from = got.length; send({ type: 'start', mode: 'here', timeZone: ZONE, out: 'earbuds', rate: 16_000 }); return from; },
       frames: (n: number, f: Uint8Array = FRAME) => { for (let i = 0; i < n; i++) s.send(f); } };
   }
@@ -215,6 +215,19 @@ test('/busy: while on, every start gets error busy; 409', async (t) => {
   await get('/busy?on=0');
   const two = p.start();
   await p.state('listening', two);
+});
+
+test('a turn whose line the phone gives up before a sound of his was in it is no turn of his: it asks for it anew on its next line. With one sound in it, it stays', async (t) => {
+  const { counts, phone } = await stubOn(t), turns = async () => (await counts()).turns;
+  const one = await phone();
+  one.start(); await one.state('listening');
+  assert.equal((await turns()).length, 1);
+  one.leaves(); await until(async () => ((await turns()).length === 0 ? true : undefined), 'an empty turn stayed when its line went');
+  const two = await phone();
+  two.start(); await two.state('listening'); two.frames(1);
+  await until(async () => ((await turns())[0]?.frames === 1 ? true : undefined), 'his sound did not come');
+  two.leaves(); await until(async () => ((await turns())[0]?.stopped ? true : undefined), 'the line that went did not end his turn');
+  assert.equal((await turns()).length, 1);
 });
 
 test('/hold-done: after a stop in her answer her done waits for /go, and a start before it gets busy; off: done at once; 409', async (t) => {
