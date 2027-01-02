@@ -562,7 +562,7 @@ test('what she reminds him of stands on the glass as she said it last, also on a
 test('her card on the lock screen lies there for as long as a talk is open, in his look, and hears that she speaks only once he has left the app', async () => {
   const got: (string | CardPicture)[] = [], r = rig({ card: { look: () => 'peach', native: { may: () => true, begin: async (p) => { got.push(`laid ${p.look}`); return true; }, turn: (p) => { got.push(p); }, end: () => { got.push('gone'); } } } });
   await wait(); r.up(); assert.deepEqual(got, []); r.her.touch(); await wait(5); r.say({ type: 'state', state: 'listening' }); r.say({ type: 'state', state: 'speaking' }); assert.deepEqual(got, ['laid peach']);
-  await wait(2050); r.her.front(false); const now = got.at(-1) as CardPicture; assert.ok(now.speaks && now.look === 'peach', JSON.stringify(got));
+  await wait(2050); r.her.front(false); const now = got.at(-1) as unknown as CardPicture; assert.ok(now.speaks && now.look === 'peach', JSON.stringify(got));
   r.her.close(); assert.equal(got.at(-1), 'gone');
 });
 
