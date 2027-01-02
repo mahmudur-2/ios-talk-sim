@@ -1,0 +1,97 @@
+# F13: who thinks for her, under her name. He takes another one, then how hard she thinks, then the way back to usual; each time the sentence says so once her side has said it.
+# The stub answers at an address of its own (/companion/brain), and the app asks there only where her first line names it (/brain?on=1). What cannot be taken now stands there
+# with its reason, and a touch on it does nothing. Its two pictures stay with the run.
+# Made-up values only, given by the workflow with -e (STUB, STUB_ID, STUB_SECRET).
+# name is her name on Home. Everything else it touches and reads by the words themselves: they are home's, and no part of the app is named after them.
+appId: com.example.appspike
+---
+# before each flow: /reset, and a new start of the app (data and Keychain kept). Here her side names it before the app's line opens, so that her name unfolds at the first touch
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/reset"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "before F13: /reset answered 200"
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/brain?on=1"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "before F13: /brain?on=1 answered 200"
+- launchApp:
+    stopApp: true
+    clearState: false
+    clearKeychain: false
+# her line of this start is open, so she has named it. Not /wait?lines=1: the app that still runs after /reset comes back after 0.5 s and would count
+- extendedWaitUntil:
+    visible:
+      id: "name"
+      text: 'Home answers\.'
+    timeout: 30000
+
+# a. Her name, and under it the sentence. A touch on its first word unfolds the others; the two that cannot be taken say why, and a touch on one of them changes nothing.
+- tapOn:
+    id: "name"
+    waitToSettleTimeoutMs: 500
+- extendedWaitUntil:
+    visible:
+      text: 'As Opus, at low effort\.'
+    timeout: 5000
+- tapOn:
+    text: "Opus"
+    waitToSettleTimeoutMs: 500
+- assertVisible:
+    text: 'Fable · used up until \w+'
+- assertVisible:
+    text: 'Qwen · asleep'
+- tapOn:
+    text: "Qwen"
+    waitToSettleTimeoutMs: 500
+- assertVisible:
+    text: 'Qwen · asleep'
+- takeScreenshot: who
+
+# b. He takes another one, and then how hard she thinks.
+- tapOn:
+    text: "Sonnet"
+    waitToSettleTimeoutMs: 500
+- extendedWaitUntil:
+    visible:
+      text: 'As Sonnet, at low effort\.'
+    timeout: 5000
+- assertVisible:
+    text: 'For today\. Back to usual'
+- tapOn:
+    text: "low"
+    waitToSettleTimeoutMs: 500
+- tapOn:
+    text: "extra"
+    waitToSettleTimeoutMs: 500
+- extendedWaitUntil:
+    visible:
+      text: 'As Sonnet, at extra effort\.'
+    timeout: 5000
+- takeScreenshot: chosen
+
+# c. Back to usual, and the quiet line goes. Her side has his three touches, each once.
+- tapOn:
+    text: "Back to usual"
+    waitToSettleTimeoutMs: 500
+- extendedWaitUntil:
+    visible:
+      text: 'As Opus, at low effort\.'
+    timeout: 5000
+- assertNotVisible:
+    text: 'For today\. Back to usual'
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/counts"
+- assertTrue:
+    condition: "${output.j.brain.length == 3 && output.j.brain[0].brain == 'sonnet' && output.j.brain[1].effort == 'xhigh' && output.j.brain[2].usual}"
+    label: "F13: his three touches came once each"

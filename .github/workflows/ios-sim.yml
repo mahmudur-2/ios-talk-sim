@@ -16,10 +16,18 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Four simulators at once, each with its share of the flows (the step that runs them says which): one after the other they took more than an hour. Each part builds the app itself, so no
+  # machine waits for another. The run is green when parts 1 to 3 are; part 4 has the tries, which do not count.
   maestro:
     runs-on: macos-26
-    timeout-minutes: 120   # the flows of slice 1: about 230 steps and up to four starts of Maestro's driver
+    strategy:
+      fail-fast: false   # a red part does not stop the others: what they say is worth as much
+      matrix:
+        part: [1, 2, 3, 4]
+    continue-on-error: ${{ matrix.part == 4 }}
+    timeout-minutes: 90
     env:
+      PART: ${{ matrix.part }}
       EXPO_NO_TELEMETRY: 1   # Expo's tools send no usage reports from the runner
       # the stub of her door (src/talk/door-stub.ts): made-up values only; it starts in step mode (the flow calls GET /go)
       STUB_PORT: 8787
@@ -65,6 +73,12 @@ jobs:
           # Every check prints a line "player-offline ok: ..." or "player-offline FAIL: ..."; the last line is "player-offline: PASS".
           swiftc -O modules/sound/ios/Player.swift modules/sound/ios/SoundIn.swift modules/sound/test/main.swift -o "$RUNNER_TEMP/player-offline"
           "$RUNNER_TEMP/player-offline"
+
+      - name: The offline test of a picture that he gives her, a made-up one and no phone
+        run: |
+          # modules/media/ios/Picture.swift is the app's own code: upright, small, and nothing in it of where and when it was taken.
+          swiftc -O modules/media/ios/Picture.swift modules/media/test/main.swift -o "$RUNNER_TEMP/picture-offline"
+          "$RUNNER_TEMP/picture-offline"
 
       - name: Make the native iOS project
         run: npx expo prebuild --platform ios
@@ -167,18 +181,28 @@ jobs:
           # no line of the app has reached the stub: F8 has kept no door, and without one every other flow is red for that alone
           if curl -fsS "http://127.0.0.1:$STUB_PORT/counts" | grep -q '"lines":0'; then echo "F8 has kept no door: the other flows are left out"; exit 1; fi
           echo "DOOR=kept" >> "$GITHUB_ENV"
-          for f in f4 f11 f12 f1 f2 f3 f5 f9; do flow "$f" "$f" || red=1; done
-          # F6 is a try: two tries at most; when both fail, F6 is left out of the run, and that is not a red.
-          for t in 1 2; do
-            echo "== F6, try $t"
-            if flow f6 "f6-try-$t"; then f6="green in try $t"; break; fi
-          done
-          echo "F6: ${f6:-left out: the tool did not drive Spotlight in two tries (the claim stays P2)}"
-          flow f7 f7 || red=1
+          # The shares, about the same minutes each. F4 holds the touches on her bar and her seat, so it comes first; F7 is the last of its share, for the app's folder is looked through after it.
+          if [ "$PART" = 1 ]; then
+            for f in f4 f11 f1; do flow "$f" "$f" || red=1; done
+          elif [ "$PART" = 2 ]; then
+            for f in f12 f2 f3; do flow "$f" "$f" || red=1; done
+          elif [ "$PART" = 3 ]; then
+            for f in f5 f9; do flow "$f" "$f" || red=1; done
+            # F13 and F14 are new (Jan 2): until they were green here once they are tries, and what they say is read by eye
+            for f in f13 f14; do flow "$f" "$f" || echo "== $f is red, and does not count yet"; done
+            flow f7 f7 || red=1
+          else
+            # F6 is a try: two tries at most; when both fail, F6 is left out of the run, and that is not a red.
+            for t in 1 2; do
+              echo "== F6, try $t"
+              if flow f6 "f6-try-$t"; then f6="green in try $t"; break; fi
+            done
+            echo "F6: ${f6:-left out: the tool did not drive Spotlight in two tries (the claim stays P2)}"
+          fi
           exit $red
 
       - name: F7, no file of her sound in the app's data folder
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == 3 }}
         run: |
           # After F7: under the app's caches and its temp folder on the simulator, 0 files of her sound (her-*, *.wav).
           [ -n "$APP_PATH" ] || { echo "sound-files FAIL: no app was built"; exit 1; }
@@ -225,7 +249,7 @@ jobs:
       # F10 is a try: the pull in the middle of a sheet runs on an iPhone's own scrolling, and no other check has that. It comes after every flow that counts, it has
       # two tries, and it can make this run neither red nor longer than the minutes it is given here.
       - name: F10, a try that does not count (the pull in the middle of a sheet)
-        if: ${{ !cancelled() && env.DOOR == 'kept' }}
+        if: ${{ !cancelled() && env.DOOR == 'kept' && matrix.part == 4 }}
         continue-on-error: true
         timeout-minutes: 10
         env:
@@ -243,17 +267,17 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: red-flows
+          name: red-flows-${{ matrix.part }}
           path: ${{ runner.temp }}/red-flows
           retention-days: 7
           if-no-files-found: ignore
 
       # the tool writes them into the folder takeScreenshot of that flow; those of a red flow lie in its own folder, above
-      - name: Keep the pictures that a green flow took of the glass (F11, F12)
+      - name: Keep the pictures that a green flow took of the glass (F11, F12, F13, F14)
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: glass
+          name: glass-${{ matrix.part }}
           path: ${{ runner.temp }}/flows/**/takeScreenshot/*.png
           retention-days: 7
           if-no-files-found: ignore
@@ -277,7 +301,7 @@ jobs:
 
       # No browser can show how her words grow with the phone's letters: Home in the largest setting, as a picture of the run. It judges nothing.
       - name: A picture of Home in the phone's largest letters
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == 4 }}
         continue-on-error: true
         run: |
           id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP_PATH/Info.plist")
@@ -288,7 +312,7 @@ jobs:
           xcrun simctl io booted screenshot "$RUNNER_TEMP/letters/home.png"
 
       - name: Keep that picture as a file of the run
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == 4 }}
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:

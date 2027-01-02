@@ -91,7 +91,7 @@ export const asks = { pad: 20, foot: 6, gap: 8, most: 144, slide: 18, room: 56, 
 export const line = { under: 10, words: 18, rows: 20, caption: 6, from: 6, goes: 14, dims: 0.4, travels: 360 } as const;
 export const think = { point: 6, pointGap: 12, says: 4, block: 18, why: 8, caption: 12, answers: 14, high: 40, pair: 10, handle: 22, settled: 10 } as const;   // the shelf and the guesses. high: her two answers
 export const taught = { rules: 22, says: 6, next: 20, runs: 22, from: 8, picture: 236 } as const;   // the sheet of an ability, a connection, a limit
-export const minds = { apart: 14, caption: 290, under: 2, as: 6, wakes: 0.6, breathMs: 2400, sleeps: 0.4, wakingMs: 1500 } as const;   // the names she can take. wakingMs: they stay so long when one is waking
+export const minds = { apart: 14, caption: 290, under: 2, hand: 14, as: 6, wakes: 0.6, breathMs: 2400, sleeps: 0.4, wakingMs: 1500 } as const;   // the names she can take. hand: a line under them that has a handle stands so far off, or it takes the touches on the words over it; wakingMs: they stay so long when one is waking
 export const chapters = { top: 34, apart: 26, state: 4, lines: 14, sunk: 0.45, goneMs: 140 } as const;   // the page about her: her three sentences, and the lines of the one that is open
 
 // Home. talked: an answer that becomes an older line (up: it stands so far over her sentence's place, apart: between two of them), how an answer
@@ -101,7 +101,8 @@ export const chapters = { top: 34, apart: 26, state: 4, lines: 14, sunk: 0.45, g
 export const talked = { up: 34, apart: 7, dimsMs: 600, fadesMs: 120, hidesMs: 200, answersMs: 260, lines: 4, older: 2, quietMs: 8000, noteMs: 400, long: 220, one: 110, sign: 20, copiedMs: 1500 } as const;
 export const earlier = { apart: 18, under: 6, day: 26, tile: [54, 72] as const, point: 6, pointGap: 8, morning: 5, evening: 18, quietMs: 30 * 60_000 } as const;   // morning, evening: the hours at which his day turns, and his night begins; quietMs: after so long without a word a new stretch of talk begins, and it says its hour
 export const holds = { pad: 15, point: 9, petal: [10, 7] as const, corner: 2, pointGap: 12, reminders: 2, words: 18, wordHigh: 44, picture: 44, pictureGap: 14, rise: 8, apart: 40, letGo: 96, flick: 900, leavesMs: 200, undoMs: 5000, undoHigh: 44, over: 12, check: 12, bar: [10, 2] as const } as const;
-export const gives = { area: 44, plus: 20, line: 1.7, mic: 22, send: 36, block: [14, 18] as const, over: 8, tile: [54, 72] as const, tileGap: 12, wide: 112, corners: 16, most: 4, out: 16, cancel: 80, level: 1.5, close: 16 } as const;
+// most: as many as she looks at in one answer; goesMs: one turn of the sign while something is on its way; switch: the private one (wide, high, its edge); lock: the small sign on a private tile
+export const gives = { area: 44, plus: 20, line: 1.7, mic: 22, send: 36, block: [14, 18] as const, over: 8, tile: [54, 72] as const, tileGap: 12, wide: 112, corners: 16, most: 3, out: 16, cancel: 80, level: 1.5, close: 16, goesMs: 900, switch: [34, 20, 2] as const, lock: 18 } as const;
 
 // A thing, open. dot: its point before the label; his: his words under it; more: the lines of the proof; ghost: what was lost between two rows; steps:
 // how the two older ones show; sign, area: the two small arrows of an answer that goes deeper; wide, high, down: a box of her drawing; long: an answer

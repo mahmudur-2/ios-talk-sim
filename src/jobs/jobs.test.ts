@@ -255,10 +255,10 @@ test('his yes: one card at a time, the newest; the action and the target go back
   let t = 10_000, open = true;
   const c = makeApproval({ send: (j) => { if (open) sent.push(j); return open; }, now: () => t, onChange: () => {}, clock: (ms, f) => { const w = { at: t + ms, f, on: true }; waits.push(w); return () => { w.on = false; }; } });
   const pass = (ms: number) => { for (const end = t + ms; t < end; t += 100) for (const w of waits.filter((x) => x.on && x.at <= t)) { w.on = false; w.f(); } };
-  const ask = (id: string, until = 1_000_000) => c.receive({ type: 'ask', id, action: 'Put this change in', target: 'notes:  careful, two\u00a0files \u2026 ', kind: 'file', until });
+  const ask = (id: string, until = 1_000_000) => c.receive({ type: 'ask', id, action: 'Put this change in', target: 'notes:  careful, two\u00a0files \u2026 ', kind: 'file', until }), yes = () => c.yes(c.now()!), no = () => c.no(c.now()!);
   ask('a1'); ask('a2');
   assert.deepEqual(c.now(), { id: 'a2', action: 'Put this change in', target: 'notes:  careful, two\u00a0files \u2026 ', stands: 'asks' });
-  c.yes(); c.yes();
+  yes(); yes();
   assert.deepEqual([sent.splice(0), c.now()?.stands], [[{ type: 'yes', id: 'a2', action: 'Put this change in', target: 'notes:  careful, two\u00a0files \u2026 ', how: 'slide' }], 'sent']);
   ask('a2'); assert.equal(c.now()?.stands, 'sent', 'she says it once more while his yes is on its way');
   c.receive({ type: 'record', id: 'a1', held: true }); assert.equal(c.now()?.stands, 'sent', 'a word about another one');
@@ -269,18 +269,20 @@ test('his yes: one card at a time, the newest; the action and the target go back
   assert.deepEqual([c.now(), sent], [null, []], 'he said yes aloud: the card goes, and nothing goes out');
 
   for (const why of ['changed', 'used', 'late', 'unknown'] as const) {
-    ask(why); c.yes(); c.receive({ type: 'record', id: why, held: false, why });
+    ask(why); yes(); c.receive({ type: 'record', id: why, held: false, why });
     assert.equal(c.now()?.stands, why);
     pass(SAID_MS + 100); assert.equal(c.now(), null, why);
   }
   sent.length = 0;
-  ask('a4'); c.no(); assert.deepEqual([c.now(), sent.splice(0)], [null, [{ type: 'no', id: 'a4' }]]);
+  ask('a4'); no(); assert.deepEqual([c.now(), sent.splice(0)], [null, [{ type: 'no', id: 'a4' }]]);
 
-  open = false; ask('a5'); c.yes(); assert.equal(c.now()?.stands, 'away', 'the line is closed: it says so, and waits');
-  open = true; c.yes(); assert.equal(c.now()?.stands, 'sent');
+  open = false; ask('a5'); yes(); assert.equal(c.now()?.stands, 'away', 'the line is closed: it says so, and waits');
+  open = true; yes(); assert.equal(c.now()?.stands, 'sent');
   pass(SENT_MS + 100); assert.equal(c.now()?.stands, 'asks', 'no word of what became of it: he may slide again');
   ask('a6', t + 5_000); assert.equal(c.now()?.id, 'a6');
-  pass(5_200); assert.equal(c.now(), null, 'its time is over');
+  const reads = c.now()!;
+  pass(5_200); assert.equal(c.now()?.stands, 'late', 'its time is over: it says so, also under his finger');
+  sent.length = 0; c.yes(reads); pass(SAID_MS + 100); assert.deepEqual([c.now(), sent], [null, []]);
   ask('a7', t - 1); assert.equal(c.now(), null, 'it was over before it came');
 });
 
@@ -386,13 +388,13 @@ test('end-to-end against door-stub (needs): screenshot + voice-note toss with id
   // 3. Approval card: server asks -> slide approves -> server records held: true
   await get('/ask?action=file%20report&target=made-up%20folder&kind=write');
   await until(() => stood.at(-1) === 'file report asks', 'ask card did not arrive');
-  approval.yes();
+  approval.yes(approval.now()!);
   await until(() => stood.at(-1) === 'file report held', 'yes record did not return held:true');
 
   // Second ask -> decline -> server counts noes: 1
   await get('/ask?action=send%20email&target=made-up%20person&kind=contact');
   await until(() => stood.at(-1) === 'send email asks', 'second ask did not arrive');
-  approval.no();
+  approval.no(approval.now()!);
   await until(async () => (await needOf()).noes === 1, 'decline was not counted');
 
   // 4. Job results (row 15) come back over /companion/voice -> update queue AND show in unified thread

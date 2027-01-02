@@ -6,8 +6,8 @@
 export const ALWAYS = ['way-back'] as const;
 export const shown = (ability: string, live: readonly string[] | null) => (ALWAYS as readonly string[]).includes(ability) || !!live?.includes(ability);
 
-export type TossKind = 'link' | 'picture' | 'ramble' | 'text';
-export type Toss = { key: string; kind: TossKind; from: string; words: string; body: string };   // POST /companion/toss; picture: base64
+export type TossKind = 'link' | 'picture' | 'ramble' | 'text' | 'file';
+export type Toss = { key: string; kind: TossKind; from?: string; words?: string; body: string; name?: string; mime?: string; private?: true };   // POST /companion/toss; picture, file: base64
 export type PushDevice = { platform: 'ios'; token: string };                                      // 14: POST/DELETE /companion/push
 export type JobStatus = 'done' | 'failed';                                                        // 15: result of a toss job
 export type HistoryLine = { id: string; who: 'his' | 'her'; text: string; at: number; model?: string };

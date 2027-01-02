@@ -34,7 +34,7 @@ export type NativeEvents = {
   ended: (e: Key) => void;
   dropped: (e: Key & { why: string; moved?: boolean }) => void;              // moved: nothing is wrong with the piece, its engine went away under it
   out: (e: { out: Out; lost: boolean }) => void;
-  away: (e: { on: boolean }) => void;                                        // something else has the sound for a moment, or has given it back
+  away: (e: { on: boolean; run?: number }) => void;                          // something else has the sound for a moment, or has given it back. run: the engine that was there then
   way: (e: Facts & { stopped: boolean }) => void;                            // after a change of the phone's way in or out
   first: (e: { run: number; live: boolean; muted: boolean }) => void;        // roads.ts
 };
@@ -80,6 +80,7 @@ export function makePhoneSound(native: Native, clock: Clock = realClock, now: ()
   const breaks = () => {
     if (broke !== null) return;
     lets(); before = null; until = 0;
+    native.halt(); if (pausedAt !== null) native.pause();   // a piece given in this very moment may already sound on an engine that runs again: it comes once more, in its place
     broke = waiting.length ? Math.max(0, Math.min(lengthMs(waiting[0]), time() - headAt)) : 0;
     const from = time();
     past = past.filter((x) => from - x.at < BACK_MS);
@@ -130,7 +131,7 @@ export function makePhoneSound(native: Native, clock: Clock = realClock, now: ()
   });
   native.addListener('dropped', (k) => { const i = find(k); if (i < 0) return; if (k.moved) breaks(); else drop(i, k.why); });
   native.addListener('out', (e) => tell({ type: 'out', out: e.out, lost: e.lost }));
-  native.addListener('away', (e) => roads.away(e.on));
+  native.addListener('away', (e) => roads.away(e.on, e.run));
   native.addListener('way', roads.way);
   native.addListener('first', roads.first);
 

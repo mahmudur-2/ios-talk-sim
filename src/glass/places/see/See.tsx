@@ -5,7 +5,7 @@ import { View } from 'react-native';
 import type { Thing } from '../../../contract/things.ts';
 import { holds, list, page, shows, think } from '../../../look/measures.ts';
 import { FIRST_LINES, SEE } from '../../../look/words.ts';
-import type { Given } from '../../../phone/port.ts';
+import type { Given, NotGiven } from '../../../phone/port.ts';
 import { useGlass, useHer } from '../../here.ts';
 import { Press, T, useLook } from '../../look.tsx';
 import { Picture } from '../../Picture.tsx';
@@ -27,7 +27,7 @@ const never = () => () => {};
 function Ways() {
   const { her } = useHer(), { phone, open, size } = useGlass(), { shots, pick } = phone, shot = useSyncExternalStore(shots?.watch ?? never, () => (shots ? shots.now() : 'no'));
   if (!her.show || !pick) return null;
-  const shown = async (given: Given | null) => { const id = given && await her.show!(given); if (id) open(id); }, from = (way: 'photo' | 'camera' | 'file') => { void pick(way).then(shown); };
+  const shown = async (given: Given | NotGiven | null) => { const id = given && 'id' in given && await her.show!(given); if (id) open(id); }, from = (way: 'photo' | 'camera' | 'file') => { void pick(way).then(shown); };
   const wide = Math.min(shows.tile[0], Math.floor((size.width - 2 * page.side - 2 * shows.gap) / 3)), newest = shot && shot !== 'no' ? shot : null;
   return (
     <>

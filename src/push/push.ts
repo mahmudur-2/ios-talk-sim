@@ -1,4 +1,4 @@
-// src/push/push.ts: app-side APNs registration machine, OFF by default.
+// src/push/push.ts: app-side APNs registration machine, OFF by default (rings.ts switches it on, once her server names `push`).
 // - Speaks ONLY to her door address (<door.address>/companion/push) with her two CF-Access service-token headers.
 // - While OFF: never prompts iOS, never calls registerForRemoteNotifications(), never calls POST.
 // - While ON: asks iOS permission, registers with APNs, posts the hex device token to POST /companion/push, and
@@ -6,6 +6,7 @@
 // - Turning OFF (including across address/credential changes, offline periods, or after a restart before POST runs):
 //   always calls port.disable() when active and queues DELETE /companion/push in the device-only PushStore until
 //   the server confirms removal.
+// - Only her own word is a yes, for both: a JSON with `ok: true`. Behind her gate a wrong key gets a login page with status 200.
 // - Closing the app (close()): stops listeners/timers without unregistering, so pushes still arrive while closed.
 import { addressOk } from '../shell/shell.ts';
 import type { Door } from '../shell/shell.ts';
@@ -33,7 +34,9 @@ export type PushStore = {
   write(state: PushStoreState): Promise<void>;
 };
 
-export type PushFetch = (url: string, init: { method: 'POST' | 'DELETE'; headers: Record<string, string>; body: string }) => Promise<{ ok: boolean; status: number }>;
+export type PushFetch = (url: string, init: { method: 'POST' | 'DELETE'; headers: Record<string, string>; body: string }) => Promise<PushReply>;
+type PushReply = { ok: boolean; status: number; json(): Promise<unknown> };
+const saysYes = async (r: PushReply) => r.ok && ((await r.json().catch(() => null)) as { ok?: unknown } | null)?.ok === true;
 export const pushUrl = (address: string) => `${address.replace(/\/$/, '')}/companion/push`;
 
 function validReg(v: unknown): v is PushRegistration {
@@ -113,9 +116,10 @@ export function makePush(o: {
             headers: headersFor(reg),
             body: JSON.stringify({ platform: 'ios', token: reg.token }),
           });
+          let yes = await saysYes(r);
           if (shut) return;
           if (
-            r.status === 403 &&
+            (r.status === 403 || (r.ok && !yes)) &&
             door.address.replace(/\/$/, '') === reg.address.replace(/\/$/, '') &&
             (door.clientId !== reg.clientId || door.clientSecret !== reg.clientSecret)
           ) {
@@ -124,9 +128,10 @@ export function makePush(o: {
               headers: headersFor(door),
               body: JSON.stringify({ platform: 'ios', token: reg.token }),
             });
+            yes = await saysYes(r);
             if (shut) return;
           }
-          if (r.ok || r.status === 404 || r.status === 400 || r.status === 403) {
+          if (yes || r.status === 404 || r.status === 400 || r.status === 403) {
             pendingDeletes = pendingDeletes.filter((x) => regKey(x) !== key);
             await saveStore();
           } else {
@@ -209,21 +214,22 @@ export function makePush(o: {
         headers: headersFor(door),
         body: JSON.stringify({ platform: 'ios', token }),
       });
+      const yes = await saysYes(r);
       if (!on || shut || run !== seq) return;
-      if (r.ok) {
+      if (yes) {
         confirmed = candidate;
         active = candidate;
         await saveStore();
         return draw('on');
       }
-      if (r.status === 400 || r.status === 403 || r.status === 404 || r.status === 501) {
+      if (r.ok || r.status === 400 || r.status === 403 || r.status === 404 || r.status === 501) {
         if (active === candidate) {
           active = null;
           await saveStore();
         }
       }
       if (r.status === 404 || r.status === 501) return draw('error', 'Her server does not accept push tokens yet.');
-      if (r.status === 403) return draw('error', 'Her door refused the push token.');
+      if (r.ok || r.status === 403) return draw('error', 'Her door refused the push token.');
       return draw('error', `Her server answered ${r.status}.`);
     } catch (e) {
       if (!on || shut || run !== seq) return;
@@ -308,7 +314,7 @@ export function makePush(o: {
     door = nextDoor;
     if (!on) {
       await turnOn();
-    } else if (credsChanged) {
+    } else if (credsChanged || !confirmed) {                               // the same door again: her server did not take the token the last time
       const existing = o.port.currentToken();
       if (existing) await register(existing, seq);
     }

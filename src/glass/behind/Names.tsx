@@ -7,6 +7,7 @@ import Animated from 'react-native-reanimated';
 import type { Mind } from '../../contract/things.ts';
 import { minds as sizes, names, page } from '../../look/measures.ts';
 import { ABOUT, WORDS } from '../../look/words.ts';
+import { handlesOf } from '../handles.ts';
 import { useGlass, useHer } from '../here.ts';
 import { Press, T, useLook } from '../look.tsx';
 import { rise, vanish } from '../move.ts';
@@ -22,6 +23,8 @@ export function Names() {
   const [touched, setTouched] = useState<{ id: string } | null>(null), is = all.find((x) => x.id === touched?.id), stays = !is ? null : is.stands === 'wakes' ? sizes.wakingMs : is.stands !== 'in' ? null : !is.as ? names.stays : is.as.choices ? null : sizes.wakingMs;
   // what stands there then: she is that name, or it wakes; one that has words to choose stays open, and so does one that has no room
   useEffect(() => { if (!touched || stays === null) return; const x = setTimeout(() => lay(null), stays); return () => clearTimeout(x); }, [touched, stays, lay]);
+  useEffect(() => { if (open) her.thinks(true); }, [open, her]);             // his word in a talk, or the hour, may have changed who thinks for her
+  useEffect(() => () => her.thinks(false), [her]);                           // and a note of what did not go through goes with them: it is not there when he opens them again
   const choose = (x: Mind) => { if (all[0] !== HERSELF) her.act({ on: x.id, does: 'be' }); setTouched({ id: x.id }); };
   const row = (i: number, child: ReactNode) => <Animated.View style={[{ alignItems: 'center' }, open ? rise(still ? 0 : names.rise, page.comesMs, still ? 0 : names.apart * i) : { ...vanish(page.leavesMs), animationDelay: still ? 0 : names.back * (last - i) }]}>{child}</Animated.View>;
   return (
@@ -35,10 +38,10 @@ export function Names() {
   );
 }
 
-// a name, and under it one line where there is something true to say. What sleeps cannot be touched
+// a name, and under it one line where there is something true to say; a handle in that line belongs to her sentence over it. What sleeps cannot be touched
 function Name({ mind: x, name, onPress }: { mind: Mind; name: string; onPress: () => void }) {
-  const { still } = useLook(), sleeps = x.stands === 'sleeps', said = <T as="inside" colour={x.stands === 'in' || x.stands === 'wakes' ? 'ink' : 'sub'}>{name}</T>, stand = { minHeight: names.line, justifyContent: 'center' } as const, as = x.stands === 'in' ? x.as : undefined;
-  const caption = <View style={{ paddingTop: sizes.under, paddingBottom: sizes.as }}><Words as="quiet" text={x.caption ?? ''} max={sizes.caption} still /></View>;
+  const { her } = useHer(), { still } = useLook(), sleeps = x.stands === 'sleeps', said = <T as="inside" colour={x.stands === 'in' || x.stands === 'wakes' ? 'ink' : 'sub'}>{name}</T>, stand = { minHeight: names.line, justifyContent: 'center' } as const, as = x.stands === 'in' ? x.as : undefined;
+  const text = x.caption ?? '', hands = handlesOf(text), caption = <View style={{ paddingTop: hands.length ? sizes.hand : sizes.under, paddingBottom: sizes.as }}><Words testID={`names-${x.id}-caption`} as="quiet" text={text} max={sizes.caption} still onHandle={(n) => her.act({ on: as?.id ?? x.id, does: 'touch', with: hands[n] })} /></View>;
   return (
     <>
       {sleeps ? <View accessible accessibilityLabel={name} accessibilityState={{ disabled: true }} style={[stand, { opacity: sizes.sleeps }]}>{said}</View>

@@ -5,20 +5,25 @@ import { NOTHING } from '../contract/things.ts';
 import type { Act, Held, Side } from '../contract/things.ts';
 import { page } from '../look/measures.ts';
 import { PLACES } from '../look/places.ts';
-import { ABOUT, HOME, NOTES } from '../look/words.ts';
+import { ABOUT, GIVES, HOME, NOTES } from '../look/words.ts';
 import { makeApproval } from '../jobs/approval.ts';
 import type { Ask } from '../jobs/approval.ts';
+import { makeGive } from '../jobs/give.ts';
+import type { Give, Went } from '../jobs/give.ts';
 import type { Outside } from '../outside/port.ts';
-import type { Given } from '../phone/port.ts';
+import type { Given, NotGiven } from '../phone/port.ts';
 import { makeTalkGate } from '../shell/boot.ts';
+import { makeBrain } from '../shell/brain.ts';
+import type { BrainFetch, Stand } from '../shell/brain.ts';
 import { addressOk, tidyDoor } from '../shell/shell.ts';
 import type { Door } from '../shell/shell.ts';
 import * as core from '../shell/talk.ts';
 import { FIRST_THREAD, waitsToTell } from '../shell/thread.ts';
-import type { ThreadItem, ThreadView, WayBackFetch, WayBackState } from '../shell/thread.ts';
+import type { ThreadItem, ThreadView, WayBackState } from '../shell/thread.ts';
 import type { Sound } from '../sound/port.ts';
 import type { HerState } from '../talk/lines.ts';
 import type { Connect } from '../talk/talk-line.ts';
+import { BRAIN, changeOf, herMinds } from './behind/thinks.ts';
 import { coat } from './loud.ts';
 import type { HerVoice } from './loud.ts';
 
@@ -38,6 +43,9 @@ export type Now = {
   ask: Ask | null;                                       // a thing that she may not do without his yes: it waits for him
   earlier: { lines: readonly ThreadItem[]; more: boolean; loading: boolean };
   draft: string;                                         // his words that she does not have yet
+  given: readonly Given[];                               // what he gives her with them: it stands in his line until she has it
+  giving: boolean;                                       // ... and it is on its way
+  gave: readonly Given[];                                // what she got with the line of his that stands on the glass
   fresh: boolean;                                        // his first three days with her
   holds: Held;
   wayBack: '' | 'sending' | 'sent' | 'none' | 'refused' | 'away';
@@ -61,7 +69,9 @@ export type Her = {
   ear?: (open: boolean) => void;
   draft: (text: string) => void;
   writes: (on: boolean) => void;                         // his writing line is open, or gone: in a talk the pen shuts her ear, and with the line gone it is as it was before
-  write: (text: string, given?: readonly Given[]) => boolean;   // false: it did not go out; the note says why, and his words stay
+  write: (text: string) => boolean;                      // false: it did not go out; the note says why, and his words stay. What he gives her goes first, and then true says only that it is on its way
+  give: (it: Given | NotGiven) => void;                  // he has picked something: it stands with his words. Or his phone could not give it, and her note says why
+  takeOut: (id: string) => void;                         // he takes it out again, also while it is on its way
   show?: (given: Given, to?: string) => Promise<string | null>;   // he shows her a picture without a word, and she makes it a thing: its id, or null when it did not reach her. to: the guide that waits for his next picture
   // his voice note, while he writes: it begins when he holds the sign, and goes to her or away when he lets go. The sign stands where she names `note` and
   // this is here (his level meanwhile: hear)
@@ -69,10 +79,11 @@ export type Her = {
   saw: () => void;                                       // `late` stands before him, whole and at rest: his next word may end it now
   older: () => void;
   act: (a: Act) => void;
-  answers: (yes: boolean) => void;                       // his answer to `ask`: his slide, or his "Not now"
+  answers: (yes: boolean, to: Ask) => void;              // his answer to the card that he reads (`ask`): his slide, or his "Not now"
   keepDoor: (d: Partial<Door>) => Promise<'kept' | 'address' | 'key' | 'phone'>;
   theDoor: () => Door | null;
   wayBack: () => void;
+  thinks: (open: boolean) => void;                       // he opens her names: home is asked anew who thinks for her. They are gone: he has read what did not go through
   front: (on: boolean) => void;                          // the app came to the front or left it
   close: () => void;                                     // this one is over: her line is closed and nothing waits any more
 };
@@ -80,7 +91,7 @@ export type Her = {
 // address is right, and a door that stays shut means home is away), and the day he first had her
 export type Keeps = { door: { read: () => Promise<Door | null>; save: (d: Door) => Promise<unknown> }; words?: { read: () => string; write: (s: string) => void }; owes?: { read: () => boolean; write: (on: boolean) => void }; opened?: { read: () => boolean; write: (on: boolean) => void }; since?: { read: () => number; write: (at: number) => void } };
 
-const FRESH_MS = 3 * 24 * 60 * 60_000;
+const FRESH_MS = 3 * 24 * 60 * 60_000, NONE: readonly Given[] = [];
 const KEYS = Object.keys(NOTES) as (keyof typeof NOTES)[];
 export const noteOf = (words: string) => { const k = KEYS.find((n) => core[n] === words); return k ? NOTES[k] : words; };
 export const wayBackOf = (w: WayBackState): Now['wayBack'] => w.status === 'idle' ? '' : w.status === 'sending' ? 'sending' : w.status === 'ok' ? 'sent' : /going back already/.test(w.detail) ? 'none' : /refused/.test(w.detail) ? 'refused' : 'away';
@@ -90,7 +101,7 @@ const like = (a: unknown, b: unknown): boolean => Object.is(a, b) || (!!a && !!b
 export const same = (a: Now, b: Now): boolean => (Object.keys(b) as (keyof Now)[]).every((k) => (k === 'can' || k === 'earlier' || k === 'unsure' ? like(a[k], b[k]) : Object.is(a[k], b[k])));
 
 // opens: what this build can open; what her side names is cut down to it (look/places.ts OPENS). Not given: all of it, as in the mockup
-export function makeHer(o: { name: string; opens?: readonly string[]; keeps: Keeps; connect: Connect; sound: Sound; outside: Outside; side?: Side; mute?: boolean; front?: boolean; fetch?: WayBackFetch; awayMs?: number; takesAnyway?: boolean }): Her {
+export function makeHer(o: { name: string; opens?: readonly string[]; keeps: Keeps; connect: Connect; sound: Sound; outside: Outside; side?: Side; mute?: boolean; front?: boolean; fetch?: BrainFetch; give?: Give; awayMs?: number; takesAnyway?: boolean }): Her {
   let since = o.keeps.since?.read() ?? 0;                                  // when he first had her on this phone (0: this build does not keep it)
   if (o.keeps.since && !since) { since = Date.now(); o.keeps.since.write(since); }
   const seen = new Set<(n: Now) => void>(), ears = new Set<Hear>(), gate = makeTalkGate();
@@ -99,11 +110,19 @@ export function makeHer(o: { name: string; opens?: readonly string[]; keeps: Kee
   // One clock, once: from the start she has a breath to name what she can, of what this build can open. Not without a way home
   let may: readonly string[] = o.opens ?? ['talk', ...PLACES.flatMap((p) => p.ability ?? [])];
   const breath = setTimeout(() => { may = []; tell(); }, page.unsureMs);
-  const gone = () => away && view.line === 'closed', note = () => (view.note === core.N17 && opened ? '' : noteOf(view.note)) || (gone() && talk?.isVoiceOpen() && !o.takesAnyway ? HOME.away : '');   // what he says into an open talk then goes nowhere
+  // what stands in his line for her, and its way up to her; hers: what she has of it, until his line follows; gave: what she got with the line of his that stands on the glass, and goes with it;
+  // ofIt: her word about it, until he says something else
+  let given = NONE, hers = NONE, way: AbortController | null = null, gave: { his: string; given: readonly Given[] } | null = null, ofIt: { his: string; says: string } | null = null;
+  const wordOfIt = () => { if (ofIt && ofIt.his !== view.his) ofIt = view.his ? null : { ...ofIt, his: '' }; return ofIt?.says; }, went = () => { if (gave?.his !== view.his) gave = null; return gave?.given ?? NONE; };
+  const gone = () => away && view.line === 'closed', note = () => wordOfIt() || (view.note === core.N17 && opened ? '' : noteOf(view.note)) || (gone() && talk?.isVoiceOpen() && !o.takesAnyway ? HOME.away : '');   // what he says into an open talk then goes nowhere
+  // who thinks for her is home's word at an address of its own (shell/brain.ts), shown where she names it: a sentence under her name
+  const brain = makeBrain({ door: () => door, fetch: o.fetch, onChange: () => tell() }), can = () => (thread.abilities ?? []).filter((a) => o.opens?.includes(a) ?? true);
+  let laid: { of: Held; by: Stand; is: Held } | null = null;               // the same thing for as long as neither has changed (same)
+  const holds = (): Held => { const of = o.side?.now() ?? NOTHING, by = brain.now(); if (!can().includes(BRAIN)) return of; if (laid?.of !== of || laid.by !== by) laid = { of, by, is: { ...of, minds: herMinds(of.minds, by) } }; return laid.is; };
   const now = (): Now => last ??= {
-    door: doorIs, home: view.line, away: gone(), keeps: o.takesAnyway ?? false, can: (thread.abilities ?? []).filter((a) => o.opens?.includes(a) ?? true), unsure: thread.abilities || lost({ door: doorIs }) ? [] : may, open: talk?.isVoiceOpen() ?? false, ear: !o.mute ? 'none' : talk?.isMuted() ? 'shut' : 'open', thinksOn: talk?.thinksOn() ?? false,
+    door: doorIs, home: view.line, away: gone(), keeps: o.takesAnyway ?? false, can: can(), unsure: thread.abilities || lost({ door: doorIs }) ? [] : may, open: talk?.isVoiceOpen() ?? false, ear: !o.mute ? 'none' : talk?.isMuted() ? 'shut' : 'open', thinksOn: talk?.thinksOn() ?? false,
     news: owes && waitsToTell(thread.items), late, state: view.state, his: view.his, her: view.her, note: note(), ask: yes.now(),
-    earlier: { lines: thread.items, more: thread.more, loading: thread.loadingHistory }, draft, fresh: Date.now() - since < FRESH_MS, holds: o.side?.now() ?? NOTHING, wayBack: wayBackOf(thread.wayBack),
+    earlier: { lines: thread.items, more: thread.more, loading: thread.loadingHistory }, draft, given, giving: way !== null, gave: went(), fresh: Date.now() - since < FRESH_MS, holds: holds(), wayBack: wayBackOf(thread.wayBack),
   };
   const yes = makeApproval({ send: (j) => talk?.sendNeed(j) ?? false, onChange: () => tell() });
   // Every piece of her sound and every step of her line comes through here, several a second while she speaks. The screens are told only when something they show has changed: else the whole glass
@@ -126,14 +145,35 @@ export function makeHer(o: { name: string; opens?: readonly string[]; keeps: Kee
   const sound = coat(o.sound, { his: (l) => ears.forEach((e) => e.his(l)), hers: (v) => ears.forEach((e) => e.hers(v)) });
   const unSide = o.side?.watch(tell);
 
+  // What he gives her goes up before his line, one thing after the other: it stands in her next answer, so his line follows in the moment she has all of it. What did not get there stays in his line, and
+  // his words with it
+  const give = o.give ?? makeGive(), halts = () => { way?.abort(); way = null; }, sayOfIt = (says: string) => { ofIt = { his: view.his, says }; };
+  const sends = (text: string) => { if (!talk?.send(text)) return false; gave = { his: view.his, given: hers }; hers = NONE; return true; };
+  async function hands(to: Door, text: string) {
+    const mine = way = new AbortController();
+    let how: Went = 'kept';
+    ofIt = null; tell();
+    while (how === 'kept' && given.length) {
+      const it = given[0];
+      how = await give(to, it, text, mine.signal);
+      if (way !== mine) return;                                            // he has taken something out, or her door is another one
+      if (how === 'kept') { const { load: _, ...small } = it; hers = [...hers, small]; given = given.filter((x) => x !== it); tell(); }
+    }
+    way = null;
+    if (how !== 'kept') sayOfIt(how === 'key' ? NOTES.N18 : GIVES.not[how]);
+    else if (!text.trim()) { hers = NONE; sayOfIt(GIVES.has); }
+    else if (sends(text)) says(draft.startsWith(text) ? draft.slice(text.length).trimStart() : draft);   // what he has typed since is his next line
+    tell();
+  }
+
   function opens(d: Door) {
-    talk?.close(); yes.close();
+    talk?.close(); yes.close(); halts(); brain.forget(); ofIt = null;
     door = d; doorIs = 'kept'; view = core.FIRST_VIEW; thread = FIRST_THREAD; talk = null;
     talk = core.makeTalk({
       door: d, connect: o.connect, sound, outside: o.outside, front, fetch: o.fetch,
       show: (v) => { view = v; tell(); },
       onHeard: spoken,                                                     // he has said a word to her: she has told him
-      onThread: (t) => { thread = t; tell(); },
+      onThread: (t) => { const hello = t.abilities !== thread.abilities; thread = t; tell(); if (hello && can().includes(BRAIN)) void brain.look(); },
       onNeed: (e) => { yes.receive(e); if (e.type === 'late') { late = late && !stood ? `${late}\n${e.text}` : e.text; stood = false; owe(true); tell(); } },
       onRestoreText: (text) => { says(draft.trim() ? `${text}\n${draft}` : text); tell(); },          // before what he has begun to write since: neither is lost
     });
@@ -148,17 +188,24 @@ export function makeHer(o: { name: string; opens?: readonly string[]; keeps: Kee
     name: o.name, now,
     watch: (f) => { seen.add(f); return () => { seen.delete(f); }; },
     hear: (h) => { ears.add(h); return () => { ears.delete(h); }; },
-    touch: () => { gate.pressTalk(); tell(); },
+    touch: () => { ofIt = null; gate.pressTalk(); tell(); },
     end: () => { gate.pressEnd(); tell(); },
     ...(o.mute ? { ear: (open: boolean) => { talk?.mute(!open); tell(); } } : {}),
     draft: (text) => { if (text !== draft) { says(text); tell(); } },
     writes: (on) => { talk?.writing(on); },
-    write: (text) => { const ok = talk?.send(text) ?? false; if (ok) says(''); tell(); return ok; },
+    write: (text) => {
+      if (way) return false;
+      if (given.length && door) { void hands(door, text); return true; }
+      ofIt = null;
+      const ok = sends(text); if (ok) says(''); tell(); return ok;
+    },
+    give: (it) => { if ('not' in it) sayOfIt(GIVES.not[it.not]); else { given = [...given, it]; ofIt = null; } tell(); },
+    takeOut: (id) => { halts(); ofIt = null; given = given.filter((x) => x.id !== id); tell(); },
     ...(o.side?.show ? { show: o.side.show } : {}),
     saw: () => { if (!late || stood || !front) return; stood = true; owe(talk?.thinksOn() ?? false); tell(); },
     older: () => { talk?.loadEarlier(); },
-    act: (a) => o.side?.act({ ...a, n: ++acts }),
-    answers: (on) => { if (on) yes.yes(); else yes.no(); },
+    act: (a) => { if (a.on !== BRAIN) return o.side?.act({ ...a, n: ++acts }); const { thinks } = brain.now(), to = thinks && changeOf(thinks, a); if (to) void brain.choose(to); },
+    answers: (on, to) => { if (on) yes.yes(to); else yes.no(to); },
     keepDoor: async (typed) => {
       const d = tidyDoor({ ...typed, ...(door?.push ? { push: true } : {}) });
       if (!addressOk(d.address)) return 'address';
@@ -170,8 +217,9 @@ export function makeHer(o: { name: string; opens?: readonly string[]; keeps: Kee
     },
     theDoor: () => door,
     wayBack: () => { void talk?.wayBack(); },
+    thinks: (open) => { if (!open) brain.read(); else if (can().includes(BRAIN)) void brain.look(); },
     front: (on) => { front = on; talk?.front(on); tell(); },
-    close: () => { seen.clear(); yes.close(); talk?.close(); talk = null; if (waits) clearTimeout(waits); clearTimeout(breath); unSide?.(); },
+    close: () => { seen.clear(); halts(); yes.close(); brain.forget(); talk?.close(); talk = null; if (waits) clearTimeout(waits); clearTimeout(breath); unSide?.(); },
   };
 }
 export const DOOR_WORDS = { address: ABOUT.wrongAddress, key: ABOUT.missingKey, phone: ABOUT.notKept } as const;

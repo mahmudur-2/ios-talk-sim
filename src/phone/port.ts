@@ -6,15 +6,19 @@ import type { Look } from '../look/store.ts';
 // the three ticks of the design and no others: a press on the bar; his touch begins a talk (given before the microphone opens, which keeps an iPhone's
 // ticks silent), the drop joins her seat, or the slide's knob goes home; his yes is taken
 export type Tick = 'tap' | 'soft' | 'yes';
-// something he hands her with his words: a picture or a file. looks: its small picture, by name (glass/Picture.tsx); a file without one shows its name
-export type Given = { id: string; name: string; looks?: string };
+// something he hands her with his words: a picture or a file. id: its own for good, so a second try is the same thing to her; looks: its small picture, by name (glass/Picture.tsx); a file without
+// one shows its name; private: it stays on his own PC, and no model in the cloud sees it; load: what goes up to her (the mockup's things have none)
+export type Load = { kind: 'picture' | 'file'; body: string; mime: string; name: string };
+export type Given = { id: string; name: string; looks?: string; private?: true; load?: Load };
+// he chose something and his phone could not give it: too big for her door, not to be opened, or the camera is off for the app. Her note says which (look/words.ts GIVES.not)
+export type NotGiven = { not: 'big' | 'unread' | 'camera' };
 export type Phone = {
   look: { now: () => Look; keep: (l: Look) => void };                  // the look he chose, read before the first picture
   keyboard: (f: (covers: number) => void) => () => void;               // how many px of the screen's foot the keyboard covers, 0 when it is gone
   tick: (t: Tick) => void;
   settings: () => void;                                                // this app's page in the iPhone's Settings
   copy: (text: string) => void;
-  pick?: (from: 'photo' | 'camera' | 'file') => Promise<Given | null>;  // Apple's own picker; null: he took nothing. The plus stands where she names `see` and this is here
+  pick?: (from: 'photo' | 'camera' | 'file') => Promise<Given | NotGiven | null>;  // Apple's own picker; null: he took nothing. The plus stands where she names `toss` and this is here
   // his newest screenshot, once he has let the app see his photos. null: he was never asked; 'no': he said no, and Apple's "Limit Access" counts as no
   shots?: { now: () => null | 'no' | { id: string; looks: string; when: string }; ask: () => Promise<void>; watch: (f: () => void) => () => void };
   picture?: (name: string, width: number, height: number) => ReactNode;   // a picture of hers, as large as the glass asks for (glass/Picture.tsx)

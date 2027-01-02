@@ -42,12 +42,16 @@ export const CLOSED = {
   make: ['I can’t make things yet.', 'It opens when I have hands at home.', 'I have hands now. Tell me what should exist.'],
 } as const;
 
+// See, while it is closed but she takes a picture with his words already: "I can’t look yet" would not be true any more
+export const SEE_MEANWHILE = ['I can’t look from here yet.', 'Give it to me on Home: touch the pen, then the plus.'] as const;
+
 // Teach, as long as her side has no hands and no doors: what she can do, and where she ends. by: the ability she names, or the tool in her
 // code, that makes the sentence true. shows: only while that place is closed
 export const TEACH = {
   can: ['WHAT I CAN DO', [
     { says: 'We talk, and you can cut me off.', by: 'talk' },
     { says: 'You write, and I write back.', by: 'talk' },
+    { says: 'You give me a picture or a file, and I look at it.', by: 'toss' },
     { says: 'I keep our earlier talk.', by: 'history' },
     { says: 'I look things up and tell you where I found them.', by: 'look_up' },
     { says: 'I calculate. I don’t guess.', by: 'calculate' },
@@ -56,7 +60,7 @@ export const TEACH = {
     { says: 'I think on something and tell you later.', by: 'think_deeper' },
   ]],
   ends: ['WHERE I END', [
-    { says: 'I can’t look at a picture or a file yet. A road for them at home opens that.', until: 'see' },
+    { says: 'I can’t look at a picture or a file yet. A road for them at home opens that.', until: 'toss' },
     { says: 'I can’t make or change things yet. Hands at home open that.', until: 'make' },
     { says: 'I can’t bring you news on a locked phone yet. A door at home opens that.', until: 'push' },
     { says: 'I can’t ring you yet. Until then I tell you a reminder at your next word.', until: 'ring' },
@@ -126,7 +130,15 @@ export const TALKED = {
 } as const;
 export const GIVES = {
   plus: 'Give her something', photo: 'Photo', camera: 'Camera', file: 'File', out: 'Take it out',
+  private: 'Keep it private', on: 'On', off: 'Off', goes: 'On its way',
   note: 'Hold to say a voice note', cancel: 'Let go to cancel',
+  has: 'I have it.',                                                       // what came without a word of his, and not before she has it
+  // why it is not with her. (Her gate that refuses the phone has its note already: NOTES.N18)
+  not: {
+    away: 'That didn’t reach home. It is still here: send it again in a moment.', later: 'That’s a lot for one hour. Send it again a little later.',
+    full: 'My room at home is full. I can’t keep it.', big: 'That one is too big for me. I take files up to 6 MB.', unread: 'I can’t open that one. Another one may work.',
+    camera: 'The camera is off for me. [Turn it on in the iPhone’s Settings.]',
+  },
 } as const;
 // A thing, open. (What it asks and what became of it are her words.)
 export const THING = {
@@ -145,5 +157,10 @@ export const HOLDS = {
 } as const;
 // After a mind's name, beside her name on Home, while it wakes
 export const MIND = { wakes: 'is waking' } as const;
+// Under her name: who thinks for her, and how hard. The words of the two handles are home's, and so is why one of them cannot be taken now. not: his choice did not go through
+export const THINKS = {
+  says: 'As [who], at [how much] effort.', today: 'For today.', stays: 'Until you change it.', back: 'Back to usual', until: 'until',
+  not: { asleep: 'That one sleeps right now.', no: 'That didn’t go through. I think as before.', away: 'I can’t reach home to change that.' },
+} as const;
 // See: the three ways in, and where he is in a guide
 export const SEE = { newest: 'Your newest screenshot', shots: 'Screenshots', camera: 'Camera', photos: 'Photos', step: ['Step', 'of'] } as const;

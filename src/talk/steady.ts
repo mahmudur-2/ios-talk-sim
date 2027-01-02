@@ -1,6 +1,6 @@
 // A talk that outlives its wire: the phone's half (the other half lies with her server). The phone loses the network for a moment (a car, a lift, from Wi-Fi to the
 // cell), or the wire is dead and nobody says so; the talk goes on. To the line core (talk-line.ts) this is one socket that never broke.
-// - The line has a key (the header ae-steady). When its wire breaks it comes back on a new one with that key and the number of her lines that are here. Each side gives the
+// - The line has a key (the header ae-stays). When its wire breaks it comes back on a new one with that key and the number of her lines that are here. Each side gives the
 //   other what it missed, in its order, each thing once: first his (a stop in the gap counts before anything she still has to say), then hers.
 // - A dead wire that looks open: while something goes on the phone says every second how much it has, and she answers at once. Nothing from her for 2.5 s (4 s while his
 //   sound goes up, for the question waits behind it): a new wire is opened. The old one is used until the new one is there, and what both of them bring counts once.
@@ -9,7 +9,7 @@
 import { realClock } from './talk-line.ts';
 import type { Clock, Connect, LineSocket } from './talk-line.ts';
 
-export const HEADER = 'ae-steady';
+export const HEADER = 'ae-stays';   // another name than in the app of Jan 2, 6 AM (ae-steady): that one gave a broken line up before she did, so her side knows it only as an app of before
 export const BEAT_MS = 1_000, BUSY_MS = 12_000, SILENT_MS = 2_500, SILENT_UP_MS = 4_000, HANGS_MS = 5_000;
 const PAUSES = [0, 300, 600, 1_000], MOST = 4 * 1024 * 1024, WORD = '{"type":"steady"';   // MOST: of his lines that she has not confirmed: two minutes of his sound
 const word = (o: object) => JSON.stringify({ type: 'steady', ...o });
@@ -105,9 +105,9 @@ export function steady(connect: Connect, { clock = realClock, now = Date.now, ke
       if (typeof j.keep === 'number') { keep = j.keep; beat(); }
       if (typeof j.got === 'number') has(j.got);
       if (typeof j.back !== 'number' || w !== next) return;
+      if (kept.length && kept[0]!.n > j.back + 1) return ends();             // more than is kept here was lost: no honest way back
       const old = wire;
       wire = next; next = null; hangs?.(); waits?.(); broke = 0; tries = 0; calm = now(); drop(old);
-      if (kept.length && kept[0]!.n > j.back + 1) return ends();             // more than is kept here was lost: no honest way back
       has(j.back); for (const k of kept) wire.send(k.data);
       wire.send(word({ now: true }));
       tells?.(false); beat();

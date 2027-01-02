@@ -11,6 +11,7 @@ export const PLACES = [
 export type PlaceId = (typeof PLACES)[number]['id'];
 export type Where = 'home' | PlaceId;
 // What this build can open, whatever her side names: a place whose screens are not whole stays closed also on the day she names it. A name comes onto
-// this list together with its screens and their tests (App.tsx gives the list to her.ts)
-export const OPENS: readonly string[] = ['talk', 'history'];
+// this list together with its screens and their tests (App.tsx gives the list to her.ts). toss: the plus in his writing line; brain: who thinks
+// for her, under her name; push: nothing on the glass, she rings his locked phone (push/rings.ts)
+export const OPENS: readonly string[] = ['talk', 'history', 'toss', 'push', 'brain'];
 export const closedTo = (can: readonly string[]): PlaceId[] => PLACES.filter((p) => p.ability && !can.includes(p.ability)).map((p) => p.id);

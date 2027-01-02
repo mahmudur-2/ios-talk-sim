@@ -3,9 +3,11 @@
 import { File, Paths } from 'expo-file-system';
 import * as SecureStore from 'expo-secure-store';
 import { StatusBar } from 'expo-status-bar';
-import { AppState, Dimensions, Keyboard, Linking } from 'react-native';
+import { AppState, Dimensions, Image, Keyboard, Linking } from 'react-native';
 import { PhoneLook } from './modules/look/index.ts';
+import PhoneMedia from './modules/media/index.ts';
 import PhoneOutside from './modules/outside/index.ts';
+import PhonePush from './modules/push/index.ts';
 import PhoneSound from './modules/sound/index.ts';
 import { Glass } from './src/glass/Glass.tsx';
 import { herName, makeHer } from './src/glass/her.ts';
@@ -14,8 +16,11 @@ import { OPENS } from './src/look/places.ts';
 import { makeThemeStore } from './src/look/store.ts';
 import { makePhoneOutside } from './src/outside/phone.ts';
 import { makeKept } from './src/phone/kept.ts';
+import { makePick } from './src/phone/pick.ts';
 import type { Phone } from './src/phone/port.ts';
-import { keychain } from './src/shell/keychain.ts';
+import { makePhonePush, mayRing } from './src/push/phone.ts';
+import { rings } from './src/push/rings.ts';
+import { keychain, pushKeychain } from './src/shell/keychain.ts';
 import { oldSound } from './src/shell/talk.ts';
 import { makePhoneSound } from './src/sound/phone.ts';
 import { shareSound } from './src/sound/share.ts';
@@ -37,8 +42,9 @@ const connect: Connect = (url, protocols, headers) => new RNSocket(url, protocol
 const her = makeHer({
   name: herName(PhoneLook?.getName()),                   // the name under the app's icon: this repository is public and does not hold it
   keeps: { door: keychain(SecureStore), ...kept }, connect, sound: shareSound(makePhoneSound(PhoneSound)).port('talk'), outside: makePhoneOutside(PhoneOutside),
-  mute: true, opens: OPENS, front: AppState.currentState === 'active',
+  mute: true, opens: OPENS.filter((a) => a !== 'push' || mayRing(PhonePush)), front: AppState.currentState === 'active',   // where iOS does not let this build ring it stays closed: nothing asks him, and Teach goes on saying that she cannot yet
 });
+rings(her, { port: makePhonePush(PhonePush), store: pushKeychain(SecureStore) });
 AppState.addEventListener('change', (s) => { her.front(s === 'active'); if (s !== 'active') kept.flush(); });
 
 const phone: Phone = {
@@ -50,6 +56,8 @@ const phone: Phone = {
   tick: (kind) => PhoneLook?.tick(kind),
   settings: () => { void Linking.openSettings(); },
   copy: (words) => PhoneLook?.copy(words),
+  pick: makePick(PhoneMedia),
+  picture: (name, width, height) => <Image source={{ uri: name }} style={{ width, height }} />,      // this build draws one kind: the small picture of what he gives her, which is its own address
   build: process.env.EXPO_PUBLIC_BUILD || 'none',        // the build's short commit id, given by the workflow at build time
 };
 

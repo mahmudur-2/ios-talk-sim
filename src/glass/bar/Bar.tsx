@@ -41,7 +41,7 @@ const SLOTS = 5, SEAT = 2, TABS = [0, 1, 3, 4];                         // the s
 const slotOf = (at: Where) => (at === 'home' ? -1 : TABS[PLACES.findIndex((p) => p.id === at)]);
 const SEAT_SWELL = (bar.plus / LEAD - 1) / SWELL;                       // the drop at rest in the seat is exactly as large as the seat
 const AT_ONCE = { delayPressIn: 0 } as object;                          // a browser's Pressable would wait 50 ms before it says that a finger is down
-const COLUMN_TOP = (bar.column - (bar.icon + bar.labelGap + bar.labelLine)) / 2;
+const COLUMN_TOP = (bar.column - (bar.icon + bar.labelGap + bar.labelLine)) / 2, END_Y = -bar.end.size - bar.end.over;
 
 export type BarLook = { bubble: string; ink: string; rest: string; strong: string; ground: string; rim: string; edge: string | null; shadow: string | null; signal: string; foot: string; letters: string; press: { scale: number; opacity: number } };
 export type BarProps = {
@@ -51,7 +51,7 @@ export type BarProps = {
   aside?: boolean; fades?: boolean; still?: boolean;                     // stepped below the edge; a page runs on under it; the phone asks for less movement
   field?: { lines: number; node: ReactNode } | null; lift?: number;      // the pill as a writing line, so many lines high; how far a keyboard lifts it
   talk: null | { ear: 'open' | 'shut' | 'none' };                        // the shape of a talk, or the four names; ear none: this build cannot close it
-  ends?: boolean;                                                        // the four names stand there while a talk goes on: its End stands over them
+  ends?: boolean;                                                        // the four names, or his line, stand there while a talk goes on: its End stands over them
   seat: SeatDoes; called: string;                                        // what a touch on her seat does, and what it is called. On Home the pen stands in it for `write`, her mark for the others
   seated?: boolean;                                                      // she herself sits there, also while he is on Home: then no accent stands in it
   says?: string;                                                         // what she does now, read aloud with her seat
@@ -232,7 +232,7 @@ export function Bar({ width, safe, look, at, closed = [], signals = [], answers,
     seatX.value = pull.value + middleX.value * drawn.value; seatScale.value = pscale.value;
 
     const still =
-      mode.value === 0 && astray.value === 0 && !moving && goingHome.value === 0 &&
+      mode.value === 0 && lies.value === 0 && astray.value === 0 && !moving && goingHome.value === 0 &&
       Math.abs(v0.value) + Math.abs(v1.value) + Math.abs(v2.value) < 0.3 &&
       Math.abs(x0.value - t) + Math.abs(x1.value - t) + Math.abs(x2.value - t) < 0.15 &&
       Math.abs(swell.value - swellTarget.value) < 0.001 && Math.abs(shown.value - shownTarget.value) < 0.001 &&
@@ -248,7 +248,7 @@ export function Bar({ width, safe, look, at, closed = [], signals = [], answers,
   // the drop leaves the seat: it starts there, as large as the seat, and joined to it
   const fromSeat = useCallback(() => {
     'worklet';
-    goingHome.value = 0;
+    if (goingHome.value === 1) { goingHome.value = 0; swellTarget.value = 0; }      // it was nearly there, and as large as the seat already
     if (shown.value !== 0 || shownTarget.value !== 0) return;
     x0.value = plusX; x1.value = plusX; x2.value = plusX; v0.value = 0; v1.value = 0; v2.value = 0;
     swell.value = SEAT_SWELL; swellV.value = 0; swellTarget.value = 0; shown.value = 1; shownV.value = 0; joined.value = 1; leaving.value = 1;
@@ -314,6 +314,7 @@ export function Bar({ width, safe, look, at, closed = [], signals = [], answers,
     const nearestTab = (x: number) => { 'worklet'; let best = 0; for (let i = 1; i < tabCentres.length; i++) if (Math.abs(tabCentres[i] - x) < Math.abs(tabCentres[best] - x)) best = i; return best; };
     const clampX = (x: number) => { 'worklet'; return Math.min(last, Math.max(first, x)); };
     return Gesture.Pan()
+      .hitSlop({ top: 0 })                                                // a drag begins on the pill alone: End stands over it, and a thumb that slipped there opened a place while she listened on
       .enabled(!talking && !writing)
       .activeOffsetX([-SLOP, SLOP])
       .failOffsetY([-DRAG_FAIL_Y, DRAG_FAIL_Y])
@@ -359,7 +360,7 @@ export function Bar({ width, safe, look, at, closed = [], signals = [], answers,
   const namesStyle = useAnimatedStyle(() => ({ opacity: (1 - smooth(0, 0.6, drawn.value)) * (1 - written.value) }));
   const rides = useAnimatedStyle(() => ({ transform: [{ translateY: away.value * (bottom + bar.height + bar.outOfSight) - up.value }] }));
   const fadeStyle = useAnimatedStyle(() => ({ opacity: fade.value })), fieldStyle = useAnimatedStyle(() => ({ opacity: written.value }));
-  const signsStyle = useAnimatedStyle(() => ({ opacity: smooth(0.45, 1, drawn.value) }));
+  const signsStyle = useAnimatedStyle(() => ({ opacity: smooth(0.45, 1, drawn.value) })), endStyle = useAnimatedStyle(() => ({ transform: [{ translateY: -high.value }] }));
 
   const row = (inked: boolean) => (
     <View style={[styles.row, { width: pillWidth }]}>
@@ -375,8 +376,8 @@ export function Bar({ width, safe, look, at, closed = [], signals = [], answers,
   const drop = (own: object | null, style: object, inner: object) => <Animated.View style={[styles.clip, own, { backgroundColor: look.bubble }, style]}>{layer(inner, row(true))}</Animated.View>;
   const sign = (k: number, node: ReactNode) => <View key={k} style={{ position: 'absolute', left: place(k) - bar.sign / 2, top: MID - bar.sign / 2 }}>{node}</View>;
   type Act = Acts & { accessibilityRole: 'tab' | 'button'; accessibilityState?: { selected: boolean }; 'aria-valuetext'?: string };
-  const touch = (key: string, x: number, wide: number, label: string, { does, holds, onPressIn, onPressOut, ...act }: Act, over = false) => (
-    <Pressable key={key} accessibilityLabel={label} testID={`bar-${key}`} style={[styles.touch, { left: x - wide / 2, width: wide }, over ? styles.end : null]} delayLongPress={bar.holdMs} {...AT_ONCE} {...act}
+  const touch = (key: string, x: number, wide: number, label: string, { does, holds, onPressIn, onPressOut, ...act }: Act, over?: { top: number; height: number }) => (
+    <Pressable key={key} accessibilityLabel={label} testID={`bar-${key}`} style={[styles.touch, { left: x - wide / 2, width: wide }, over]} delayLongPress={bar.holdMs} {...AT_ONCE} {...act}
       accessibilityActions={holds ? [{ name: 'longpress', label: WORDS.light.rest }] : undefined} onAccessibilityAction={holds} {...finger.on({ does, holds, onPressIn, onPressOut })} />
   );
   const three = parts === 3 ? 1 : 0;
@@ -421,9 +422,9 @@ export function Bar({ width, safe, look, at, closed = [], signals = [], answers,
           {field ? <Animated.View style={[styles.field, { height: bar.height + more }, fieldStyle]}>{field.node}</Animated.View> : null}
           {field || talk ? null : PLACES.map((p, i) => touch(p.id, centres[TABS[i]], bar.touch, p.name, { accessibilityRole: 'tab', accessibilityState: { selected: at === p.id }, onPressIn: () => onTabPressIn(TABS[i]), onPressOut: () => onTabPressOut(TABS[i]), does: () => onTab(TABS[i]) }))}
           {field ? null : touch('seat', plusX + (talk ? middle : 0), talk ? bar.part : bar.touch, called, { accessibilityRole: 'button', 'aria-valuetext': says, onPressIn: () => squeeze(true), onPressOut: () => squeeze(false), does: onSeat, holds: talk ? undefined : onHold })}
-          {ends && !talk && !field ? <>
-            <Animated.View pointerEvents="none" style={[styles.end, styles.ends, { left: pillWidth - bar.end.size, width: bar.end.size, backgroundColor: look.ground, borderColor: look.rim }, look.shadow ? ({ boxShadow: look.shadow } as ViewStyle) : null, appear(page.comesMs)]}><EndSign size={bar.end.sign} colour={look.rest} /></Animated.View>
-            {touch('end', pillWidth - bar.end.size / 2, bar.end.size, WORDS.talk.end, { accessibilityRole: 'button', does: onEnd }, true)}
+          {ends && !talk ? <>
+            <Animated.View pointerEvents="none" style={[styles.end, { left: pillWidth - bar.end.size }, endStyle]}><Animated.View style={[styles.ends, { backgroundColor: look.ground, borderColor: look.rim }, look.shadow ? ({ boxShadow: look.shadow } as ViewStyle) : null, appear(page.comesMs)]}><EndSign size={bar.end.sign} colour={look.rest} /></Animated.View></Animated.View>
+            {touch('end', pillWidth - bar.end.size / 2, bar.end.size, WORDS.talk.end, { accessibilityRole: 'button', does: onEnd }, { top: END_Y - more, height: bar.end.size })}
           </> : null}
           {talk && !field ? [
             talk.ear === 'none' ? null : touch('ear', place(0), bar.part, talk.ear === 'shut' ? WORDS.talk.earShut : WORDS.talk.ear, { accessibilityRole: 'button', does: () => onEar?.() }),
@@ -455,6 +456,6 @@ const styles = StyleSheet.create({
   seat: { position: 'absolute', top: MID - SEAT_R, width: bar.plus, height: bar.plus, borderRadius: SEAT_R },
   glyph: { position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center' },
   touch: { position: 'absolute', top: 0, height: bar.height },
-  end: { position: 'absolute', top: -bar.end.size - bar.end.over, height: bar.end.size },
-  ends: { borderRadius: bar.end.size / 2, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  end: { position: 'absolute', top: END_Y },
+  ends: { width: bar.end.size, height: bar.end.size, borderRadius: bar.end.size / 2, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
 });

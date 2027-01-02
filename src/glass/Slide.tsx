@@ -4,7 +4,7 @@
 // sheet or a list may take it), and the knob goes as far as the finger went since it touched. A gesture counts its own way only from the moment it takes
 // over, and a browser forgets where a finger was lifted outside: so both are read here. A slide that the phone takes from him (a call comes in) is no
 // yes, nor is one with a second finger on it.
-// done: it was taken; the knob holds and shows a check until the result stands in its place.
+// done: it was taken; the knob holds and shows a check until the result stands in its place. fails: another one each time his yes did not get out: the knob comes back.
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
@@ -18,13 +18,13 @@ import { T, useLook } from './look.tsx';
 import { run } from './move.ts';
 import { isHome } from './yes.ts';
 
-export function Slide({ words, done, onEnd, testID }: { words: string; done: boolean; onEnd: () => void; testID?: string }) {
+export function Slide({ words, done, fails, onEnd, testID }: { words: string; done: boolean; fails?: unknown; onEnd: () => void; testID?: string }) {
   const l = useLook(), { phone } = useGlass(), [wide, setWide] = useState(0), far = Math.max(1, wide - slide.knob - 2 * slide.edge), rewind = l.t.motion.rewind, still = l.still;
   // way: as far as his finger went; home: the knob is at its end; leads: 0 to 1, how far it has left the finger for that end. So it goes there, and comes out again, and never jumps
   const from = useSharedValue(0), held = useSharedValue(false), way = useSharedValue(0), home = useSharedValue(false), leads = useSharedValue(0);
   const place = () => { 'worklet'; return way.value + (far - way.value) * leads.value; }, x = useDerivedValue(place);
   const round = Math.min(l.shape.button, slide.height / 2), joins = () => phone.tick('soft'), taken = () => { phone.tick('yes'); onEnd(); };
-  useEffect(() => { leads.value = run(done ? 1 : 0, rewind, far, still); if (!done) way.value = run(0, rewind, far, still); }, [done, far, rewind, still, way, leads]);
+  useEffect(() => { leads.value = run(done ? 1 : 0, rewind, far, still); if (!done) way.value = run(0, rewind, far, still); }, [done, fails, far, rewind, still, way, leads]);
   const follow = (at: number) => {
     'worklet';
     if (!held.value) return;

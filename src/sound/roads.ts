@@ -5,7 +5,8 @@
 // - Her line is open before most talks, so a talk opens on the right road at once. The newest value is kept on the phone: a talk that opens
 //   before her line has spoken takes that one. A value that comes in a talk is for the next talk; only call is taken at once.
 // - The way out changed (the earbuds came or went, or he chose the loudspeaker by hand while they stay connected): after SETTLE_MS of quiet a new engine
-//   on the right road, MOVES times in WITHIN_MS at most. Both ways call: the native piece goes on by itself; only an engine that stopped for good gets a new one.
+//   on the right road, MOVES times in WITHIN_MS at most. Both ways call: no other road is due, and only an engine that stopped gets a new one (the native piece goes on by itself only
+//   where the ways in and out are still the ones its engine was made for: a used engine may keep the format of the old ones).
 // - A road that does not start, that gives only exact zeros (the native piece says it after 2 s; a muted microphone is no fault) or nothing
 //   at all for START_MS, or more than MOVES moves: call until this talk ends, once, and the report says why. Call does not start either: again
 //   after AGAIN_MS, TRIES times in all (earbuds that change over and another app that lets go late need a moment); then the sound is gone (taken).
@@ -65,7 +66,7 @@ export function makeRoads(o: { native: RoadNative; clock: Clock; now: () => numb
   let on: Road = 'call', run = 0, ears = false, built = false, down: Fell | null = null, busy = false;   // on: the road asked of the native piece; built: whether earbuds were there then
   let live = 0, halted = 0, fails = 0;                  // the newest engine that gave his sound, and that stopped and could not go on; the tries in a row in which none started
   let moves: number[] = [], told = '', settling: (() => void) | undefined, dead: (() => void) | undefined;
-  let off = false, back: (() => void) | undefined;      // off: something else has the sound now; back: the limit for its return, until an engine runs again
+  let off = false, from = 0, back: (() => void) | undefined;      // off: something else has the sound now, and from is the engine that it took it from; back: the limit for its return, until an engine runs again
 
   const asked = () => (used ?? CALL)[ears ? 'earbuds' : 'speaker'];
   const pick = (): Road => (down ? 'call' : asked());
@@ -113,6 +114,7 @@ export function makeRoads(o: { native: RoadNative; clock: Clock; now: () => numb
       else { fails = 0; if (!back) tell({ type: 'taken' }); }   // back: what had the sound may still have it; its limit decides
       return;
     }
+    if (r.facts.run > from) off = false;               // this engine began after that, so nothing else has the sound any more: no word of its return comes then
     tell({ type: 'mic', report: took(r.facts) });
     if (down && on !== 'call') return void step();      // it fell while it moved
     calm();
@@ -164,10 +166,10 @@ export function makeRoads(o: { native: RoadNative; clock: Clock; now: () => numb
       calm();
     },
     // something else has the phone's sound (on), or has given it back. The first time it is told (away); so is the return, once an engine runs
-    away(away: boolean) {
+    away(away: boolean, of = run) {
       if (!used) { if (away) tell({ type: 'taken' }); return; }
       if (away) {
-        off = true; halted = run;
+        off = true; from = of; halted = run;
         quiet();                                        // a microphone that gives nothing now is no dead road
         if (back) return;
         back = clock(AWAY_MS, () => { back = undefined; tell({ type: 'taken' }); });

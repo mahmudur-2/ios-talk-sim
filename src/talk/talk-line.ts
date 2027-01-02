@@ -15,7 +15,8 @@
 // - a dead line (T11 a): 5 s after a start with no line of hers, the core closes the line itself, and it opens again as above.
 // - a line that goes silent in a turn (the network changed, and no close came): after 8 s with no line of hers the core asks a small
 //   question that her server answers at once; no answer in 8 s: the line is dead, as above. While he talks (her listening): 3 s, and the same 8 s for the answer (on a slow way up the question waits behind his own sound). The same question when the app comes back
-//   to the front, where a closed line also opens at once instead of after its wait (wake).
+//   to the front, where a closed line also opens at once instead of after its wait (wake). None of this counts while the line has no wire and is being brought back (steady.ts, `away`): how long that
+//   may take is said there, and a line that is back has its whole time again.
 // - every wait runs on the clock given in the options (a test moves it); the phone's own clock when none is given.
 import { MAX_FRAME, PAUSE_MS, PROTOCOL, parseLine } from './lines.ts';
 import type { Cut, FromHer, Out, Mode, ToHer, Voice, Where, Word } from './lines.ts';
@@ -63,7 +64,7 @@ export type TalkEvent =
   | { type: 'too-big' };                                          // a line over MAX_FRAME was not sent
 
 export type StartOptions = { mode: Mode; timeZone: string; out: Out; ear: string; rate?: number; tap?: boolean; cutIn?: boolean };   // rate: of his sound frames; tap: he ends the turn himself (a typed turn); cutIn: he cut her off, and this is his turn
-export type TalkLineOptions = { address: string; clientId: string; clientSecret: string; connect: Connect; on: (e: TalkEvent) => void; clock?: Clock };
+export type TalkLineOptions = { address: string; clientId: string; clientSecret: string; connect: Connect; on: (e: TalkEvent) => void; clock?: Clock; away?: () => boolean };
 
 // https://<host> -> wss://<host>/companion/voice
 export const lineUrl = (address: string) => `${address.replace(/\/$/, '').replace(/^http/, 'ws')}/companion/voice`;
@@ -89,13 +90,15 @@ export function makeTalkLine(o: TalkLineOptions) {
     ws.send(s);
     return true;
   };
-  const endTurn = () => { live = false; ears = 'over'; head = null; pause?.(); dead?.(); dead = undefined; quiet?.(); quiet = undefined; };
+  let gap = false;                                         // the line had no wire when her time was over
+  const dies = () => { const was = gap; gap = o.away?.() ?? false; if (gap || was) dead = clock(gap ? 1_000 : QUIET_MS, dies); else cut(); };
+  const endTurn = () => { live = gap = false; ears = 'over'; head = null; pause?.(); dead?.(); dead = undefined; quiet?.(); quiet = undefined; };
   // a line of hers came: the line lives; in a turn the silence is counted from here
-  const lives = () => { dead?.(); dead = undefined; count(); };
+  const lives = () => { dead?.(); dead = undefined; gap = false; count(); };
   const count = () => {
     quiet?.(); quiet = live && answers ? clock(ears === 'on' ? HIS_QUIET_MS : QUIET_MS, () => { quiet = undefined; ask(); }) : undefined;
   };
-  const ask = () => { if (!dead && put(ALIVE)) dead = clock(QUIET_MS, cut); };   // the answer gets the full 8 s, also while he talks: his sound goes out first, and on a weak line the question waits behind it
+  const ask = () => { if (!dead && put(ALIVE)) dead = clock(QUIET_MS, dies); };   // the answer gets the full 8 s, also while he talks: his sound goes out first, and on a weak line the question waits behind it
   const tell = (id: number) => {
     if (id < 1 || stopped || told.has(id) || (id === last && live) || [...unplayed].some((k) => k.startsWith(`${id}/`))) return;
     if (put({ type: 'played', id })) told.add(id);
@@ -159,7 +162,7 @@ export function makeTalkLine(o: TalkLineOptions) {
     start(s: StartOptions) {
       if (live || !put({ type: 'start', mode: s.mode, timeZone: s.timeZone, out: s.out, rate: s.rate, tap: s.tap, ...(s.cutIn ? { voice: true, live: true } : {}) })) return false;
       turn++; live = true; final = false; stopped = false; ears = 'wait'; ear = s.ear; said = ''; partial = ''; head = null; forget();
-      dead?.(); dead = clock(DEAD_MS, cut);
+      dead?.(); dead = clock(DEAD_MS, dies);
       return true;
     },
     // 20 ms of his sound: one binary frame, only while she listens in his turn (T2); false: not sent

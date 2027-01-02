@@ -1,0 +1,87 @@
+# F14: the plus in his writing line, for what he gives her (Jan 2). Apple's own pickers stand outside of the app, and the tool may not reach them, so the walk ends in front of them: the plus
+# stands only once her side names it, its menu says what she takes, and the private sign turns. The camera it touches all the same: a simulator has none, so the phone's own part of the app
+# answers, and her note says so. That a picture reaches her is held by tests with this stub (src/jobs/give.test.ts) and by a check on the Mac (modules/media/test); the pickers show only on an iPhone.
+# Made-up values only, given by the workflow with -e (STUB, STUB_ID, STUB_SECRET).
+# gives.plus is the plus, give-photo, give-camera, give-file and give-private its four lines; note is her note.
+appId: com.example.appspike
+---
+# before each flow: /reset, and a new start of the app (data and Keychain kept)
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/reset"
+- assertTrue:
+    condition: "${output.status == 200}"
+    label: "before F14: /reset answered 200"
+- launchApp:
+    stopApp: true
+    clearState: false
+    clearKeychain: false
+
+# a. She names nothing: his writing line has no plus.
+- tapOn:
+    id: "light"
+    waitToSettleTimeoutMs: 500
+- assertVisible:
+    id: "light"
+    text: "She listens"
+- tapOn:
+    id: "bar-pen"
+    waitToSettleTimeoutMs: 500
+- assertVisible:
+    id: "composer.field"
+- assertNotVisible:
+    id: "gives.plus"
+
+# b. She names it, on the line that is open: the plus comes. Its menu, with the private sign off; a touch turns it on.
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/hello?list=talk,toss"
+- assertTrue:
+    condition: "${output.status == 200 && output.j.lines == 1}"
+    label: "F14 b: /hello reached the open line"
+- extendedWaitUntil:
+    visible:
+      id: "gives.plus"
+    timeout: 5000
+- tapOn:
+    id: "gives.plus"
+    waitToSettleTimeoutMs: 500
+- assertVisible:
+    id: "give-photo"
+- assertVisible:
+    id: "give-file"
+- assertVisible:
+    id: "give-private"
+    text: "Off"
+- tapOn:
+    id: "give-private"
+    waitToSettleTimeoutMs: 500
+- assertVisible:
+    id: "give-private"
+    text: "On"
+- takeScreenshot: gives
+
+# c. The camera: this phone has none. The menu is gone, her note says it, and nothing went to her.
+- tapOn:
+    id: "give-camera"
+    waitToSettleTimeoutMs: 500
+- extendedWaitUntil:
+    visible:
+      id: "note"
+      text: 'The camera is off for me\. Turn it on in the iPhone’s Settings\.'
+    timeout: 5000
+- assertNotVisible:
+    id: "give-camera"
+- takeScreenshot: no-camera
+- runScript:
+    file: stub.js
+    env:
+      STUB: ${STUB}
+      ROUTE: "/counts"
+- assertTrue:
+    condition: "${output.status == 200 && !output.j.tosses}"
+    label: "F14 c: nothing was given"

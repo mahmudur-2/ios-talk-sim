@@ -8,5 +8,5 @@ export const twoOf = (says: string): [string, string] => { const at = says.searc
 export const saying = (says: string, n: number, words: string) => { let k = 0; return says.replace(/\[[^\]]*\]/g, (old) => (k++ === n ? `[${words}]` : old)); };
 // which handle can say these words (-1: none)
 export const handleFor = (line: Line, words: string) => line.choices?.findIndex((c) => c.includes(words)) ?? -1;
-// a handle with two states: the other one
-export const other = (line: Line, says: string, n: number) => { const c = line.choices?.[n]; return c?.length === 2 ? c[c[0] === handlesOf(says)[n] ? 1 : 0] : null; };
+// a handle with two states: the other one, where it can be taken now
+export const other = (line: Line, says: string, n: number) => { const c = line.choices?.[n], two = c?.length === 2 ? c[c[0] === handlesOf(says)[n] ? 1 : 0] : null; return line.off?.some(([w]) => w === two) ? null : two; };

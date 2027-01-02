@@ -24,17 +24,17 @@ export function Ask({ on, foot, onHigh }: { on: boolean; foot: number; onHigh: (
   return (
     <Animated.View testID="ask" pointerEvents={on ? 'auto' : 'none'} accessibilityElementsHidden={!on} importantForAccessibility={on ? 'auto' : 'no-hide-descendants'} onLayout={(e) => onHigh(e.nativeEvent.layout.height)}
       style={[styles.card, { bottom: foot, borderRadius: Math.min(l.shape.sheet, bar.radius), backgroundColor: l.ground, borderColor: edge, opacity: on ? 1 : 0, transform: [{ translateY: on || l.still ? 0 : page.gap }], transitionProperty: ['opacity', 'transform'], transitionDuration: [page.comesMs, page.comesMs] } as ViewStyle, l.d.shadow[l.mode] ? ({ boxShadow: l.d.shadow[l.mode] } as ViewStyle) : null]}>
-      <Animated.View key={ask.id} style={rise(l.still ? 0 : page.gap, page.comesMs)}>
+      <Animated.View key={`${ask.id} ${ask.action} ${ask.target}`} style={rise(l.still ? 0 : page.gap, page.comesMs)}>
         <T testID="ask.action" as="inside">{ask.action}</T>
         <View style={{ marginTop: asks.gap, height: high ? Math.min(high, asks.most) : undefined, maxHeight: asks.most }}>
           <Scroll ground={l.ground}><View onLayout={(e) => setHigh(Math.ceil(e.nativeEvent.layout.height))}><T testID="ask.target" as="body">{ask.target}</T></View></Scroll>
         </View>
         {stands === 'away' ? <T testID="ask.says" as="quiet" style={{ marginTop: asks.gap }}>{ASK.away}</T> : null}
         <View style={{ marginTop: asks.slide, minHeight: asks.room }}>
-          {waits || done ? <Slide testID="ask.slide" words={ASK.slide} done={done} onEnd={() => her.answers(true)} /> : <T testID="ask.says" as="body" colour="sub">{ASK.why[stands]}</T>}
+          {waits || done ? <Slide testID="ask.slide" words={ASK.slide} done={done} fails={stands === 'away' ? ask : null} onEnd={() => her.answers(true, ask)} /> : <T testID="ask.says" as="body" colour="sub">{ASK.why[stands]}</T>}
         </View>
         <View pointerEvents={done ? 'none' : 'auto'} style={{ alignItems: 'center', opacity: done ? 0 : 1 }}>
-          <Press testID="ask.no" label={waits ? ASK.no : WORDS.close} onPress={() => her.answers(false)} style={styles.no}><T as="button" colour="sub">{waits ? ASK.no : WORDS.close}</T></Press>
+          <Press testID="ask.no" label={waits ? ASK.no : WORDS.close} onPress={() => her.answers(false, ask)} style={styles.no}><T as="button" colour="sub">{waits ? ASK.no : WORDS.close}</T></Press>
         </View>
       </Animated.View>
     </Animated.View>

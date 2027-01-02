@@ -7,7 +7,7 @@ import type { ViewStyle } from 'react-native';
 import { StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { HANDS } from '../../look/letters.ts';
-import { page, talked } from '../../look/measures.ts';
+import { gives, page, talked } from '../../look/measures.ts';
 import { HOME } from '../../look/words.ts';
 import { useGlass, useHer } from '../here.ts';
 import { T, useLook } from '../look.tsx';
@@ -18,6 +18,7 @@ import { begins, says, shown } from './exchange.ts';
 import type { Answer } from './exchange.ts';
 import { Says, useGrown } from './Says.tsx';
 import { leads } from './says.ts';
+import { Tile } from './Tile.tsx';
 
 const SMALLER = HANDS.older.size / HANDS.says.size;
 
@@ -56,6 +57,7 @@ export function Exchange() {
         <Animated.View key={his} pointerEvents={(long && !hers) || (leave && !home) ? 'box-none' : 'none'} style={[styles.line, spot(hisTop), { opacity: hers ? 0 : 1, transitionProperty: 'opacity', transitionDuration: talked.fadesMs }]}>
           <Animated.View onLayout={(e) => setHisHigh(e.nativeEvent.layout.height)} style={rise(still ? 0 : page.wordRise, page.wordMs)}>
             {long ? <View style={{ width: page.more, height: size.height - size.above - hisTop }}><Scroll ground={l.at(hisTop / size.height)}><T testID="his" as="his" style={styles.middle}>{his}</T></Scroll></View> : <Words testID="his" as="his" text={his} free max={page.more} still />}
+            {now.gave.length && !long ? <View testID="gave" style={styles.gave}>{now.gave.map((g) => <Tile key={g.id} name={g.name} looks={g.looks} shut={g.private} />)}</View> : null}
           </Animated.View>
           {!inHis || !note ? null : <Quiet text={note} onHandle={leave} testID={now.note ? 'note' : undefined} />}
         </Animated.View>
@@ -83,4 +85,4 @@ function Moves({ y, old, shows, children }: { y: number; old: boolean; shows: nu
   const moves = useAnimatedStyle(() => ({ opacity: show.value, transform: [{ translateY: top.value }, { scale: size.value }] }));
   return <Animated.View pointerEvents={old ? 'none' : 'box-none'} style={[styles.line, styles.top, moves]}>{children}</Animated.View>;
 }
-const styles = StyleSheet.create({ line: { position: 'absolute', left: 0, right: 0, alignItems: 'center' }, top: { top: 0, transformOrigin: 'top' }, middle: { textAlign: 'center' } });
+const styles = StyleSheet.create({ line: { position: 'absolute', left: 0, right: 0, alignItems: 'center' }, top: { top: 0, transformOrigin: 'top' }, middle: { textAlign: 'center' }, gave: { flexDirection: 'row', justifyContent: 'center', gap: gives.tileGap, marginTop: page.gap } });

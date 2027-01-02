@@ -819,6 +819,20 @@ test('T11 the wire of her line breaks for a moment (Wi-Fi to the cell): nothing 
   assert.equal(r.starts(), 2, 'and the talk goes on');
 });
 
+test('T11 no way through for 18 seconds, in her answer and while he talks: nobody takes the line for dead, and the talk goes on where it was', async () => {
+  for (const his of [false, true]) {
+    let t = 0;
+    const r = rig({ now: () => t }), go = (ms: number, each = () => {}) => { for (let i = 0; i < ms; i += 50) { t += 50; each(); r.tick(50); } }, steady = (o: object) => r.her({ type: 'steady', ...o });
+    steady({ keep: 20_000 }); r.her({ type: 'hello', abilities: ['talk', 'history'] });
+    await begin(r);
+    if (!his) answer(r, S1);
+    r.drop(); go(18_000, () => { if (!r.last().closed) r.drop(); });
+    while (r.last().closed) go(50);
+    r.up(); steady({ back: 99 }); go(1_500);
+    assert.deepEqual([r.starts(), r.last().closed, r.view().state], [1, false, his ? 'listening' : 'speaking'], his ? 'while he talks' : 'in her answer');
+  }
+});
+
 test('T11 c the patience: 30 s in a row with no line closes the talk with N11; 30 s of busy leaves N2 standing; she listens in time: the talk goes on', async () => {
   const r = rig();
   await begin(r);

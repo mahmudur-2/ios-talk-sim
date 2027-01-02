@@ -63,7 +63,8 @@ function phone(o: { ears?: boolean; roads?: Roads; moveMs?: number } = {}) {
     stops: () => { runs = false; lose(); },                               // Apple stops the engine for a change of the way
     goes: (e: { ears?: boolean } = {}) => { ears = e.ears ?? ears; runs = true; on.way?.({ ...facts(), stopped: false }); },   // and it runs on, maybe with another way out
     dies: (e: { ears?: boolean } = {}) => { ears = e.ears ?? ears; runs = false; lose(); on.way?.({ ...facts(), stopped: true }); },
-    away: (is: boolean) => { if (is) { runs = false; lose(); } on.away?.({ on: is }); },
+    unheard: () => { const lost = queue; queue = []; return () => lost.forEach(({ turn, id, seq }) => on.dropped?.({ turn, id, seq, why: 'the way changed', moved: true })); },   // the same, and it runs on at once; the word of it comes later
+    away: (is: boolean, of?: number) => { if (is) { runs = false; lose(); } on.away?.({ on: is, run: of }); },
     late: (e: 'ended' | 'dropped', p: Piece) => (e === 'ended' ? on.ended?.({ turn: p.turn, id: p.id, seq: p.seq }) : on.dropped?.({ turn: p.turn, id: p.id, seq: p.seq, why: 'late', moved: true })),
     ended: () => events.flatMap((e) => (e.type === 'ended' ? [e.seq] : [])),
     async begin() { sound.roads?.(o.roads ?? { earbuds: 'plain', speaker: 'call' }); assert.ok((await sound.open(true)).ok); pieces.slice(0, 12).forEach((p) => sound.play(p)); } };
@@ -157,6 +158,29 @@ test('a call rings in the middle of her answer, and he lets it ring: she goes on
   await taken.begin(); await taken.pass(500);
   taken.away(true); await taken.pass(AWAY_MS + 100);
   assert.equal(taken.events.filter((e) => e.type === 'taken').length, 1);
+});
+
+test('something else takes the sound in the moment in which a new engine is asked for. That engine runs: she goes on, no word of a return comes any more. It ran before that: she waits for the word', async () => {
+  const p = phone({ ears: true });
+  await p.begin(); pieces.slice(12).forEach((x) => p.sound.play(x)); await p.pass(1_500);
+  p.dies({ ears: false }); await p.pass(SETTLE_MS + 40); p.away(true); await p.pass(9_000);
+  assert.equal(whole(p).length, 1);
+  assert.deepEqual(p.events.flatMap((e) => (e.type === 'away' ? [e.on] : e.type === 'taken' ? ['taken'] : [])), [true, false]);
+  const q = phone({ ears: true });
+  await q.begin(); pieces.slice(12).forEach((x) => q.sound.play(x)); await q.pass(1_500);
+  q.dies({ ears: false }); await q.pass(SETTLE_MS + 40); q.away(true, 2); await q.pass(3_000);
+  assert.deepEqual(q.events.flatMap((e) => (e.type === 'away' ? [e.on] : [])), [true]);
+  q.away(false); await q.pass(9_000);
+  assert.equal(whole(q).length, 1);
+});
+
+test('a piece of hers that is given in the moment in which the phone stops and starts again does not sound before those that come first', async () => {
+  const p = phone({ roads: { earbuds: 'call', speaker: 'call' } });
+  await p.begin(); await p.pass(1_500);
+  const word = p.unheard(); p.sound.play(pieces[12]!); word(); p.goes(); pieces.slice(13).forEach((x) => p.sound.play(x));
+  await p.pass(8_000);
+  const [b, ...more] = whole(p);
+  assert.ok(b && !more.length && near(b), JSON.stringify([b, more]));
 });
 
 test('he stops her while the sound moves: nothing of the old answer comes back, and what she says next begins at its start', async () => {

@@ -18,6 +18,10 @@ export type Native = {
   addListener<K extends keyof NativeEvents>(name: K, listener: NativeEvents[K]): { remove(): void };
 };
 
+// whether iOS lets this build ring at all: not without the native part, and not without the right in the profile it is signed with
+export type NativeRight = { mayRing(): boolean };
+export const mayRing = (native: Partial<NativeRight> | null | undefined): boolean => { try { return native?.mayRing?.() === true; } catch { return false; } };
+
 export function makePhonePush(native: Native | null | undefined): PushPort {
   if (!native) {
     return {

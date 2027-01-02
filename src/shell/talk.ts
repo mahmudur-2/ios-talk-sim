@@ -521,13 +521,13 @@ export function makeTalk(o: {
     o.onNeed?.(e);
   }
 
-  let gap: (() => void) | undefined;
+  let gap: (() => void) | undefined, noWire = false;
   const wired = (away: boolean) => {
-    gap?.(); gap = undefined;
+    noWire = away; gap?.(); gap = undefined;
     const look = () => { gap = clock(GAP_MS, () => { if (talk === 'on' && !playing.length && !gone) { note = N7; settle(); } else look(); }); };
     if (away) look(); else if (note === N7) { note = gone ? N13 : failed; settle(); }
   };
-  const line = makeTalkLine({ ...o.door, connect: steady(o.connect, { clock, now, tells: wired }), clock, on: (e) => {
+  const line = makeTalkLine({ ...o.door, connect: steady(o.connect, { clock, now, tells: wired }), away: () => noWire, clock, on: (e) => {
     if (e.type === 'hello' || e.type === 'ask' || e.type === 'record' || e.type === 'late' || e.type === 'history' || e.type === 'wipe' || e.type === 'job') {
       handleNeed(e);
       if (e.type === 'wipe') settle();

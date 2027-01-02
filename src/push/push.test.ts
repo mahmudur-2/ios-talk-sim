@@ -13,6 +13,8 @@ import type { Door } from '../shell/shell.ts';
 import { makeStub } from '../talk/door-stub.ts';
 import type { NeedCounts } from '../talk/door-stub.ts';
 import type { PushEnableResult, PushEvent, PushNotice, PushPort } from './port.ts';
+import { FIRST_WAIT_MS } from '../talk/talk-line.ts';
+import type { Clock } from '../talk/talk-line.ts';
 import { makePush } from './push.ts';
 import type { PushFetch, PushStore, PushStoreState, PushView } from './push.ts';
 
@@ -41,12 +43,15 @@ function fakePort(o: { enable?: PushEnableResult; token?: string | null; opened?
 }
 
 type HttpCall = { url: string; method: 'POST' | 'DELETE'; headers: Record<string, string>; body: string };
-function fakeFetch(reply: (c: HttpCall) => Promise<{ ok: boolean; status: number }> = async () => ({ ok: true, status: 200 })) {
+// her own answers carry `ok`, as a word of hers; a test that says nothing of it means such an answer
+type Reply = { ok: boolean; status: number; json?: () => Promise<unknown> };
+function fakeFetch(reply: (c: HttpCall) => Promise<Reply> = async () => ({ ok: true, status: 200 })) {
   const calls: HttpCall[] = [];
   const fn: PushFetch = async (url, init) => {
     const c: HttpCall = { url, method: init.method, headers: init.headers, body: init.body };
     calls.push(c);
-    return reply(c);
+    const r = await reply(c);
+    return { json: async () => ({ ok: r.ok }), ...r };
   };
   return { fn, calls };
 }
@@ -182,6 +187,41 @@ test('against the real door stub (with needs): POST registers token and turning 
   await ctrl.setEnabled(false);
   assert.equal(views.at(-1)?.status, 'off');
   assert.deepEqual((await counts()).pushTokens, []);
+  ctrl.close();
+});
+
+// before: any answer from 200 to 299 was a yes. Behind her gate a wrong key gets a login page with status 200: the app took it for her word, rang no more, and never asked again
+const page: Reply = { ok: true, status: 200, json: async () => JSON.parse('<!doctype html><title>Sign in</title>') };
+test('only her own word is a yes: a login page with status 200 registers nothing, and the same token goes out again', async () => {
+  let gate = true, kept: PushStoreState | null = null;
+  const store: PushStore = { read: async () => kept, write: async (v) => { kept = structuredClone(v); } };
+  const p = fakePort({ token: TOK1 }), http = fakeFetch(async () => (gate ? page : { ok: true, status: 200 })), views: PushView[] = [];
+  const ctrl = makePush({ door: DOOR, port: p.port, store, fetch: http.fn, show: (v) => views.push(v) });
+  await ctrl.setEnabled(true);
+  await flush();
+  assert.equal(views.at(-1)?.status, 'error');
+  assert.ok(!views.some((v) => v.status === 'on'));
+  assert.deepEqual(kept, { active: null, pendingDeletes: [] }, 'nothing is kept as registered');
+  gate = false;
+  p.emit({ type: 'token', token: TOK1 });
+  await flush();
+  assert.deepEqual([http.calls.length, views.at(-1)?.status], [2, 'on']);
+  ctrl.close();
+});
+test('and for taking it back: a login page leaves the DELETE waiting, until she has said so herself', async () => {
+  let gate = false, kept: PushStoreState | null = null;
+  const waits: { ms: number; f: () => void }[] = [], clock: Clock = (ms, f) => { const w = { ms, f }; waits.push(w); return () => { waits.splice(waits.indexOf(w), 1); }; };
+  const store: PushStore = { read: async () => kept, write: async (v) => { kept = structuredClone(v); } };
+  const p = fakePort({ token: TOK1 }), http = fakeFetch(async () => (gate ? page : { ok: true, status: 200 }));
+  const ctrl = makePush({ door: DOOR, port: p.port, store, clock, fetch: http.fn, show: () => {} });
+  await ctrl.setEnabled(true);
+  gate = true;
+  await ctrl.setEnabled(false);
+  assert.deepEqual([(kept as PushStoreState | null)?.pendingDeletes.map((x) => x.token), waits.map((w) => w.ms)], [[TOK1], [FIRST_WAIT_MS]]);
+  gate = false;
+  waits.splice(0).forEach((w) => w.f());
+  await flush(); await flush();
+  assert.deepEqual([http.calls.map((c) => c.method), (kept as PushStoreState | null)?.pendingDeletes], [['POST', 'DELETE', 'DELETE'], []]);
   ctrl.close();
 });
 

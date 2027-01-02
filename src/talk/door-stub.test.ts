@@ -13,8 +13,8 @@ import { FRAME_BYTES, H1, S1, makeStub } from './door-stub.ts';
 import type { TurnCount } from './door-stub.ts';
 
 const ID = 'made-up-id.access', SECRET = 'made-up-secret', ZONE = 'Europe/Lisbon';
-type Counts = { lines: number; refused: number; unanswered: number; busy: number; turns: TurnCount[] };
-type Got = { type?: string; state?: string; id?: number; text?: string; code?: string; made?: number; sent?: number; binary?: number };
+type Counts = { lines: number; refused: number; unanswered: number; busy: number; turns: TurnCount[]; brain?: unknown[] };
+type Got = { type?: string; state?: string; id?: number; text?: string; code?: string; made?: number; sent?: number; binary?: number; abilities?: string[] };
 type RawSocket = { binaryType: string; send(d: string | Uint8Array): void; close(): void; addEventListener(type: 'open' | 'close' | 'message', f: (e: { data?: unknown; code?: number }) => void): void };
 const RAW = WebSocket as unknown as new (url: string, init: { protocols: string[]; headers: Record<string, string> }) => RawSocket;
 const FRAME = Buffer.alloc(FRAME_BYTES, 0x22);
@@ -34,6 +34,7 @@ async function stubOn(t: TestContext, waitMs?: number) {
   t.after(async () => { raws.forEach((s) => s.close()); await stub.close(); });
   const get = async (p: string) => { const r = await fetch(`http://127.0.0.1:${port}${p}`); return { status: r.status, json: await r.json() }; };
   const counts = async () => (await get('/counts')).json as Counts;
+  const brain = async (method: 'GET' | 'POST', body?: object, headers: Record<string, string> = { 'CF-Access-Client-Id': ID, 'CF-Access-Client-Secret': SECRET }) => { const r = await fetch(`http://127.0.0.1:${port}/companion/brain`, { method, headers, body: body && JSON.stringify(body) }); return { status: r.status, json: await r.json() }; };
   async function phone() {
     const got: Got[] = [], s = new RAW(`ws://127.0.0.1:${port}/companion/voice`, { protocols: [PROTOCOL], headers: { 'CF-Access-Client-Id': ID, 'CF-Access-Client-Secret': SECRET } });
     s.binaryType = 'arraybuffer';
@@ -47,7 +48,7 @@ async function stubOn(t: TestContext, waitMs?: number) {
       start: () => { const from = got.length; send({ type: 'start', mode: 'here', timeZone: ZONE, out: 'earbuds', rate: 16_000 }); return from; },
       frames: (n: number, f: Uint8Array = FRAME) => { for (let i = 0; i < n; i++) s.send(f); } };
   }
-  return { lines, get, counts, phone };
+  return { lines, get, counts, phone, brain };
 }
 
 test('the sound road and /counts: her cue on the first turn of a line only; end after frames: H1; frames, wrongSize, late, badPlayed; /go and its 409', async (t) => {
@@ -276,6 +277,23 @@ test('/wait: 200 when the count has reached n, 408 after its limit; 409 for an a
   assert.deepEqual(await waiting, { status: 200, json: { frames: 50 } });
   assert.deepEqual(await get('/wait?played=1'), { status: 408, json: { error: 'played is 0, not 1' } });
   assert.deepEqual(await get('/wait?frames=1&turn=2'), { status: 408, json: { error: 'frames is 0, not 1' } }, 'a turn that has not come counts 0');
+});
+
+test('/companion/brain: who thinks for her, by the token headers alone; his choice of one word or both, for his day or kept; 400 for a word that stands nowhere, 409 for the one that sleeps. /brain names it on every line, and /counts has what he chose', async (t) => {
+  const { get, counts, phone, brain } = await stubOn(t), stands = async () => { const { now, pick } = (await brain('GET')).json; return [now.brain, now.effort, pick && pick.until === null]; };
+  for (const method of ['GET', 'POST'] as const) assert.equal((await brain(method, method === 'POST' ? { brain: 'sonnet' } : undefined, {})).status, 403);
+  assert.deepEqual(await stands(), ['opus', 'low', null]);
+  const all: [body: object, status: number, is: unknown[]][] = [[{ brain: 'sonnet' }, 200, ['sonnet', 'low', false]], [{ effort: 'max' }, 200, ['sonnet', 'max', false]], [{ brain: 'haiku', effort: 'low', keep: true }, 200, ['haiku', 'low', true]], [{ brain: 'gone' }, 400, ['haiku', 'low', true]],
+    [{ brain: 'sonnet', effort: 'gone' }, 400, ['haiku', 'low', true]], [{}, 400, ['haiku', 'low', true]], [{ brain: 'own' }, 409, ['haiku', 'low', true]], [{ usual: true }, 200, ['opus', 'low', null]]];
+  for (const [body, status, is] of all) { const r = await brain('POST', body); assert.deepEqual([r.status, await stands()], [status, is], JSON.stringify(body)); if (status === 200) assert.deepEqual(r.json, (await brain('GET')).json, 'it answers as the question does'); }
+  assert.deepEqual((await counts()).brain, all.map(([body]) => body));
+  const a = await phone();
+  assert.equal((await get('/brain')).status, 409);
+  assert.deepEqual(await get('/brain?on=1'), { status: 200, json: { brain: true } });
+  const b = await phone();
+  for (const p of [a, b]) assert.deepEqual(p.got[await p.next((l) => l.type === 'hello')], { type: 'hello', abilities: ['talk', 'brain'] });
+  await get('/reset');
+  assert.deepEqual([(await counts()).brain, (await phone()).got], [undefined, []]);
 });
 
 test('/reset: the counts and the switches back to zero; every line closed', async (t) => {

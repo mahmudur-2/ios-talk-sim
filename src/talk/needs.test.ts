@@ -207,7 +207,7 @@ test('15 job results: /job emits job line for an accepted toss, adds to history,
   assert.equal(hist.lines.at(-1)?.text, 'All done');
 });
 
-test('without needs the stub is as before: no list on a line, no needs in /counts, no new routes but the way back and her ask', async (t) => {
+test('without needs the stub is as before: no list on a line, no needs in /counts, no new routes but the way back, her ask, and what he gives her', async (t) => {
   const { get, toss, push, wayBack, phone } = await stubOn(t, false);
   const p = await phone();
   await sleep(100);
@@ -221,7 +221,16 @@ test('without needs the stub is as before: no list on a line, no needs in /count
   p.send({ type: 'yes', id: ask.id, action: 'x', target: 'y', how: 'slide' });
   await sleep(50);
   assert.deepEqual([ask.type, (await get('/counts')).json.asks], ['ask', { yes: [{ id: ask.id, held: true }], noes: 0 }]);
-  assert.equal((await toss({ key: 'k', kind: 'text', from: '', words: '', body: 'x' })).status, 404);
+  // before: 404 too, while only a plan named it. Her server takes what he gives her since Jan 2, and no job comes of it
+  const first = await toss({ key: 'k', kind: 'file', name: 'list.txt', mime: 'text/plain', words: 'look', private: true, body: 'bWFkZSB1cA==' });
+  assert.deepEqual([first.status, (first.json as { ok?: boolean }).ok, await toss({ key: 'k', kind: 'file', body: 'bWFkZSB1cA==' })], [200, true, first], 'the same key again is the same thing');
+  const { json } = await get('/counts');
+  assert.deepEqual([json.tosses, json.needs], [[{ id: (first.json as { id: string }).id, kind: 'file', from: '', words: 'look', name: 'list.txt', mime: 'text/plain', private: true, bytes: 12 }], undefined]);
+  // her list of what she can do, when a flow says so: to the open line at once, and first on the next one
+  assert.deepEqual(await get('/hello?list=talk,toss'), { status: 200, json: { abilities: ['talk', 'toss'], lines: 1 } });
+  await sleep(50);
+  const next = await phone(); await sleep(50);
+  assert.deepEqual([p.got.at(-1), next.got], [{ type: 'hello', abilities: ['talk', 'toss'] }, [{ type: 'hello', abilities: ['talk', 'toss'] }]]);
   assert.equal((await push('POST', { platform: 'ios', token: 'a1b2c3d4'.repeat(8) })).status, 404);
   // before: 404 here too, while only a plan named it. Her server has the way back now, so the stub has it always (flow F9)
   assert.equal((await wayBack()).status, 200);

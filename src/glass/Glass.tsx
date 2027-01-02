@@ -100,7 +100,7 @@ function Screen({ her, phone, at: first = 'home', over: lies = null, writing: wr
   const cornerX = width - page.side - light.seat / 2, cornerY = top + page.first + 17;
   const whole = Math.max(light.least, Math.min(1, height / page.short, room / light.stage)), under = Math.round(upper + light.stage * whole), stageY = Math.round(upper + (light.stage * whole) / 2), seatY = height - pill - bar.height / 2, small = light.seat / BODIES[d.body].seat;
   const spot = lent ? 'lent' : over === 'names' ? 'names' : over !== null || ((writing || asking) && at === 'home') ? 'small' : 'home', rides = carried(over, now.open), sits = (at !== 'home' && over === null) || rides;
-  const ends = now.open && names && !writing && !rides, endsHigh = ends ? bar.end.size + bar.end.over : 0;                     // the four names are back while she listens: her End stands over them, and the words make room
+  const ends = now.open && (names || writing) && !rides, endsHigh = ends ? bar.end.size + bar.end.over : 0;                     // the four names, or his line, stand in the bar while a talk goes on: her End stands over them, and the words make room
   const [down, size] = height < page.short ? light.names.short : [light.names.down, light.names.size];
   const spotY = lent ? lent.y : spot === 'names' ? stageY + down : spot === 'small' ? light.smallAt : stageY, spotX = lent ? lent.x - width / 2 : 0, dots = lent !== null && 'dot' in lent;
   const spotScale = lent ? ('dot' in lent ? lent.dot / BODIES[d.body].seat : lent.stage / light.stage) : spot === 'names' ? size : spot === 'small' ? light.small : whole;

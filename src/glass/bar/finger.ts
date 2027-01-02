@@ -19,7 +19,7 @@ export function makeFinger() {
     begins: () => { dragged = false; },
     drags: () => { dragged = true; },
     on: ({ does, holds, onPressIn, onPressOut }: Acts) => ({
-      onPressIn: (e?: Finger) => { held = false; came = placeOf(e); onPressIn?.(); },
+      onPressIn: (e?: Finger) => { dragged = held = false; came = placeOf(e); onPressIn?.(); },   // also where no drag can begin: one that began just before a talk opened left every sign of that talk dead, End too
       onPressOut: (e?: Finger) => { leaves(e, holds); onPressOut?.(); },
       onPress: (e?: Finger) => { leaves(e, holds); if (!dragged && !held) does(); },
       onLongPress: holds ? () => { if (!dragged) { held = true; holds(); } } : undefined,

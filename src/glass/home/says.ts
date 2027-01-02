@@ -1,6 +1,6 @@
 // What Home says, from what is true of her now. Pure, so a test can ask it. The words come from the lists or from her; none is made here.
 import type { Says } from '../../contract/things.ts';
-import { ABOUT, HOME, NOTES } from '../../look/words.ts';
+import { ABOUT, GIVES, HOME, NOTES } from '../../look/words.ts';
 import { handlesOf } from '../handles.ts';
 import type { Now } from '../her.ts';
 
@@ -8,7 +8,7 @@ import type { Now } from '../her.ts';
 export const homeIs = (n: Pick<Now, 'door' | 'home'>) => (n.door === 'none' ? ABOUT.lost : n.door === 'unread' ? ABOUT.notRead : n.home === 'open' ? ABOUT.answers : ABOUT.silent);
 
 // Where the words lead that he can touch in a note: to the iPhone's Settings, or to the page where he gives her address and her key
-export const leads = (note: string): { phone?: true; door?: true } => (note === NOTES.N9 ? { phone: true } : note === NOTES.N17 || note === NOTES.N18 ? { door: true } : {});
+export const leads = (note: string): { phone?: true; door?: true } => (note === NOTES.N9 || note === GIVES.not.camera ? { phone: true } : note === NOTES.N17 || note === NOTES.N18 ? { door: true } : {});
 
 // quiet: written in `sub`; free: her own words, in which a bracket is a bracket; its handle leads to her door, or to the iPhone's Settings
 export type HomeSays = Says & { quiet?: true; free?: true; door?: true; phone?: true };

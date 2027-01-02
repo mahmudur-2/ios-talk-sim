@@ -18,6 +18,8 @@ export type Line = {
   from?: string;                                         // the words of his it came from, shown at a touch
   goes?: string;                                         // the small word at its right that takes it away: 'Undo', 'Not anymore'
   quiet?: true;                                          // it says less than the others, and stands in their shade
+  off?: readonly (readonly [words: string, why: string])[];   // choices that cannot be taken now, each with why, in a word or two ('': she does not say)
+  waits?: boolean;                                       // it changes only once she says so: after his touch (true) it is dimmed and its old words stand, until she sends it anew. Not given: his words stand at once
 };
 
 // ---- a thing she holds, or has done

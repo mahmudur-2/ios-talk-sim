@@ -149,7 +149,7 @@ test('the points in her light: one for each string, the weightiest first; what r
 // A browser moves any view that names a transition; an iPhone moves only Reanimated's own. So a style that moves stands on an Animated part, or
 // on the phone it would jump
 test('what moves by a transition or an animation is an Animated part everywhere in the glass', () => {
-  const MOVES = /\b(?:transitionProperty|animationName)\b|\b(?:appear|vanish|rise|word|turns|comes|leaves)\(/, plain: string[] = [];
+  const MOVES = /\b(?:transitionProperty|animationName)\b|\b(?:appear|vanish|rise|word|turns|spins|comes|leaves)\(/, plain: string[] = [];
   let seen = 0;
   for (const name of fs.readdirSync('src/glass', { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.tsx'))) {
     const file = ts.createSourceFile(name, fs.readFileSync(path.join('src/glass', name), 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX), named = new Set<string>();

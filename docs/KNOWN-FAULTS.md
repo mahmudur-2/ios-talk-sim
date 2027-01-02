@@ -20,6 +20,8 @@ What only a real iPhone can show:
 - Her voice as the phone's sound moves: earbuds out of the ear in the middle of her answer, the loudspeaker, a call that rings. The order of Apple's notices is played in the tests by a made-up phone (goes-on.test.ts), and the Swift is compiled for a real one.
 - A talk from Wi-Fi to the cell. The tests tear a real line in the middle of her answer and of his words (her side, steady-voice.test.mjs); no check has done it with a phone in a car.
 - The pull in the middle of a sheet. In a browser the page follows the finger itself; on an iPhone the list goes past its top by the phone's own scrolling. F10 tries it on the cloud's simulator and does not count.
+- What stands behind the plus: Apple's own pickers for a photo and a file, and the camera, which the cloud's simulator does not have. What becomes of a picture (upright, small, and without the place where it was taken) is checked on a Mac. Nobody has seen yet whether the keyboard comes back after a picker, and what the camera does to a talk that is open.
+- The ring: the iPhone's own question, a notice on the locked phone, and whether the profile of a build holds the right to it. The simulator's build has no profile, so nothing of it runs there (`src/push/rings.ts`).
 
 What only her real server can show (the checks speak with a stand-in):
 

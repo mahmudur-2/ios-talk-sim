@@ -1,8 +1,8 @@
 // The native piece of APNs push notifications for src/push/phone.ts.
 // - PhonePushSubscriber hooks into ExpoAppDelegate (ExpoModulesCore) for APNs device token registration and
 //   UNUserNotificationCenterDelegate for foreground presentation and cold-launch/background notification taps.
-// - PhonePushModule exposes enable(), disable(), currentToken(), takeOpened() and events ("token", "error", "notice").
-// - Nothing prompts the user or contacts APNs until JavaScript explicitly calls enable() (behind the OFF push setting).
+// - PhonePushModule exposes mayRing(), enable(), disable(), currentToken(), takeOpened() and events ("token", "error", "notice").
+// - Nothing prompts the user or contacts APNs until JavaScript explicitly calls enable() (src/push/rings.ts: her server can ring, and this build may).
 // - Nothing is sent over the network from here; the raw token goes only to JavaScript, which sends it only to her door.
 import ExpoModulesCore
 import Foundation
@@ -187,6 +187,13 @@ public class PhonePushModule: Module {
   public func definition() -> ModuleDefinition {
     Name("PhonePush")
     Events("token", "error", "notice")
+
+    // Whether iOS lets this build ring at all: the profile that it is signed with names the right, and lies in the app. The simulator's build has none
+    Function("mayRing") { () -> Bool in
+      guard let profile = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
+        let says = try? Data(contentsOf: profile) else { return false }
+      return says.range(of: Data("aps-environment".utf8)) != nil
+    }
 
     AsyncFunction("enable") { (promise: Promise) in
       UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { granted, error in

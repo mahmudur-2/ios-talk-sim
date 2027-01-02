@@ -3,12 +3,12 @@
 import { useState } from 'react';
 import Animated from 'react-native-reanimated';
 import { page } from '../../look/measures.ts';
-import { CLOSED } from '../../look/words.ts';
+import { CLOSED, SEE_MEANWHILE } from '../../look/words.ts';
 import { useHer } from '../here.ts';
 import { appear } from '../move.ts';
 import { Page } from './Page.tsx';
 
 export function Closed({ id }: { id: keyof typeof CLOSED }) {
-  const waits = useHer().now.unsure.includes(id), [waited] = useState(waits);
-  return waits ? null : <Animated.View style={[{ flex: 1 }, waited ? appear(page.comesMs) : null]}><Page id={`${id}-closed`} first={CLOSED[id][0]} second={CLOSED[id][1]} /></Animated.View>;
+  const { can, unsure } = useHer().now, waits = unsure.includes(id), [waited] = useState(waits), [first, second] = id === 'see' && can.includes('toss') ? SEE_MEANWHILE : CLOSED[id];
+  return waits ? null : <Animated.View style={[{ flex: 1 }, waited ? appear(page.comesMs) : null]}><Page id={`${id}-closed`} first={first} second={second} /></Animated.View>;
 }

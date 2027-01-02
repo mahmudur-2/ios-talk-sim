@@ -12,6 +12,7 @@
       "infoPlist": {
         "UIBackgroundModes": ["audio"],
         "NSMicrophoneUsageDescription": "The microphone carries your voice to your own server while a talk is open.",
+        "NSCameraUsageDescription": "The camera takes a picture that you hand over to your own server.",
         "CADisableMinimumFrameDurationOnPhone": true
       }
     },

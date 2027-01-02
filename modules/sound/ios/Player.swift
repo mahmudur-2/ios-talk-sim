@@ -29,6 +29,7 @@ struct Manner {
 final class Player {
   var ended: (PieceKey) -> Void = { _ in }
   var dropped: (_ key: PieceKey, _ why: String, _ moved: Bool) -> Void = { _, _, _ in }
+  var safely: (_ calls: @escaping () -> Void) -> Bool = { $0(); return true }   // false: AVFAudio answered with an exception (PhoneSoundModule.swift gives one that catches it)
 
   private let engine: AVAudioEngine
   private let queue: DispatchQueue
@@ -80,10 +81,9 @@ final class Player {
       self.queue.async { self.finished(key, generation) }
     }
     if !node.isPlaying && !paused {
-      guard engine.isRunning else {   // the engine stopped since the check above: play() would stop the whole app
+      guard engine.isRunning, safely({ [node] in node.play() }) else {   // the engine stopped since the check above: play() is an exception then
         return dropAll("the sound engine is not running")
       }
-      node.play()
     }
   }
 
@@ -117,8 +117,8 @@ final class Player {
   func resume() {
     guard paused else { return }
     paused = false
-    guard !waiting.isEmpty, engine.isRunning else { return }   // play() on a stopped engine would stop the whole app
-    node.play()
+    guard !waiting.isEmpty, engine.isRunning else { return }   // play() on a stopped engine is an exception
+    if !safely({ [node] in node.play() }) { dropAll("the sound engine is not running") }
   }
 
   // The engine stopped, or is about to go (the phone's sound changed its way): every piece that waits goes back, in order.

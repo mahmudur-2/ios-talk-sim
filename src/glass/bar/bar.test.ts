@@ -17,7 +17,7 @@ function glass(width = 393, opens = true) {
   const s = { at: 'home' as Where, open: false, names: false, writing: false }, v = () => ({ value: 0 }), none = () => {}, out = { seatX: v(), seatScale: v(), wet: v(), covered: v() };
   const go = (to: Where) => { s.names = false; if (opens) s.at = to; s.writing = false; later(); };
   let late = false; const later = () => { late = true; };
-  const b = stage(() => ({ width, safe: 34, look: { foot: '#000000' }, at: s.at, talk: s.open && !s.writing && !s.names ? { ear: 'open' } : null, ends: s.open && s.names, field: s.writing ? { lines: 1, node: null } : null, seat: 'write', called: '', ...out,
+  const b = stage(() => ({ width, safe: 34, look: { foot: '#000000' }, at: s.at, talk: s.open && !s.writing && !s.names ? { ear: 'open' } : null, ends: s.open && (s.names || s.writing), field: s.writing ? { lines: 1, node: null } : null, seat: 'write', called: '', ...out,
     onPlace: go, onHome: () => go('home'), onSeat: () => { if (s.open && !s.names) s.names = true; else if (s.at !== 'home') go('home'); else if (s.open) s.names = false; else s.writing = true; later(); }, onHold: none, onPen: none, onEnd: () => { s.open = false; s.names = false; later(); } }));
   const shows = () => { if (late) { late = false; b.draw(); } };
   return { ...b, s, set: (x: Partial<typeof s>) => { Object.assign(s, x); b.draw(); },
@@ -41,6 +41,16 @@ test('her End is there in every shape of the bar while a talk is open', async ()
   g.set({ open: true }); assert.ok(g.there('bar-end'));
   await g.touch('bar-seat'); assert.ok(g.there('bar-think') && g.there('bar-end'), 'also over the four names');
   await g.touch('bar-end'); assert.equal(g.s.open, false); assert.ok(!g.there('bar-end'));
+  g.set({ open: true, writing: true }); assert.ok(g.there('bar-end'), 'and over his line: she may speak on while he writes');
+  await g.touch('bar-end'); assert.deepEqual([g.s.open, g.s.writing], [false, true], 'his line stays');
+});
+
+test('a drag that begins in the moment in which a talk opens leaves no sign of that talk dead', async () => {
+  const g = glass(), h = g.press('bar-seat');
+  h.onResponderGrant(finger()); g.set({ open: true });                     // he held her seat; the thread that draws hears a moment later that there is nothing to drag any more
+  g.pan('onStart', { x: at('see') }); g.takes(); h.onResponderTerminate(finger()); g.pan('onFinalize'); g.rest();
+  await g.touch('bar-end');
+  assert.equal(g.s.open, false);
 });
 
 test('his touch on the pen opens his line and takes her seat away under the finger: the seat is whole again when the line closes', async () => {
@@ -90,6 +100,15 @@ test('a place that does not open gives the drop back, and so does a press or a d
   assert.deepEqual(g.rest(), { wide: LEAD, neck: false, x: at('think'), seat: 1, sleeps: true });
   g.pan('onStart', { x: at('see') }); g.takes();
   assert.deepEqual(g.rest(), { wide: LEAD, neck: false, x: at('think'), seat: 1, sleeps: true });
+  g.press('bar-seat').onResponderGrant(finger()); g.takes();
+  assert.deepEqual(g.rest(), { wide: LEAD, neck: false, x: at('think'), seat: 1, sleeps: true });
+});
+
+test('a place that opens by itself while the drop runs Home: there it is whole, however far it had come', () => {
+  for (let ms = 50; ms <= 1500; ms += 50) {
+    const g = glass(); g.set({ at: 'see' }); g.rest(); g.set({ at: 'home' }); g.runs(ms); g.set({ at: 'make' });
+    assert.deepEqual(g.rest(), { wide: LEAD, neck: false, x: at('make'), seat: 1, sleeps: true }, `${ms} ms`);
+  }
 });
 
 test('at rest no neck ties the drop to her seat, at the width of any iPhone and from wherever it came', () => {

@@ -83,7 +83,7 @@ test('from the first moment a touch on her talks, and what she does can be read 
   // before, he felt none, for nothing came of his touch. Now it leads to the page where he gives it, and has the same tick. So does a line he sends:
   // before, its arrow and Return did nothing at all, and a man who did not know why took them for dead
   assert.match(root, /if \(n\.open\) return; if \(n\.door !== 'reading'\) phone\.tick\('soft'\); if \(lost\(n\)\) \{ waits\.current = writing; lay\('door'\); \} else her\.touch\(by\); \}/);
-  assert.match(text(`${GLASS}/home/WritingLine.tsx`), /const send = \(\) => \{ if \(!words\) return; [^\n]*if \(lost\(now\)\) \{ talk\(\); return; \} if \(her\.write\(text, given\)\)/, 'his line goes out as before wherever she has a door');
+  assert.match(text(`${GLASS}/home/WritingLine.tsx`), /const send = \(\) => \{ if \(busy \|\| !sends\) return; [^\n]*if \(lost\(now\)\) \{ talk\(\); return; \} if \(her\.write\(text\)\)/, 'his line goes out as before wherever she has a door');
   assert.match(root, /if \(over === 'door' \|\| !waits\.current\) return; waits\.current = false; if \(over === null\) setWriting\(true\); \}, \[over\]\);/, 'and the line he was writing is there again when her door has gone');
   assert.match(root, /else if \(!now\.open \|\| \(writing && listens\)\) talk\(\); else/, 'a touch on her begins it by the same way');
   // before: once a touch in the bar had brought the four names back, they stayed: on Home, in a place, after a touch on her. The talk went on under them with no End in sight
@@ -163,8 +163,11 @@ test('whatever rises over a page can be left from wherever a thumb lies, one ste
 test('the writing line as he knows it: Return sends, nothing is corrected behind his back, the field stays his after Send, but in a talk it goes with his words; and it never lies over an open ear', () => {
   const line = text(`${GLASS}/home/WritingLine.tsx`);
   assert.match(line, /<TextInput [^\n]* multiline [^\n]*onSubmitEditing=\{send\} submitBehavior="submit" returnKeyType="send" autoCorrect=\{false\}/);
-  assert.match(line, /const send = \(\) => \{ if \(!words\) return; [^\n]*field\.current\?\.focus\(\); \};/);
-  assert.match(line, /if \(her\.write\(text, given\)\) \{ [^\n]*if \(now\.open\) \{ write\(false\); return; \} \}/, 'in a talk his line is for one turn (DESIGN 12.12)');
+  // before: no words, no Send, and the line went at once. What he gives her needs no word; it is a while on its way, and the line goes when she has it: what did not get there is still in it
+  assert.match(line, /sends = words !== '' \|\| given\.length > 0 \|\| busy;/);
+  assert.match(line, /const send = \(\) => \{ if \(busy \|\| !sends\) return; [^\n]*field\.current\?\.focus\(\); \};/);
+  assert.match(line, /if \(her\.write\(text\)\) \{ [^\n]*if \(now\.open && !given\.length\) \{ write\(false\); return; \} \}/, 'in a talk his line is for one turn (DESIGN 12.12)');
+  assert.match(line, /const over = goesUp\.current && !now\.giving; [^\n]*if \(over && now\.open && !now\.given\.length && !now\.draft\) write\(false\);/, 'with a thing for her too, once she has all of it');
   assert.match(text(`${GLASS}/Glass.tsx`), /if \(now\.open && now\.ear !== 'shut'\) setWriting\(false\); \}, \[now\.open, now\.ear\]\);/, 'the Action button opens a talk, or her ear in one: a line over it would hide that she hears him, and the way to end it');
   assert.match(text(`${GLASS}/Glass.tsx`), /if \(now\.open && !writing && now\.draft && !had\.current\) setWriting\(true\); had\.current = now\.draft;/, 'words that come back to him in a talk bring the line back: they are never gone from both');
   assert.match(text(`${GLASS}/Glass.tsx`), /useEffect\(\(\) => \{ if \(now\.open\) \{ waits\.current = false; setOver\(\(was\) => \(SHEETS\.includes\(was\) \? null : was\)\); \} else setNames\(false\); \}, \[now\.open\]\);/, 'nor does a line that waited under her door come back over it, nor one of her sheets stay on it: the bar with its End would lie below the edge');
@@ -172,6 +175,15 @@ test('the writing line as he knows it: Return sends, nothing is corrected behind
   const pen = /const write = useCallback\(([^\n]*)/.exec(text(`${GLASS}/Glass.tsx`))?.[1] ?? '';
   assert.match(pen, /setWriting\(on\)/); assert.doesNotMatch(pen, /\.end\(/, 'the pen ends no talk');
   assert.match(text(`${GLASS}/Glass.tsx`), /useEffect\(\(\) => \{ her\.writes\(writing\); \}, \[her, writing\]\);/, 'and the talk hears that he writes');
+});
+
+test('who thinks for her never looks chosen before home has said so, and what cannot be taken now takes no touch', () => {
+  const line = text(`${GLASS}/places/Sentence.tsx`);
+  assert.match(line, /if \(line\.waits === undefined\) setMine\(/, 'a sentence that waits for her never says his word by itself');
+  assert.match(line, /<Animated\.View style=\{\{ paddingTop: above,[^\n]*opacity: line\.waits \? sizes\.dims : 1,/, 'while it is on its way all of it is dim');
+  assert.match(line, /const touched = \(n: number\) => \{\n    if \(line\.waits\) return;/, 'and a second touch does nothing, nor does it fall through and close her names');
+  assert.match(line, /off\.has\(w\) \? <View [^\n]*accessibilityState=\{\{ disabled: true \}\}[^\n]*<\/View> : <Press /);
+  assert.match(text(`${GLASS}/behind/Names.tsx`), /useEffect\(\(\) => \{ if \(open\) her\.thinks\(true\); \}, \[open, her\]\);[^\n]*\n  useEffect\(\(\) => \(\) => her\.thinks\(false\), \[her\]\);/, 'home is asked anew each time he opens her names, and a note of what did not go through goes with them');
 });
 
 // before: three parts of the glass followed a talk, each for itself, and each came to its own end of it (home.test.ts)
@@ -219,8 +231,9 @@ test('a first start on a real phone: clear of the island and the home bar, a way
   // before: canShow('toss') and canShow('push') held the screenshot, the voice note and the push switch back. Their screens are not in the glass at all
   // until her side has the door; what is there asks `can`
   assert.deepEqual(closedTo([]), ['think', 'see', 'make'], 'she names nothing: three places are closed');
-  assert.match(line, /sees = !goes && !!pick && now\.can\.includes\('see'\), hears = !goes && !!her\.note && !now\.open && now\.can\.includes\('note'\)/);   // not in an open talk either: she hears him there already
-  assert.match(line, /\{sees && !on \? \([\s\S]{0,40}<Press testID="gives\.plus"/);
+  // before: the plus asked for `see`. That name opens a whole place; what he gives her with his words has a name of its own
+  assert.match(line, /takes = !goes && !!pick && now\.can\.includes\('toss'\), full = [^;]*, hears = !goes && !!her\.note && !now\.open && now\.can\.includes\('note'\)/);   // not in an open talk either: she hears him there already
+  assert.match(line, /\{takes && !on \? \([\s\S]{0,40}<Press testID="gives\.plus"/);
   assert.match(root, /holds = now\.can\.includes\('holds'\)/);
   // before: no screen knew of jobs/ at all. A change that waits for his yes is a card on the glass now, and Ask.tsx alone takes its words from jobs/approval.ts
   for (const file of tsx) assert.doesNotMatch(file.endsWith('Ask.tsx') ? text(file).replaceAll('jobs/approval.ts', '') : text(file), /companion\/(toss|push)|jobs\/|push\//, file);
