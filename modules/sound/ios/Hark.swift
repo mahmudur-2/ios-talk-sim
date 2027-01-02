@@ -3,7 +3,7 @@
 // - Its engine has no voice processing and takes the phone's own microphone, and the music of other apps goes on.
 // - A ready-made recogniser of English reads along (k2-fsa/sherpa-onnx, on the phone's own processor). It was made for no name: what it writes for the call, in the several ways in which it mishears it,
 //   lies in the app as a text (hark-call.txt), laid in with the recogniser where the app is signed. Without these files there is no such ear. The small finders of names that the same makers have
-//   heard one of 48 voices from across a room, this one most of them (Jan 2).
+//   heard one of 48 voices from across a room, this one most of them (Jan 2). It can lean towards a few words (hark-leans.txt, hark-pieces.txt), and then writes the call right half as often again.
 // - It may be content too easily: what she then hears goes to her own ear at home, and where that one does not find her name in the first words, the talk is over before she says a word (talk.ts).
 // - Evened: a voice across the room is made as loud as one beside the phone.
 // - In a quiet room nothing runs: it waits until something is louder than the room, and then hears the half second before it too.
@@ -70,8 +70,12 @@ final class Reader {
     func file(_ end: String) -> String { folder.appendingPathComponent("hark-\(end)").path }
     let needs = ["encoder.onnx", "decoder.onnx", "joiner.onnx", "sounds.txt"].map(file)
     guard let call = try? String(contentsOfFile: file("call.txt"), encoding: .utf8), needs.allSatisfy(FileManager.default.fileExists) else { return nil }
-    looks = call.split(whereSeparator: \.isNewline).filter { !$0.hasPrefix("#") }.compactMap { try? NSRegularExpression(pattern: String($0)) }
-    let texts = (needs + ["cpu", "greedy_search"]).map { (s: String) -> UnsafeMutablePointer<CChar> in strdup(s) }
+    let lines = call.split(whereSeparator: \.isNewline).map(String.init), mark = "# leans "
+    looks = lines.filter { !$0.hasPrefix("#") }.compactMap { try? NSRegularExpression(pattern: $0) }
+    // how much it leans stands in the call's file: "# leans 3". Without that line, or without the two files, it does not
+    let more = ["leans.txt", "pieces.txt"].map(file), much = lines.first { $0.hasPrefix(mark) }.flatMap { Float($0.dropFirst(mark.count)) } ?? 0
+    let leans = much > 0 && more.allSatisfy(FileManager.default.fileExists)
+    let texts = (needs + ["cpu", leans ? "modified_beam_search" : "greedy_search", "bpe"] + more).map { (s: String) -> UnsafeMutablePointer<CChar> in strdup(s) }
     defer { texts.forEach { free($0) } }
     var c = SherpaOnnxOnlineRecognizerConfig()
     c.feat_config.sample_rate = Int32(RATE)
@@ -84,6 +88,12 @@ final class Reader {
     c.model_config.num_threads = 1
     c.decoding_method = UnsafePointer(texts[5])
     c.max_active_paths = 4
+    if leans {
+      c.model_config.modeling_unit = UnsafePointer(texts[6])
+      c.hotwords_file = UnsafePointer(texts[7])
+      c.hotwords_score = much
+      c.model_config.bpe_vocab = UnsafePointer(texts[8])
+    }
     c.enable_endpoint = 1                           // a pause begins a new line
     c.rule1_min_trailing_silence = 1.2
     c.rule2_min_trailing_silence = 0.8

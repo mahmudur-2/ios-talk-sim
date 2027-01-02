@@ -42,7 +42,9 @@ jobs:
           curl -fsSL --retry 3 $from/kws-models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2 | tar -xj -C "$RUNNER_TEMP/samples" --strip-components 1
           for x in encoder decoder joiner; do cp "$RUNNER_TEMP/model/$x.onnx" "$RUNNER_TEMP/files/hark-$x.onnx"; done
           cp "$RUNNER_TEMP"/model/tok*.txt "$RUNNER_TEMP/files/hark-sounds.txt"
-          echo '[Ll]ovely child' > "$RUNNER_TEMP/files/hark-call.txt"
+          printf '# leans 3\n[Ll]ovely child\n' > "$RUNNER_TEMP/files/hark-call.txt"
+          printf 'lovely child\nLovely child\n' > "$RUNNER_TEMP/files/hark-leans.txt"
+          awk '{ n = $NF; sub(/ [0-9]+$/, ""); printf "%s\t-%d\n", $0, n }' "$RUNNER_TEMP/files/hark-sounds.txt" > "$RUNNER_TEMP/files/hark-pieces.txt"
           ls -la "$RUNNER_TEMP/files"
 
       - name: The app's own listener, as a program for the simulator
