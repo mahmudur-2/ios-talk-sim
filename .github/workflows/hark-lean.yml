@@ -9,10 +9,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: hark-lean
-  cancel-in-progress: false
-
 jobs:
   leans:
     runs-on: ubuntu-latest
