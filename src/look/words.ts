@@ -69,7 +69,7 @@ export const TEACH = {
 
 // Make and Think, filled with what is really there (glass/places/work.ts). hard: how Think begins for as long as she cannot take a long talk; none: nothing is there yet
 export const WORK = {
-  hard: '[Ask me something hard.]', now: 'Now', ahead: 'Ahead', found: 'Found out', tomorrow: 'Tomorrow',
+  hard: '[Ask me something hard.]', now: 'Now', ahead: 'Ahead', found: 'Found out', tomorrow: 'Tomorrow', alarm: 'as an alarm',
   none: { make: 'What I make for you stands here.', found: 'What I find out for you stands here.', ahead: 'What I remind you of stands here.', both: 'What I find out for you stands here, and what I remind you of.' },
 } as const;
 

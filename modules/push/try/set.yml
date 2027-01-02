@@ -1,4 +1,4 @@
-# The small app of modules/push/try: an alarm far away is set, found and called off; then one rings in 45 seconds, and the phone is locked.
+# The small app of modules/push/try: an alarm far away is set, found and called off; then one rings in 45 seconds, the app is closed and the phone is locked.
 appId: com.example.alarmtry
 ---
 - launchApp
@@ -18,4 +18,11 @@ appId: com.example.alarmtry
 - extendedWaitUntil:
     visible: "alarm set, yes"
     timeout: 10000
+# the app is closed, the phone is locked, and the alarm comes
+- stopApp
 - pressKey: Lock
+- extendedWaitUntil:
+    visible: '.*Get up.*'
+    timeout: 75000
+    optional: true
+- takeScreenshot: ringing

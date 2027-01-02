@@ -559,6 +559,15 @@ test('what she reminds him of stands on the glass as she said it last, also on a
   r.say({ type: 'reminders', all }); assert.equal(await r.her.keepDoor({ ...DOOR, address: 'https://another.example' }), 'kept'); assert.deepEqual(words(), []);
 });
 
+test('which reminder rings as an alarm is the phone\'s word: it stands beside its hour only once the phone has set one', async () => {
+  let lets = false;
+  const r = rig({ ringer: { later: async () => true, alarm: async () => lets, never: () => {}, own: async () => ({ device: 'd1', may: true, waiting: [], shown: [], alarms: lets ? 'yes' as const : 'no' as const }) } }), loud = () => r.her.now().reminds.map((x) => x.loud ?? false), list = { type: 'reminders', all: [{ id: 'r1', at: Date.now() + 600_000, title: 'Her', body: 'Get up.', loud: true }, { id: 'r2', at: Date.now() + 900_000, title: 'Her', body: 'The fern.' }] };
+  await wait(); r.up(['reminders']); r.say(list); await wait(5); assert.deepEqual(loud(), [false, false], 'he lets this app set none');
+  lets = true; r.say(list); await wait(5); assert.deepEqual(loud(), [true, false]);
+  r.say(list); assert.deepEqual(loud(), [true, false], 'the same list again: no blink'); await wait(5);
+  r.drop(); await wait(550); r.up([]); await wait(5); assert.deepEqual(loud(), [], 'her server does not ring this way any more');
+});
+
 test('her card on the lock screen lies there for as long as a talk is open, in his look, and hears that she speaks only once he has left the app', async () => {
   const got: (string | CardPicture)[] = [], r = rig({ card: { look: () => 'peach', native: { may: () => true, begin: async (p) => { got.push(`laid ${p.look}`); return true; }, turn: (p) => { got.push(p); }, end: () => { got.push('gone'); } } } });
   await wait(); r.up(); assert.deepEqual(got, []); r.her.touch(); await wait(5); r.say({ type: 'state', state: 'listening' }); r.say({ type: 'state', state: 'speaking' }); assert.deepEqual(got, ['laid peach']);

@@ -71,9 +71,9 @@ jobs:
       - name: An alarm on the locked phone, with the app closed
         run: |
           mkdir -p "$RUNNER_TEMP/seen"
-          maestro --device "$PHONE" test --test-output-dir "$RUNNER_TEMP/seen/set" modules/push/try/set.yml || { xcrun simctl io booted screenshot "$RUNNER_TEMP/seen/set-red.png"; exit 1; }
-          xcrun simctl terminate booted "$ID" || true
-          date +%T; for i in $(seq 1 16); do sleep 3; xcrun simctl io booted screenshot "$RUNNER_TEMP/seen/alarm-$(printf %02d $i)-$(date +%H%M%S).png" 2>/dev/null; done; date +%T
+          ( n=0; while sleep 3; do n=$((n+1)); xcrun simctl io booted screenshot "$RUNNER_TEMP/seen/$(printf %03d $n)-$(date +%H%M%S).png" 2>/dev/null; done ) & eye=$!
+          red=0; maestro --device "$PHONE" test --test-output-dir "$RUNNER_TEMP/seen/set" modules/push/try/set.yml || red=1
+          kill $eye || true; date +%T; exit $red
 
       - name: What the phone wrote down about the alarm and its sound
         if: always()

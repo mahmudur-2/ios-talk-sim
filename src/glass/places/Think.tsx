@@ -30,7 +30,7 @@ function Today() {
     <Page id="think" first={WORK.hard} onFirst={() => talk()}>
       <Filled id="think" some={parts.includes(true)} none={none}>
         {parts[0] ? <List first label={WORK.now}>{on.map((x) => <Job key={x.id} thing={x} />)}</List> : null}
-        {parts[1] ? <List first={!parts[0]} label={WORK.ahead}>{ahead.map((r) => <Row key={r.id} testID={`ahead-${r.id}`} says={r.body}><T as="quiet">{hourOf(r.at, at)}</T></Row>)}</List> : null}
+        {parts[1] ? <List first={!parts[0]} label={WORK.ahead}>{ahead.map((r) => <Row key={r.id} testID={`ahead-${r.id}`} says={r.body}><T as="quiet">{r.loud ? `${hourOf(r.at, at)}, ${WORK.alarm}` : hourOf(r.at, at)}</T></Row>)}</List> : null}
         {parts[2] ? <List first={!parts[0] && !parts[1]} label={WORK.found}>{found.map((x) => <Job key={x.id} thing={x} />)}</List> : null}
       </Filled>
     </Page>

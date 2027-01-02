@@ -145,7 +145,10 @@ export function makeHer(o: { name: string; opens?: readonly string[]; keeps: Kee
   let reminds: readonly Ring[] = [];
   const lock = o.card ? makeCard(o.card.native, o.card.look) : null;                          // her card on the lock screen while they talk
   if (lock) ears.add(lock);
-  const later = o.ringer ? makeLater(o.ringer, (j) => { talk?.sendNeed(j); }) : null;       // her reminders that this phone rings by itself
+  // Her reminders that this phone rings by itself. Which ones it rings as an alarm is the phone's word and not hers: he may have said no to its question
+  let alarms = '';
+  const marked = (all: readonly Ring[]) => all.map(({ loud: _, ...r }) => (alarms.split(' ').includes(r.id) ? { ...r, loud: true as const } : r));
+  const later = o.ringer ? makeLater(o.ringer, (j) => { talk?.sendNeed(j); const is = j.type === 'reminders' ? j.loud?.join(' ') ?? '' : alarms; if (is !== alarms) { alarms = is; reminds = marked(reminds); tell(); } }) : null;
   // Every piece of her sound and every step of her line comes through here, several a second while she speaks. The screens are told only when something they show has changed: else the whole glass
   // is drawn anew for nothing, and her light stutters in just that moment
   let told: Now | null = null;
@@ -210,7 +213,7 @@ export function makeHer(o: { name: string; opens?: readonly string[]; keeps: Kee
       show: (v) => { view = v; tell(); },
       onHeard: spoken,                                                     // he has said a word to her: she has told him
       onThread: (t) => { const hello = t.abilities !== thread.abilities; thread = t; tell(); if (hello && can().includes(BRAIN)) void brain.look(); if (hello && t.abilities && !t.abilities.includes('reminders')) { later?.none(); if (reminds.length) { reminds = []; tell(); } } },
-      onNeed: (e) => { yes.receive(e); held?.receive(e); if (e.type === 'reminders') { later?.has(e.all); reminds = e.all; tell(); } if (e.type === 'late') { late = late && !stood ? `${late}\n${e.text}` : e.text; stood = false; owe(true); tell(); } },
+      onNeed: (e) => { yes.receive(e); held?.receive(e); if (e.type === 'reminders') { later?.has(e.all); reminds = marked(e.all); tell(); } if (e.type === 'late') { late = late && !stood ? `${late}\n${e.text}` : e.text; stood = false; owe(true); tell(); } },
       onRestoreText: (text) => { says(draft.trim() ? `${text}\n${draft}` : text); tell(); },          // before what he has begun to write since: neither is lost
     });
     gate.attach(talk);
