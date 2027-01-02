@@ -20,7 +20,7 @@ export function makePick(native?: Partial<NativeGives> | null): Phone['pick'] {
 
 // What he sends here out of another app ("Copy to ..."): iOS opens this app with the address of a copy, and a picture or a file stands in his line as if he had picked it. links: the phone's own
 // way to say so, once at the start and again while the app runs. An address that is no file is nobody's here
-export function takes(native: Partial<NativeGives> | null | undefined, links: { first: () => Promise<string | null>; each: (f: (address: string) => void) => void }, give: (it: Given | NotGiven) => void): void {
-  const has = async (address: string | null) => { if (!native?.take || !address?.startsWith('file:')) return; const it = await native.take(address, MOST_BYTES).then(given, () => ({ not: 'unread' as const })); if (it) give(it); };
+export function takes(native: Partial<NativeGives> | null | undefined, links: { first: () => Promise<string | null | undefined>; each: (f: (address: string) => void) => void }, give: (it: Given | NotGiven) => void): void {
+  const has = async (address: string | null | undefined) => { if (!native?.take || !address?.startsWith('file:')) return; const it = await native.take(address, MOST_BYTES).then(given, () => ({ not: 'unread' as const })); if (it) give(it); };
   links.each((a) => { void has(a); }); void links.first().then(has, () => {});
 }

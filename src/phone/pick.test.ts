@@ -43,6 +43,6 @@ test('what he sends here out of another app stands in his line, at the start of 
   for (const a of ['https://made.up/page', 'file:///made-up/Inbox/big.mov', 'file:///made-up/Inbox/torn.pdf']) { each(a); await new Promise((r) => setImmediate(r)); }
   assert.deepEqual(asked.map((a) => (a as unknown[])[0]), ['file:///made-up/Inbox/a.pdf', 'file:///made-up/Inbox/big.mov', 'file:///made-up/Inbox/torn.pdf']);
   assert.deepEqual(gives, [{ id: 'k9', name: 'a.pdf', load: { kind: 'file', body: 'YQ==', mime: 'application/pdf', name: 'a.pdf' } }, { not: 'big' }, { not: 'unread' }]);
-  takes(null, { first: async () => 'file:///made-up/Inbox/a.pdf', each: () => {} }, (it) => gives.push(it)); await new Promise((r) => setImmediate(r));
-  assert.equal(gives.length, 3, 'a build without the native part says nothing');
+  const without: unknown[] = []; takes(null, { first: async () => 'file:///made-up/Inbox/a.pdf', each: () => {} }, (it) => without.push(it)); await new Promise((r) => setImmediate(r));
+  assert.equal(without.length, 0, 'a build without the native part says nothing');
 });

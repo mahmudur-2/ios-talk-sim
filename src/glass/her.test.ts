@@ -498,7 +498,7 @@ test('Teach says nothing that is not so: each line of what she can do hangs on a
   for (const l of TEACH.can[1]) assert.ok([...NAMED, ...TOOLS].includes(l.by), l.says);
   assert.deepEqual(TEACH.can[1].flatMap((l) => (TOOLS.includes(l.by) ? [l.by] : [])).sort(), [...TOOLS].sort());
   // before: her first end stood until `see`. She looks at a picture that he gives her since she takes one (`toss`); the place See is more than that
-  assert.deepEqual(TEACH.ends[1].map((l) => l.until), ['toss', 'make', 'push', 'ring', 'think']);
+  assert.deepEqual(TEACH.ends[1].map((l) => l.until), ['toss', 'make', 'push', 'reminders', 'think']);
 });
 
 // a screen names a word, a hand and a measure; it types none
