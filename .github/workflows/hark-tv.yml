@@ -1,0 +1,50 @@
+name: hark-tv
+
+# How often would the ear that waits for a call begin by itself beside a TV? Hours of free shows and podcasts go through the recogniser that lies in the app (modules/sound/test/hark/reads.py), and what it
+# wrote down is kept as a file of the run. The call itself is not known here: the lines are looked through where the app is signed. Started by hand only, on small machines.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hark-tv
+  cancel-in-progress: true
+
+jobs:
+  reads:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { n: 1, items: "librivox_community_2013:12" }
+          - { n: 2, items: "SherlockHolmes1954:10" }
+          - { n: 3, items: "theloneranger_201705:9 You_Bet_Your_Life_Groucho:3 TLS_Lucy_Meets_John_Wayne:1" }
+          - { n: 4, items: "DemBroadsPodcast:8 OOOHToBeAGooner:6" }
+    timeout-minutes: 50
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: The recogniser
+        run: |
+          command -v ffmpeg || (sudo apt-get update -qq && sudo apt-get install -qq -y ffmpeg > /dev/null)
+          python3 -m venv "$RUNNER_TEMP/py" && "$RUNNER_TEMP/py/bin/pip" install -q sherpa-onnx numpy
+          mkdir -p "$RUNNER_TEMP/model" && curl -fsSL --retry 3 https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06.tar.bz2 | tar -xj -C "$RUNNER_TEMP/model"
+
+      - name: It hears the shows
+        run: |
+          "$RUNNER_TEMP/py/bin/python" -u modules/sound/test/hark/reads.py "$RUNNER_TEMP/model" "$RUNNER_TEMP/lines-${{ matrix.n }}.json" ${{ matrix.items }}
+
+      - name: What it wrote down
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: lines-${{ matrix.n }}
+          path: ${{ runner.temp }}/lines-${{ matrix.n }}.json
+          retention-days: 3
